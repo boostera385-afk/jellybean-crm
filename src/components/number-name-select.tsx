@@ -11,6 +11,7 @@ import {
   CommandList,
 } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { matchNumberName } from "@/lib/number-name-match";
 import {
   NUMBER_NAMES,
   formatInboxPhone,
@@ -63,14 +64,7 @@ export function NumberNameSelect({
         align="start"
         onClick={(e) => e.stopPropagation()}
       >
-        <Command
-          filter={(value, search, keywords) => {
-            if (value.toLowerCase().startsWith(search.toLowerCase())) return 1;
-            // Typing digits finds the inbox by its number, however it is written.
-            const digits = search.replace(/\D/g, "");
-            return digits.length >= 3 && keywords?.some((phone) => phone.includes(digits)) ? 1 : 0;
-          }}
-        >
+        <Command filter={matchNumberName}>
           <CommandInput placeholder="Search name or number..." className="h-9" />
           <CommandList>
             <CommandEmpty>No match.</CommandEmpty>

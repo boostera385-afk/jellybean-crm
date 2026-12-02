@@ -108,6 +108,7 @@ const DraftsDialog = lazy(() =>
 import { canonicalizeLeadLink, extractNextdoorPostId } from "@/lib/lead-link-canonicalizer";
 import { formatCsPipelineShortDate } from "@/lib/cs-pipeline-time";
 import { type RawLeadCursor } from "@/lib/raw-leads-keyset";
+import { normalizeSearchQuery } from "@/lib/search-query";
 
 export const Route = createFileRoute("/app/raw-leads")({
   head: () => ({
@@ -762,7 +763,7 @@ function Inner() {
 
   useEffect(() => {
     const timeoutId = window.setTimeout(() => {
-      setQuery(queryInput.trim());
+      setQuery(normalizeSearchQuery(queryInput));
     }, SEARCH_DEBOUNCE_MS);
     return () => window.clearTimeout(timeoutId);
   }, [queryInput]);

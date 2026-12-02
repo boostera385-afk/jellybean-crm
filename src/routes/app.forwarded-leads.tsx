@@ -49,6 +49,7 @@ import { STATUS_LABEL, STATUS_TONE } from "@/lib/lead-statuses";
 import { cn } from "@/lib/utils";
 import { confirmDiscardUnsaved } from "@/components/confirm-dialog-store";
 import { LeadReminderDialog, type ReminderLeadInfo } from "@/components/lead-reminder-dialog";
+import { normalizeSearchQuery } from "@/lib/search-query";
 
 export const Route = createFileRoute("/app/forwarded-leads")({
   head: () => ({
@@ -149,7 +150,7 @@ function Inner() {
 
   const [debouncedQuery, setDebouncedQuery] = useState("");
   useEffect(() => {
-    const t = setTimeout(() => setDebouncedQuery(query.trim()), 400);
+    const t = setTimeout(() => setDebouncedQuery(normalizeSearchQuery(query)), 400);
     return () => clearTimeout(t);
   }, [query]);
 
