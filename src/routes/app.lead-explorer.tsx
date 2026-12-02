@@ -22,6 +22,7 @@ import { ExplorerTree, ExplorerDrilldown } from "@/components/lead-explorer/expl
 import { ExplorerDiagram } from "@/components/lead-explorer/explorer-diagram";
 import { ExplorerResults } from "@/components/lead-explorer/results-list";
 import { LeadDrawer } from "@/components/lead-explorer/lead-drawer";
+import { normalizeSearchQuery } from "@/lib/search-query";
 
 export const Route = createFileRoute("/app/lead-explorer")({
   head: () => ({
@@ -61,7 +62,7 @@ function ExplorerWorkspace() {
   const [debounced, setDebounced] = useState("");
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   useEffect(() => {
-    const timer = setTimeout(() => setDebounced(query.trim()), 300);
+    const timer = setTimeout(() => setDebounced(normalizeSearchQuery(query)), 300);
     return () => clearTimeout(timer);
   }, [query]);
   const filters = useMemo<ExplorerFilters>(

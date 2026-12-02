@@ -119,6 +119,7 @@ import { cn } from "@/lib/utils";
 import { greetingNameMismatch } from "@/lib/compose-greeting";
 import { reviewReason, type ReviewReason } from "@/lib/review-reason";
 import { confirmDiscardUnsaved } from "@/components/confirm-dialog-store";
+import { normalizeSearchQuery } from "@/lib/search-query";
 
 type ContactMethod = "texted" | "called";
 type NotCalledFilter = "__off__" | "__all__" | CsStatus;
@@ -491,7 +492,7 @@ function Inner() {
   const [query, setQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
   useEffect(() => {
-    const t = setTimeout(() => setDebouncedQuery(query.trim()), 400);
+    const t = setTimeout(() => setDebouncedQuery(normalizeSearchQuery(query)), 400);
     return () => clearTimeout(t);
   }, [query]);
 

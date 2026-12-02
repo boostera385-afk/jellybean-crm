@@ -27,6 +27,7 @@ import { friendlyError } from "@/lib/error-messages";
 import { cn } from "@/lib/utils";
 import { parseAiStatusReport } from "@/lib/ai-status-report";
 import { STATUS_LABEL } from "@/lib/lead-statuses";
+import { normalizeSearchQuery } from "@/lib/search-query";
 
 type DatePreset = "all" | "today" | "yesterday" | "7d" | "30d" | "custom";
 
@@ -519,8 +520,8 @@ function Inner() {
 
   const notFoundRows = useMemo(() => {
     const list = notFoundByUser.data ?? [];
-    if (!searchNotFound.trim()) return list;
-    const q = searchNotFound.toLowerCase();
+    const q = normalizeSearchQuery(searchNotFound).toLowerCase();
+    if (!q) return list;
     return list.filter(
       (r) =>
         r.user_name.toLowerCase().includes(q) ||
@@ -1174,8 +1175,8 @@ function ForwardedByUserSection({
     let list = [...rawUsers];
 
     // Filter by search
-    if (searchUser.trim()) {
-      const q = searchUser.toLowerCase();
+    const q = normalizeSearchQuery(searchUser).toLowerCase();
+    if (q) {
       list = list.filter(
         (u) =>
           u.user_name.toLowerCase().includes(q) ||
@@ -1764,15 +1765,12 @@ function PersonServiceReport({ range }: { range: RangeResult }) {
   });
 
   const allProfiles = useMemo(() => profiles.data ?? [], [profiles.data]);
-  const filteredProfiles = useMemo(
-    () =>
-      allProfiles.filter(
-        (p) =>
-          p.full_name.toLowerCase().includes(search.toLowerCase()) ||
-          p.email.toLowerCase().includes(search.toLowerCase()),
-      ),
-    [allProfiles, search],
-  );
+  const filteredProfiles = useMemo(() => {
+    const q = normalizeSearchQuery(search).toLowerCase();
+    return allProfiles.filter(
+      (p) => p.full_name.toLowerCase().includes(q) || p.email.toLowerCase().includes(q),
+    );
+  }, [allProfiles, search]);
 
   const selectedProfile = allProfiles.find((p) => p.user_id === selectedUserId);
 

@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { supabase } from "@/integrations/supabase/client";
 import { downloadCsv } from "@/lib/crm-lite";
+import { normalizeSearchQuery } from "@/lib/search-query";
 
 export const Route = createFileRoute("/app/logs")({
   head: () => ({
@@ -56,7 +57,7 @@ function Inner() {
   const [debouncedQuery, setDebouncedQuery] = useState("");
 
   useEffect(() => {
-    const t = setTimeout(() => setDebouncedQuery(query.trim()), 400);
+    const t = setTimeout(() => setDebouncedQuery(normalizeSearchQuery(query)), 400);
     return () => clearTimeout(t);
   }, [query]);
 

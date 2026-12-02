@@ -76,6 +76,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
 import { RoleGate } from "@/components/page";
+import { normalizeSearchQuery } from "@/lib/search-query";
 
 export const Route = createFileRoute("/app/crisp-chat")({
   validateSearch: (
@@ -830,7 +831,7 @@ function CrispInboxInner() {
       p_website_ids: targetIds,
       p_limit: PAGE_SIZE_CONVS,
       p_offset: pageToLoad * PAGE_SIZE_CONVS,
-      p_search: search.trim() || undefined,
+      p_search: normalizeSearchQuery(search) || undefined,
     });
 
     setIsLoadingConvs(false);
