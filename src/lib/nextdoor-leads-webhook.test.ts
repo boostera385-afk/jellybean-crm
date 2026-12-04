@@ -146,13 +146,3 @@ describe("nextdoor leads webhook", () => {
     expect(stored[1].phone).toBeNull();
   });
 });
-
-describe("extractPostPhone", () => {
-  it("returns the only number in the post", () => {
-    expect(extractPostPhone("Call me (469) 555-0123 or +1 469-555-0123")).toBe("(469) 555-0123");
-  });
-  it("skips posts with several different numbers or none", () => {
-    expect(extractPostPhone("Bob 469-555-0123 or Al 214-555-0456 were great")).toBeNull();
-    expect(extractPostPhone("Need a plumber by 1230 today, order 123456789012")).toBeNull();
-  });
-});

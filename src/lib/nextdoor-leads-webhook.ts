@@ -8,6 +8,7 @@ const CORS_HEADERS: Record<string, string> = {
 
 import { extractNextdoorPostId, canonicalizeLeadLink } from "./lead-link-canonicalizer";
 import { formatPhone } from "./crm-lite";
+import { extractPostPhone } from "./post-phone";
 
 const SCHEMA_VERSION = "2026-04-08.nd.v1";
 
@@ -66,21 +67,6 @@ export function captureSource(row: ExtRow): Record<string, string> {
     : "";
   if (keyword) source["Matched Keyword"] = keyword;
   return source;
-}
-
-const POST_PHONE_RE =
-  /(?<!\d)(?:\+?1[-.\s]?)?\(?([2-9]\d{2})\)?[-.\s]?(\d{3})[-.\s]?(\d{4})(?!\d)/g;
-
-// The neighbor's own number when the post states exactly one. In 30 days of
-// forwarded leads a number in the post was the saved number 94% of the time.
-// Two or more numbers usually mean recommended businesses, so none is picked.
-export function extractPostPhone(text: string | null | undefined): string | null {
-  const numbers = new Set<string>();
-  for (const match of (text || "").matchAll(POST_PHONE_RE)) {
-    numbers.add(`${match[1]}${match[2]}${match[3]}`);
-  }
-  if (numbers.size !== 1) return null;
-  return formatPhone([...numbers][0]);
 }
 
 function profileLinkOf(row: ExtRow): string {
