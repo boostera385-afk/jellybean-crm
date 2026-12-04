@@ -34,6 +34,7 @@ import { Route as AppServiceAreaBaseRouteImport } from './routes/app.service-are
 import { Route as AppSettingsRouteImport } from './routes/app.settings'
 import { Route as AppSubmitLeadRouteImport } from './routes/app.submit-lead'
 import { Route as ApiPublicNextdoorLeadsRouteImport } from './routes/api.public.nextdoor-leads'
+import { Route as ApiPublicRawLeadsAiSweepRouteImport } from './routes/api.public.raw-leads-ai-sweep'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -160,6 +161,12 @@ const ApiPublicNextdoorLeadsRoute = ApiPublicNextdoorLeadsRouteImport.update({
   path: '/api/public/nextdoor-leads',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicRawLeadsAiSweepRoute =
+  ApiPublicRawLeadsAiSweepRouteImport.update({
+    id: '/api/public/raw-leads-ai-sweep',
+    path: '/api/public/raw-leads-ai-sweep',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -187,6 +194,7 @@ export interface FileRoutesByFullPath {
   '/app/submit-lead': typeof AppSubmitLeadRoute
   '/app/': typeof AppIndexRoute
   '/api/public/nextdoor-leads': typeof ApiPublicNextdoorLeadsRoute
+  '/api/public/raw-leads-ai-sweep': typeof ApiPublicRawLeadsAiSweepRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -213,6 +221,7 @@ export interface FileRoutesByTo {
   '/app/submit-lead': typeof AppSubmitLeadRoute
   '/app': typeof AppIndexRoute
   '/api/public/nextdoor-leads': typeof ApiPublicNextdoorLeadsRoute
+  '/api/public/raw-leads-ai-sweep': typeof ApiPublicRawLeadsAiSweepRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -241,6 +250,7 @@ export interface FileRoutesById {
   '/app/submit-lead': typeof AppSubmitLeadRoute
   '/app/': typeof AppIndexRoute
   '/api/public/nextdoor-leads': typeof ApiPublicNextdoorLeadsRoute
+  '/api/public/raw-leads-ai-sweep': typeof ApiPublicRawLeadsAiSweepRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -270,6 +280,7 @@ export interface FileRouteTypes {
     | '/app/submit-lead'
     | '/app/'
     | '/api/public/nextdoor-leads'
+    | '/api/public/raw-leads-ai-sweep'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -296,6 +307,7 @@ export interface FileRouteTypes {
     | '/app/submit-lead'
     | '/app'
     | '/api/public/nextdoor-leads'
+    | '/api/public/raw-leads-ai-sweep'
   id:
     | '__root__'
     | '/'
@@ -323,6 +335,7 @@ export interface FileRouteTypes {
     | '/app/submit-lead'
     | '/app/'
     | '/api/public/nextdoor-leads'
+    | '/api/public/raw-leads-ai-sweep'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -332,6 +345,7 @@ export interface RootRouteChildren {
   SetupRoute: typeof SetupRoute
   TrustRoute: typeof TrustRoute
   ApiPublicNextdoorLeadsRoute: typeof ApiPublicNextdoorLeadsRoute
+  ApiPublicRawLeadsAiSweepRoute: typeof ApiPublicRawLeadsAiSweepRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -511,6 +525,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicNextdoorLeadsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/raw-leads-ai-sweep': {
+      id: '/api/public/raw-leads-ai-sweep'
+      path: '/api/public/raw-leads-ai-sweep'
+      fullPath: '/api/public/raw-leads-ai-sweep'
+      preLoaderRoute: typeof ApiPublicRawLeadsAiSweepRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -567,6 +588,7 @@ const rootRouteChildren: RootRouteChildren = {
   SetupRoute: SetupRoute,
   TrustRoute: TrustRoute,
   ApiPublicNextdoorLeadsRoute: ApiPublicNextdoorLeadsRoute,
+  ApiPublicRawLeadsAiSweepRoute: ApiPublicRawLeadsAiSweepRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

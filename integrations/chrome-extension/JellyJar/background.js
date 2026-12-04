@@ -165,7 +165,16 @@ function storageGet(defaults) {
 }
 
 function storageSet(values) {
-  return new Promise((resolve) => chrome.storage.local.set(values, resolve));
+  return new Promise((resolve) =>
+    chrome.storage.local.set(values, () => {
+      // A full storage area (10 MB) rejects the write; without this check the
+      // sent-posts list silently stopped updating and old posts were re-sent.
+      if (chrome.runtime.lastError) {
+        console.error("[JellyJar] storage write failed", chrome.runtime.lastError.message, Object.keys(values));
+      }
+      resolve();
+    })
+  );
 }
 
 function createAlarm(name, delayMs) {
@@ -646,6 +655,37 @@ async function postWebhookJson(webhookUrl, payload) {
   return data;
 }
 
+// 32-bit FNV-1a, run twice with different seeds: a short, stable stand-in for
+// long dedupe keys so the sent-posts list stays small in chrome.storage.
+function hashDedupKey(value) {
+  const text = String(value || "");
+  let a = 0x811c9dc5;
+  let b = 0x01000193 ^ text.length;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    a = Math.imul(a ^ code, 0x01000193) >>> 0;
+    b = Math.imul(b ^ code, 0x5bd1e995) >>> 0;
+  }
+  return a.toString(36) + b.toString(36);
+}
+
+// Keeps short keys as they are and hashes long ones. Applied to keys loaded
+// from storage too, so lists saved by older versions still match.
+function compactDedupKey(key) {
+  const text = String(key || "");
+  if (text.length <= 48) return text;
+  const prefix = text.slice(0, text.indexOf(":") + 1);
+  return `${prefix}#${hashDedupKey(text)}`;
+}
+
+function nextdoorPostIdFrom(...links) {
+  for (const link of links) {
+    const match = cleanTextValue(link).match(/nextdoor\.com.*?\/p\/([\w-]+)/i);
+    if (match) return match[1];
+  }
+  return "";
+}
+
 function buildDedupKeys(post) {
   const postLink = cleanTextValue(post.postLink || "");
   const finalLink = cleanTextValue(post.finalLink || "");
@@ -661,7 +701,9 @@ function buildDedupKeys(post) {
   if (author && timeLabel && text) keys.push(`content:${author}|${timeLabel}|${text}`);
   if (!keys.length && text) keys.push(`text:${text}`);
 
-  return Array.from(new Set(keys));
+  const postId = nextdoorPostIdFrom(postLink, finalLink);
+  if (postId) keys.unshift(`pid:${postId}`);
+  return Array.from(new Set(keys.map(compactDedupKey)));
 }
 
 function normalizeLogEntry(raw) {
@@ -1035,7 +1077,7 @@ async function savePostsBatch(posts) {
   }
 
   const currentPosts = await getPosts();
-  const seen = new Set(await getSeen());
+  const seen = new Set((await getSeen()).map(compactDedupKey));
 
   let added = 0;
   let duplicate = 0;
@@ -2315,7 +2357,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       await clearAlarm(ALARM_SHEETS_FLUSH);
       await storageSet({
         [STORAGE_KEY]: [],
-        [SEEN_KEY]: [],
+        // The sent-posts list is kept so clearing the view never re-sends
+        // posts the CRM already has.
         [SCAN_LOGS_KEY]: [],
         [SHEETS_QUEUE_KEY]: [],
         [STATS_KEY]: getEmptyStats(),
