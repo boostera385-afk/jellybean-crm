@@ -39,6 +39,7 @@ NO means:
 
 - The author is advertising or offering their own services
 - If someone is providing a service, offering help, offering their services, or saying "we can help you with that", it is a straight NO
+- Adverts are often written to look like a request: “Looking for a painter? Give me a call, free estimates”, “Need junk removed? Call or text today”, “Any roofing needs give me a call”, “Do you need help with your yard?”. If the author offers to do the work, lists the services they provide, names their own business, mentions free estimates, licensing, insurance, rates, availability, or years of experience, or asks readers to call or text them for work, it is a straight NO, even if the post starts with “Looking for” or “Need”
 - If someone is praising or recommending a provider they already used (a review or testimonial, e.g. "I highly recommend Mike, he fixed our garage door"), it is a straight NO
 - The service has already been completed and no additional work is requested
 - The author only wants DIY advice, products, supplies, moving boxes, or a disposal location
@@ -68,7 +69,12 @@ Important:
 - “I need someone to come hang pictures” is YES.
 - “Need reliable men to unload a moving truck” is YES.
 - If a post clearly contains both qualifying and unrelated requests, choose YES.
-- When a post may reasonably be a qualifying residential-service need within the included services, choose YES.
+- When a post may reasonably be a qualifying residential-service need within the included services, choose YES. This never applies when the author is offering their own services: adverts are always NO.
+- “Looking for a painter? Give me a call. Free estimates. ABC Painting LLC” is NO.
+- “Need some junk out the way? Call or text me today” is NO.
+- “Roof repair, gutter cleaning, any roofing needs give me a call” is NO.
+- “Anyone need help moving? I have a truck, give me a call” is NO.
+- “I need my gutters cleaned this week, please text me” is YES.
 - Do not classify a lead as YES solely because it involves residential work. The requested work must match at least one included service.
 - Do not allow one post in the batch to influence another post.`;
 

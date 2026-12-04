@@ -56,6 +56,7 @@ const CONTACT_ME = [
   /\b(text|call) if\b/i,
   /\bmy (cell|number|phone|cell phone)\b/i,
   /\b(reach|contact) me\b/i,
+  /\blet me know\b/i,
   /\b(text|call)\s*[:-]?\s*\(?\d{3}/i,
 ];
 const MY_REQUEST = [

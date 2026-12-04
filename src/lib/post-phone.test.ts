@@ -9,6 +9,7 @@ describe("extractPostPhone", () => {
       "Need help moving a sofa to the curb by Wed. Text 469-555-0123. $40",
       "I'm looking for someone who can repair concrete and a leak in my pool please reach me at 469.555.0123",
       "Looking for a reliable exterior painter for my home. Please text or call me at +1 469 555 0123.",
+      "Hi, I'm coming home for Christmas and need a move-out cleaning. Please let me know if you're available. 469-555-0123",
     ]) {
       expect(extractPostPhone(text), text).toBe("(469) 555-0123");
     }
