@@ -103,6 +103,7 @@ const DraftsDialog = lazy(() =>
 );
 
 import { canonicalizeLeadLink, extractNextdoorPostId } from "@/lib/lead-link-canonicalizer";
+import { buildPeopleLookupUrl } from "@/lib/people-lookup";
 import { formatCsPipelineShortDate } from "@/lib/cs-pipeline-time";
 import { type RawLeadCursor } from "@/lib/raw-leads-keyset";
 import { normalizeSearchQuery } from "@/lib/search-query";
@@ -1963,6 +1964,7 @@ function Inner() {
                         ) : (
                           <span className="text-muted-foreground">—</span>
                         )}
+                        <PeopleLookupLink row={r} className="text-[11px]" iconClassName="h-3 w-3" />
                       </td>
                       <td
                         className="border-b border-border px-2.5 py-2 text-[11.5px] text-muted-foreground whitespace-nowrap"
@@ -2300,6 +2302,35 @@ function Inner() {
 }
 
 // ── Lead detail dialog ────────────────────────────────────────────────────────
+function PeopleLookupLink({
+  row,
+  label = "Lookup",
+  className,
+  iconClassName,
+}: {
+  row: Row;
+  label?: string;
+  className?: string;
+  iconClassName?: string;
+}) {
+  const href = buildPeopleLookupUrl({
+    name: row["Account Name"],
+    accountArea: row["Account Area"],
+  });
+  if (!href) return null;
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noreferrer noopener"
+      title="Opens a TruePeopleSearch search prefilled with this name and city"
+      className={cn("flex items-center gap-1 text-primary hover:underline", className)}
+    >
+      <Search className={iconClassName} /> {label}
+    </a>
+  );
+}
+
 function LeadDetailDialog({
   entry,
   onClose,
@@ -2519,6 +2550,18 @@ function LeadDetailDialog({
             >
               <ExternalLink className="h-3.5 w-3.5" /> Open original post
             </a>
+          )}
+          <PeopleLookupLink
+            row={r}
+            label="Look up number on TruePeopleSearch"
+            className="text-[12px]"
+            iconClassName="h-3.5 w-3.5"
+          />
+          {entry.phone && r["Phone Source"] && (
+            <div className="rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-[12px]">
+              Phone <span className="font-medium">{formatPhone(entry.phone)}</span> filled in from{" "}
+              {r["Phone Source"].toLowerCase()} — check it before forwarding.
+            </div>
           )}
 
           <div className="pt-2 border-t grid grid-cols-2 gap-3 min-w-0">

@@ -322,108 +322,180 @@ async function classifyBatch({
   return results;
 }
 
+const NO_ELIGIBLE_LEADS = "No selected raw leads have post text to analyze";
+
+// Classifies up to 50 raw leads and saves each decision. Shared by the Raw
+// Leads page and the scheduled sweep, so both use the same claims, prompt
+// handling and validation.
+export async function classifyAndSaveRawLeads({
+  rowKeys,
+  prompt,
+}: {
+  rowKeys: string[];
+  prompt?: string | null;
+}) {
+  const orderedKeys = [...new Set(rowKeys)].slice(0, 50);
+
+  // Chunk the .in() lookup — long row_keys can push the PostgREST GET URL
+  // past its length limit and surface as a generic "Bad Request".
+  const CHUNK = 10;
+  const rows: Array<{
+    row_key: string;
+    data: unknown;
+    duplicate_detected: boolean | null;
+    lead: string | null;
+  }> = [];
+  for (let i = 0; i < orderedKeys.length; i += CHUNK) {
+    const slice = orderedKeys.slice(i, i + CHUNK);
+    const { data: part, error } = await supabaseAdmin
+      .from("raw_lead_cache")
+      .select("row_key, data, duplicate_detected, lead")
+      .in("row_key", slice);
+    if (error) throw new Error(error.message);
+    if (part) rows.push(...part);
+  }
+
+  const byKey = new Map(rows.map((row) => [row.row_key, row]));
+  const eligible = orderedKeys
+    .map((rowKey) => {
+      const row = byKey.get(rowKey);
+      const payload = (row?.data ?? {}) as Record<string, string | null | undefined>;
+      return {
+        rowKey,
+        postText: payload["Post Text"] ?? "",
+        isDuplicate: row?.duplicate_detected === true,
+        decided: existingDecision(row?.lead, payload["Lead"]),
+      };
+    })
+    // Skip duplicates — no point spending AI credits classifying them.
+    .filter((lead) => !lead.isDuplicate)
+    // Posts under 20 chars are too short for reliable AI classification.
+    .filter((lead) => lead.postText.trim().length >= 20);
+
+  if (eligible.length === 0) throw new Error(NO_ELIGIBLE_LEADS);
+
+  // Posts that already have a decision (another user's AI check, or a sheet
+  // value) are never sent again; they are returned so the page catches up.
+  const alreadyDecided: RawLeadAiResult[] = eligible.flatMap((lead) =>
+    lead.decided ? [{ row_key: lead.rowKey, lead: lead.decided }] : [],
+  );
+  const undecided = eligible.filter((lead) => !lead.decided);
+
+  // Claim the rest so two open Raw Leads pages can't classify the same post.
+  let claimedKeys = new Set<string>();
+  if (undecided.length) {
+    const { data: claimed, error: claimError } = await supabaseAdmin.rpc("claim_raw_leads_for_ai", {
+      p_row_keys: undecided.map((lead) => lead.rowKey),
+    });
+    if (claimError) throw new Error(claimError.message);
+    claimedKeys = new Set(claimed ?? []);
+  }
+  const leads = undecided.filter((lead) => claimedKeys.has(lead.rowKey));
+  const inProgress = undecided.length - leads.length;
+
+  const systemPrompt = prompt?.trim() || FROZEN_LEAD_PROMPT;
+  const results: RawLeadAiResult[] = [];
+  let batchError: unknown = null;
+  for (let i = 0; i < leads.length; i += OPENAI_BATCH_SIZE) {
+    const slice = leads.slice(i, i + OPENAI_BATCH_SIZE);
+    const batch = slice.map((lead, idx) => ({
+      rowKey: lead.rowKey,
+      id: String(idx + 1),
+      postText: lead.postText,
+    }));
+    try {
+      const batchResults = await classifyBatch({ systemPrompt, batch });
+      // Save each batch as soon as it is classified, so a later failing
+      // batch doesn't throw away decisions that were already paid for.
+      const { error: updateError } = await supabaseAdmin.rpc("batch_update_raw_lead_decisions", {
+        decisions: batchResults.map(({ row_key, lead }) => ({ row_key, lead })),
+      });
+      if (updateError) throw new Error(updateError.message);
+      results.push(...batchResults);
+    } catch (error) {
+      batchError = error;
+      break;
+    }
+  }
+
+  if (batchError) {
+    // Free the posts this request did not finish so the next check can take
+    // them straight away instead of waiting for the claim to go stale.
+    const done = new Set(results.map((result) => result.row_key));
+    const unfinished = leads.map((lead) => lead.rowKey).filter((key) => !done.has(key));
+    if (unfinished.length) {
+      await supabaseAdmin.from("raw_lead_ai_claims").delete().in("row_key", unfinished);
+    }
+    if (results.length === 0) throw batchError;
+    console.error("[raw-leads-ai] batch failed after partial success", batchError);
+  }
+
+  return { results, alreadyDecided, inProgress };
+}
+
+const SWEEP_LOOKBACK_DAYS = 3;
+// Short posts are never classified; fetch extra so they can't fill a sweep.
+const SWEEP_CANDIDATES = 150;
+
+// One pass of the scheduled AI check: the newest unchecked New leads, using
+// the prompt saved on the Raw Leads page. Runs without anyone having the page
+// open; the page's own auto-check keeps working and shares the same claims.
+export async function runRawLeadAiSweep() {
+  const since = new Date(Date.now() - SWEEP_LOOKBACK_DAYS * 86_400_000).toISOString();
+  const [{ data: candidates, error }, { data: promptRow }] = await Promise.all([
+    supabaseAdmin
+      .from("raw_lead_cache")
+      .select('row_key, post:data->>"Post Text", sheet_lead:data->>"Lead"')
+      .is("category", null)
+      .is("lead", null)
+      .eq("duplicate_detected", false)
+      .gte("captured_at", since)
+      .order("captured_at", { ascending: false })
+      .limit(SWEEP_CANDIDATES),
+    supabaseAdmin.from("shared_state").select("value").eq("key", "lead_ai_prompt").maybeSingle(),
+  ]);
+  if (error) throw new Error(error.message);
+
+  const rowKeys = (
+    (candidates ?? []) as unknown as Array<{
+      row_key: string;
+      post: string | null;
+      sheet_lead: string | null;
+    }>
+  )
+    .filter((row) => (row.post ?? "").trim().length >= 20 && !(row.sheet_lead ?? "").trim())
+    .map((row) => row.row_key)
+    .slice(0, 50);
+  if (!rowKeys.length) return { analyzed: 0, yes: 0, no: 0, inProgress: 0 };
+
+  const prompt = (promptRow?.value as { text?: string } | null)?.text;
+  const { results, inProgress } = await classifyAndSaveRawLeads({ rowKeys, prompt });
+  const yes = results.filter((result) => result.lead === "yes").length;
+  const no = results.length - yes;
+  if (results.length) {
+    await logActivity({
+      supabaseAdmin,
+      actorId: null,
+      actorName: "Scheduled AI check",
+      actorRole: "system",
+      action: "ai_classify",
+      entityType: "raw_lead_cache",
+      metadata: { analyzed: results.length, yes, no, review: 0, scheduled: true },
+    });
+  }
+  return { analyzed: results.length, yes, no, inProgress };
+}
+
 export const analyzeRawLeadsWithAi = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input) => analyzeInputSchema.parse(input))
   .handler(async ({ data, context }) => {
     await ensureRequesterCanAnalyze(context.userId);
 
-    const orderedKeys = [...new Set(data.rowKeys)].slice(0, 50);
-
-    // Chunk the .in() lookup — long row_keys can push the PostgREST GET URL
-    // past its length limit and surface as a generic "Bad Request".
-    const CHUNK = 10;
-    const rows: Array<{
-      row_key: string;
-      data: unknown;
-      duplicate_detected: boolean | null;
-      lead: string | null;
-    }> = [];
-    for (let i = 0; i < orderedKeys.length; i += CHUNK) {
-      const slice = orderedKeys.slice(i, i + CHUNK);
-      const { data: part, error } = await supabaseAdmin
-        .from("raw_lead_cache")
-        .select("row_key, data, duplicate_detected, lead")
-        .in("row_key", slice);
-      if (error) throw new Error(error.message);
-      if (part) rows.push(...part);
-    }
-
-    const byKey = new Map(rows.map((row) => [row.row_key, row]));
-    const eligible = orderedKeys
-      .map((rowKey) => {
-        const row = byKey.get(rowKey);
-        const payload = (row?.data ?? {}) as Record<string, string | null | undefined>;
-        return {
-          rowKey,
-          postText: payload["Post Text"] ?? "",
-          isDuplicate: row?.duplicate_detected === true,
-          decided: existingDecision(row?.lead, payload["Lead"]),
-        };
-      })
-      // Skip duplicates — no point spending AI credits classifying them.
-      .filter((lead) => !lead.isDuplicate)
-      // Posts under 20 chars are too short for reliable AI classification.
-      .filter((lead) => lead.postText.trim().length >= 20);
-
-    if (eligible.length === 0) throw new Error("No selected raw leads have post text to analyze");
-
-    // Posts that already have a decision (another user's AI check, or a sheet
-    // value) are never sent again; they are returned so the page catches up.
-    const alreadyDecided: RawLeadAiResult[] = eligible.flatMap((lead) =>
-      lead.decided ? [{ row_key: lead.rowKey, lead: lead.decided }] : [],
-    );
-    const undecided = eligible.filter((lead) => !lead.decided);
-
-    // Claim the rest so two open Raw Leads pages can't classify the same post.
-    let claimedKeys = new Set<string>();
-    if (undecided.length) {
-      const { data: claimed, error: claimError } = await supabaseAdmin.rpc(
-        "claim_raw_leads_for_ai",
-        { p_row_keys: undecided.map((lead) => lead.rowKey) },
-      );
-      if (claimError) throw new Error(claimError.message);
-      claimedKeys = new Set(claimed ?? []);
-    }
-    const leads = undecided.filter((lead) => claimedKeys.has(lead.rowKey));
-    const inProgress = undecided.length - leads.length;
-
-    const systemPrompt = data.prompt?.trim() || FROZEN_LEAD_PROMPT;
-    const results: RawLeadAiResult[] = [];
-    let batchError: unknown = null;
-    for (let i = 0; i < leads.length; i += OPENAI_BATCH_SIZE) {
-      const slice = leads.slice(i, i + OPENAI_BATCH_SIZE);
-      const batch = slice.map((lead, idx) => ({
-        rowKey: lead.rowKey,
-        id: String(idx + 1),
-        postText: lead.postText,
-      }));
-      try {
-        const batchResults = await classifyBatch({ systemPrompt, batch });
-        // Save each batch as soon as it is classified, so a later failing
-        // batch doesn't throw away decisions that were already paid for.
-        const { error: updateError } = await supabaseAdmin.rpc("batch_update_raw_lead_decisions", {
-          decisions: batchResults.map(({ row_key, lead }) => ({ row_key, lead })),
-        });
-        if (updateError) throw new Error(updateError.message);
-        results.push(...batchResults);
-      } catch (error) {
-        batchError = error;
-        break;
-      }
-    }
-
-    if (batchError) {
-      // Free the posts this request did not finish so the next check can take
-      // them straight away instead of waiting for the claim to go stale.
-      const done = new Set(results.map((result) => result.row_key));
-      const unfinished = leads.map((lead) => lead.rowKey).filter((key) => !done.has(key));
-      if (unfinished.length) {
-        await supabaseAdmin.from("raw_lead_ai_claims").delete().in("row_key", unfinished);
-      }
-      if (results.length === 0) throw batchError;
-      console.error("[raw-leads-ai] batch failed after partial success", batchError);
-    }
+    const { results, alreadyDecided, inProgress } = await classifyAndSaveRawLeads({
+      rowKeys: data.rowKeys,
+      prompt: data.prompt,
+    });
 
     const yes = results.filter((result) => result.lead === "yes").length;
     const no = results.filter((result) => result.lead === "no").length;

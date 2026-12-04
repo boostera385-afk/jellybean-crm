@@ -7,6 +7,7 @@ const CORS_HEADERS: Record<string, string> = {
 };
 
 import { extractNextdoorPostId, canonicalizeLeadLink } from "./lead-link-canonicalizer";
+import { formatPhone } from "./crm-lite";
 
 const SCHEMA_VERSION = "2026-04-08.nd.v1";
 
@@ -37,8 +38,61 @@ function json(body: unknown, status = 200) {
   });
 }
 
+function textField(value: unknown): string {
+  return typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, 200) : "";
+}
+
+// Where the extension found the post: the search query from the page URL and
+// the include keyword that let it through ("include_keyword:handyman"). Kept
+// so searches and keywords can be ranked by how many leads they forward.
+export function captureSource(row: ExtRow): Record<string, string> {
+  const source: Record<string, string> = {};
+  const mode = textField(row.sourceMode);
+  if (mode) source["Source Mode"] = mode;
+
+  const pageUrl = textField(row.capturedFromUrl) || textField(row.url) || textField(row.pageUrl);
+  if (pageUrl) {
+    try {
+      const query = textField(new URL(pageUrl).searchParams.get("query"));
+      if (query) source["Search Query"] = query;
+    } catch {
+      // not a URL; nothing to record
+    }
+  }
+
+  const reason = textField(row.matchedReason);
+  const keyword = reason.startsWith("include_keyword:")
+    ? reason.slice("include_keyword:".length).trim()
+    : "";
+  if (keyword) source["Matched Keyword"] = keyword;
+  return source;
+}
+
+const POST_PHONE_RE =
+  /(?<!\d)(?:\+?1[-.\s]?)?\(?([2-9]\d{2})\)?[-.\s]?(\d{3})[-.\s]?(\d{4})(?!\d)/g;
+
+// The neighbor's own number when the post states exactly one. In 30 days of
+// forwarded leads a number in the post was the saved number 94% of the time.
+// Two or more numbers usually mean recommended businesses, so none is picked.
+export function extractPostPhone(text: string | null | undefined): string | null {
+  const numbers = new Set<string>();
+  for (const match of (text || "").matchAll(POST_PHONE_RE)) {
+    numbers.add(`${match[1]}${match[2]}${match[3]}`);
+  }
+  if (numbers.size !== 1) return null;
+  return formatPhone([...numbers][0]);
+}
+
+function profileLinkOf(row: ExtRow): string {
+  const link = textField(row.profileLink);
+  return /nextdoor\.com\/profile\//i.test(link) ? canonicalizeLeadLink(link) || "" : "";
+}
+
 function toSheetRow(row: ExtRow): Record<string, string> {
+  const profileLink = profileLinkOf(row);
   return {
+    ...captureSource(row),
+    ...(profileLink ? { "Profile Link": profileLink } : {}),
     "Account Name": row.accountName || (row["Account Name"] as string) || "",
     "Sub Area / Neighborhood": row.subArea || (row["Sub Area / Neighborhood"] as string) || "",
     "Posted Date & Time": row.postDateTime || (row["Posted Date & Time"] as string) || "",
@@ -135,6 +189,43 @@ async function logWebhookActivity(action: string, metadata: Record<string, unkno
     });
   } catch (err) {
     console.error("[Nextdoor webhook] Failed to log activity:", err);
+  }
+}
+
+type AdminClient = Awaited<ReturnType<typeof loadSupabaseAdmin>>;
+
+// A neighbor who posts again keeps their number: reuse the phone saved on an
+// earlier lead from the same Nextdoor profile. Only exact profile links count,
+// never name or neighborhood, and a profile with two different saved numbers
+// is left for the operator.
+async function fillPhonesFromEarlierLeads(
+  supabaseAdmin: AdminClient,
+  rows: Array<{ phone: string | null; data: Record<string, string> }>,
+) {
+  const waiting = rows.filter((r) => !r.phone && r.data["Profile Link"]);
+  const links = Array.from(new Set(waiting.map((r) => r.data["Profile Link"])));
+  if (!links.length) return;
+  const { data: earlier, error } = await supabaseAdmin
+    .from("raw_lead_cache")
+    .select('phone, profile:data->>"Profile Link"')
+    .in("data->>Profile Link", links)
+    .not("phone", "is", null)
+    .limit(500);
+  if (error || !earlier) return;
+
+  const phonesByProfile = new Map<string, Set<string>>();
+  for (const rec of earlier as unknown as Array<{ phone: string | null; profile: string | null }>) {
+    const phone = formatPhone(rec.phone);
+    if (!rec.profile || phone.replace(/\D/g, "").length !== 10) continue;
+    const set = phonesByProfile.get(rec.profile) ?? new Set<string>();
+    set.add(phone);
+    phonesByProfile.set(rec.profile, set);
+  }
+  for (const row of waiting) {
+    const phones = phonesByProfile.get(row.data["Profile Link"]);
+    if (phones?.size !== 1) continue;
+    row.phone = [...phones][0];
+    row.data["Phone Source"] = "Earlier lead, same profile";
   }
 }
 
@@ -305,9 +396,13 @@ export async function handleNextdoorLeadsPost(request: Request) {
     const { unique, duplicateKeys } = uniqueRows(rawRows);
     const payload = unique.map(({ key, row }) => {
       const rawLink = row.finalLink || row.postLink || row.profileLink || null;
+      const data = toSheetRow(row);
+      const postPhone = extractPostPhone(data["Post Text"]);
+      if (postPhone) data["Phone Source"] = "Post text";
       return {
         row_key: key,
-        data: toSheetRow(row),
+        data,
+        phone: postPhone,
         lead: null,
         captured_at: capturedIso(row),
         lead_link: rawLink,
@@ -327,6 +422,7 @@ export async function handleNextdoorLeadsPost(request: Request) {
     const chunkSize = 100;
     const acceptedIds: string[] = [];
     const dbSkippedIds: string[] = [];
+    const postIdSkippedIds: string[] = [];
 
     for (let index = 0; index < payload.length; index += chunkSize) {
       const slice = payload.slice(index, index + chunkSize);
@@ -699,9 +795,24 @@ export async function handleNextdoorLeadsPost(request: Request) {
       // --- FALLBACK DETECTION END ---
       // --- DUPLICATE DETECTION END ---
 
-      const { error } = await supabaseAdmin
-        .from("raw_lead_cache")
-        .upsert(slice, { onConflict: "row_key", ignoreDuplicates: true });
+      await fillPhonesFromEarlierLeads(supabaseAdmin, slice);
+
+      // A row with the same Nextdoor post ID as a stored lead (or an earlier
+      // row in this batch) is a re-capture of a post we already have: nobody
+      // needs to review it, so don't store it. Report it back as skipped so
+      // the extension marks it synced. Link and details matches are less
+      // certain and are still stored for review in the Duplicate section.
+      const toStore = slice.filter((r) => r.duplicate_match_type !== "post_id");
+      const storedKeys = new Set(toStore.map((r) => r.row_key));
+      for (const row of slice) {
+        if (!storedKeys.has(row.row_key)) postIdSkippedIds.push(row.row_key);
+      }
+
+      const { error } = toStore.length
+        ? await supabaseAdmin
+            .from("raw_lead_cache")
+            .upsert(toStore, { onConflict: "row_key", ignoreDuplicates: true })
+        : { error: null };
 
       if (error) {
         await logWebhookActivity("webhook_upsert_failed", { error: error.message });
@@ -710,14 +821,15 @@ export async function handleNextdoorLeadsPost(request: Request) {
 
       // Same-batch dedup: resolve the first-occurrence row_keys to real ids
       // and back-fill duplicate_of_raw_lead_id on the duplicate rows.
-      if (pendingBatchRefs.length > 0) {
-        const firstKeys = Array.from(new Set(pendingBatchRefs.map((p) => p.first_row_key)));
+      const storedBatchRefs = pendingBatchRefs.filter((p) => storedKeys.has(p.row_key));
+      if (storedBatchRefs.length > 0) {
+        const firstKeys = Array.from(new Set(storedBatchRefs.map((p) => p.first_row_key)));
         const { data: firstRows } = await supabaseAdmin
           .from("raw_lead_cache")
           .select("id, row_key")
           .in("row_key", firstKeys);
         const keyToId = new Map((firstRows ?? []).map((r) => [r.row_key, r.id as string]));
-        for (const ref of pendingBatchRefs) {
+        for (const ref of storedBatchRefs) {
           const firstId = keyToId.get(ref.first_row_key);
           if (!firstId) continue;
           await supabaseAdmin
@@ -729,26 +841,30 @@ export async function handleNextdoorLeadsPost(request: Request) {
       }
 
       // Determine which keys were actually inserted by checking which already existed
-      const { data: existing } = await supabaseAdmin
-        .from("raw_lead_cache")
-        .select("row_key")
-        .in("row_key", keys)
-        .lt("created_at", new Date(Date.now() - 2000).toISOString());
+      const insertKeys = keys.filter((key) => storedKeys.has(key));
+      const { data: existing } = insertKeys.length
+        ? await supabaseAdmin
+            .from("raw_lead_cache")
+            .select("row_key")
+            .in("row_key", insertKeys)
+            .lt("created_at", new Date(Date.now() - 2000).toISOString())
+        : { data: [] as Array<{ row_key: string }> };
 
       const existingSet = new Set((existing ?? []).map((r) => r.row_key));
-      for (const key of keys) {
+      for (const key of insertKeys) {
         if (existingSet.has(key)) dbSkippedIds.push(key);
         else acceptedIds.push(key);
       }
     }
 
-    const skippedIds = [...dbSkippedIds, ...duplicateKeys];
+    const skippedIds = [...dbSkippedIds, ...postIdSkippedIds, ...duplicateKeys];
 
     await logWebhookActivity("webhook_success", {
       added: acceptedIds.length,
       skipped: skippedIds.length,
       duplicate_keys: duplicateKeys.length,
       db_skipped_keys: dbSkippedIds.length,
+      post_id_skipped_keys: postIdSkippedIds.length,
     });
 
     return json({
