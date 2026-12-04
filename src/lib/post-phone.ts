@@ -37,6 +37,10 @@ const PROVIDER_SIGNS = [
   /\b(anyone|anybody|somebody|someone) (in need|need|needs|needing|looking for|who needs?)\b|\bwho needs?\b/i,
   /\b(give me a (call|text|ring)|if you have (a|any)|great (quote|price|deal)|extra \w*\s?(work|jobs?)|subcontractors?)\b/i,
   /\b((i'?m|im|i am) (available|ready)|no title|(junk|unwanted|abandoned) (cars|vehicles))\b/i,
+  // "Looking for handyman services? … projects welcome! Reliable, friendly…"
+  /\blooking for [^.?!]{0,40}\?/i,
+  /\b(projects?|jobs?|calls?|inquiries) welcome\b/i,
+  /\b(reliable|friendly|experienced|honest|local|professional|dependable)\s*,\s*(reliable|friendly|experienced|honest|local|professional|dependable)\b/i,
   /\b(extra (work|money|cash|income)|looking for (some )?(extra )?work|student looking)\b/i,
   /\b(happy to help|glad to help|here to help|(for|get) a (free )?quote|reach out|call me today|same[- ]day|servicing|service area|surrounding areas?)\b/i,
   /\bany\b[^.?!]{0,40}\bneeds\b/i,
