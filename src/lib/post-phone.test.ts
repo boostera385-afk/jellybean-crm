@@ -26,6 +26,7 @@ describe("extractPostPhone", () => {
       "Good morning anyone need help moving give me a call 469-555-0123",
       "Need gutters cleaned, leaves blown, junk removal, hauling, painting, house washing done? 469-555-0123",
       "Do you need help with your garden? I'd be happy to help. Text me 469-555-0123",
+      "Looking for handyman services? Decks, repairs or specialty projects welcome! Reliable, friendly, experienced, local, call or text Dan at 469-555-0123",
     ]) {
       expect(extractPostPhone(text), text).toBeNull();
     }
