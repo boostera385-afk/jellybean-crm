@@ -116,7 +116,7 @@ export const DOC_SECTIONS: DocSection[] = [
           [
             "maturing",
             "Lead maturing operator",
-            "Raw Leads, Forwarded Leads, Manual Lead",
+            "Raw Leads, Forwarded Leads, Manual Lead, Browser Profiles",
             "Admin modules",
             "Categorize, forward, manage drafts",
           ],
@@ -187,7 +187,12 @@ export const DOC_SECTIONS: DocSection[] = [
             "admin, sub_admin, fb_admin, maturing, acc_handler, facebook, seo",
             "—",
           ],
-          ["Browser Profiles", "Incogniton profile records", "admin, sub_admin, acc_handler", "—"],
+          [
+            "Browser Profiles",
+            "Incogniton profile records",
+            "admin, sub_admin, acc_handler, maturing",
+            "—",
+          ],
           ["Map", "Geographic lead view", "admin, sub_admin, acc_handler", "—"],
           ["Analytics", "Trend charts", "admin, sub_admin", "—"],
           [
@@ -428,7 +433,7 @@ export const DOC_SECTIONS: DocSection[] = [
         kind: "ul",
         items: [
           "Browser Profiles (src/routes/app.browser-profiles.tsx) tracks Incogniton browser-profile records tied to accounts",
-          "Available to admin, sub_admin, acc_handler",
+          "Available to admin, sub_admin, acc_handler, maturing (delete: admin, sub_admin only)",
           "Operators can view and manage the profile records used for account activity",
         ],
       },

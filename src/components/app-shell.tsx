@@ -105,6 +105,7 @@ const MATURING: Item[] = [
   { to: "/app/raw-leads", label: "Raw Leads", icon: Table2 },
   { to: "/app/forwarded-leads", label: "Forwarded Leads", icon: Headphones },
   { to: "/app/submit-lead", label: "Manual Lead", icon: Send },
+  { to: "/app/browser-profiles", label: "Browser Profiles", icon: Globe, shortcut: "B" },
 ];
 
 const CS: Item[] = [

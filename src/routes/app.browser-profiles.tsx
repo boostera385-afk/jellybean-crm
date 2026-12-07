@@ -204,7 +204,7 @@ function Page() {
       />
       <PageBody className="!pt-5">
         <RoleGate
-          allow={["admin", "sub_admin", "scraping", "acc_handler"]}
+          allow={["admin", "sub_admin", "scraping", "acc_handler", "maturing"]}
           current={auth.primaryRole}
         >
           <Inner />
