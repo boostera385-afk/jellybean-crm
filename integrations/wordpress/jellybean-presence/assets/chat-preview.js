@@ -3,13 +3,20 @@
   if (window.__jellyBeanPreviewStarted) return;
   window.__jellyBeanPreviewStarted = true;
   const root = document.documentElement;
-  let queue, timer;
+  let queue, timer, storageKey;
   const key = () => `jb-preview:${window.CRISP_WEBSITE_ID || "default"}`;
   let dismissed = false;
-  try {
-    dismissed = sessionStorage.getItem(key()) === "dismissed";
-  } catch {
-    /* Storage is optional; never block chat. */
+  function restore() {
+    if (storageKey === key()) return;
+    storageKey = key();
+    clearTimeout(timer);
+    dismissed = false;
+    try {
+      dismissed = sessionStorage.getItem(storageKey) === "dismissed";
+    } catch {
+      /* Storage is optional; never block chat. */
+    }
+    root.dataset.jbChatPreview = dismissed ? "hidden" : "visible";
   }
   function hide() {
     clearTimeout(timer);
@@ -34,7 +41,10 @@
   }
   function attach() {
     const sdk = window.$crisp;
-    if (!sdk || typeof sdk.push !== "function" || sdk === queue) return;
+    if (!sdk || typeof sdk.push !== "function" || !window.CRISP_WEBSITE_ID) return;
+    // Consent/other plugins may define the Website ID after this script loads.
+    restore();
+    if (sdk === queue) return;
     queue = sdk;
     root.dataset.jbChatPreview = dismissed ? "hidden" : "visible";
     // Presentation only: never send/show a synthetic message, reset the

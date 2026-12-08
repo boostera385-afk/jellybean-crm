@@ -14,12 +14,12 @@ function jb_assert($condition, $message) {
     echo 'PASS: ' . $message . "\n";
 }
 
-$release = '/release/jellybean-presence-1.2.0.zip';
+$release = '/release/jellybean-presence-1.3.0.zip';
 jb_assert(is_file($release), 'Exact release ZIP is mounted');
 // Reproduce the office packaging mistake with a harmless local fixture.
 $zip = new ZipArchive();
 $zip->open('/tmp/office-handoff.zip', ZipArchive::CREATE);
-$zip->addFile($release, 'handoff/jellybean-presence-1.2.0.zip');
+$zip->addFile($release, 'handoff/jellybean-presence-1.3.0.zip');
 $zip->addFromString('handoff/INSTALLATION.txt', 'Extract this archive first.');
 $zip->close();
 $bad = new Plugin_Upgrader(new Automatic_Upgrader_Skin());
@@ -34,7 +34,7 @@ $installed = $upgrader->install($release);
 jb_assert(true === $installed, 'Real WordPress installer accepts plugin release ZIP');
 $slug = 'jellybean-presence/jellybean-presence.php';
 $plugins = get_plugins();
-jb_assert(isset($plugins[$slug]) && '1.2.0' === $plugins[$slug]['Version'], 'WordPress discovers plugin header and version');
+jb_assert(isset($plugins[$slug]) && '1.3.0' === $plugins[$slug]['Version'], 'WordPress discovers plugin header and version');
 jb_assert(null === activate_plugin($slug, '', false, false), 'Plugin activates without a fatal error');
 jb_assert(is_plugin_active($slug), 'WordPress records active plugin');
 jb_assert(false === get_option('jellybean_presence')['enabled'], 'Fresh installation is disabled until configured');
@@ -43,13 +43,27 @@ jb_assert(isset(wp_styles()->registered['jellybean-chat-safety']), 'Legacy popup
 
 update_option('home', 'https://example.com');
 JellyBean_Visitor_Presence::settings();
+update_option('jellybean_presence', array('compact_preview' => true));
+jb_assert(!get_option('jellybean_presence')['enabled'] && get_option('jellybean_presence')['compact_preview'],
+    'Preview-only setting saves without a relay key or Website ID');
+JellyBean_Visitor_Presence::enqueue();
+jb_assert(isset(wp_styles()->registered['jellybean-chat-preview']) &&
+    isset(wp_scripts()->registered['jellybean-chat-preview']),
+    'Compact preview CSS and JavaScript load without enabling the arrival relay');
+jb_assert(!isset(wp_scripts()->registered['jellybean-presence']),
+    'Preview-only installation does not load the arrival relay');
 $key = str_repeat('a', 64); // Offline fixture; never a real credential.
 update_option('jellybean_presence', array('enabled' => true,
     'website_id' => '87065a95-c96e-4f0b-867d-a4bbb47e08ec', 'key' => $key));
 jb_assert(get_option('jellybean_presence')['key'] === $key, 'Settings API accepts valid per-site configuration');
+update_option('jellybean_presence', array('enabled' => true, 'compact_preview' => true,
+    'website_id' => '87065a95-c96e-4f0b-867d-a4bbb47e08ec', 'key' => ''));
+jb_assert(get_option('jellybean_presence')['key'] === $key &&
+    get_option('jellybean_presence')['compact_preview'], 'Enabling previews preserves existing signing key');
 ob_start(); JellyBean_Visitor_Presence::page(); $html = ob_get_clean();
-jb_assert(false !== strpos($html, 'Test backend connection') && false === strpos($html, $key),
-    'Admin page has diagnostics without echoing saved signing key');
+jb_assert(false !== strpos($html, 'Test backend connection') &&
+    false !== strpos($html, 'Compact message previews') && false === strpos($html, $key),
+    'Admin page has preview controls and diagnostics without echoing saved signing key');
 JellyBean_Visitor_Presence::enqueue();
 $inline = wp_scripts()->registered['jellybean-presence']->extra['before'][0];
 jb_assert(false === strpos($inline, $key), 'Actual WordPress script configuration contains no key');
