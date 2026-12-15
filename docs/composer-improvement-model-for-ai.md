@@ -10,24 +10,23 @@ The goal is to improve AI drafts using what Customer Service corrects and what c
 
 1. Open the lead in **CS Pipeline → Review reply**. Generate a draft if needed. The card opens the same editor used in the lead drawer.
 2. Review or edit the reply in **one text box**. Added or replaced words are marked in green. Removed wording is visible in **History & Quo delivery**. The copied reply is plain text.
-3. **Score the original AI draft**, even if it needs no edits. If you make changes, select why: wrong service, missed detail, already answered, wrong question, wording or tone, or other. Explain changes marked **Other**.
+3. There is nothing to score or tag. Approving saves the AI draft, the final text, the word-level changes, and which parts of the draft changed (greeting, job description, questions or visit wording), worked out by the server.
 4. Click **Approve & copy**. The CRM saves the approval before copying. Send the approved text in Quo, then use **History & Quo delivery** to link the actual outgoing message. If the wording changed in Quo, the CRM flags the difference.
-5. If you write from scratch, use **Write manually**. Manual replies are recorded separately and do not count as AI approvals or AI corrections.
+5. Templates show only on a lead with no AI draft, so a template never counts as a fix to the AI. A reply saved with no AI draft is recorded separately and does not count as an AI correction.
 
 The CRM approval applies to the version reviewed. Editing after approval requires a new approval. Regenerating keeps earlier approved versions in history. A stale approval is rejected instead of replacing a newer version.
 
-Hover an edit reason, or read the line under the boxes, to see when to pick it. The reasons map to parts of the composer:
+Each changed part points at part of the composer:
 
-| Reason           | Points at                                 |
-| ---------------- | ----------------------------------------- |
-| Wrong service    | Opening: the AI's description of the job  |
-| Missed detail    | Opening: the AI's description of the job  |
-| Already answered | Answer check: what the post already says  |
-| Wrong question   | Question list and team rules for this job |
-| Wording or tone  | Wording and polish                        |
-| Other            | Read the notes                            |
+| Part changed       | Points at                                   |
+| ------------------ | ------------------------------------------- |
+| Greeting and names | Greeting: the customer's and sender's names |
+| Job description    | Opening: the AI's description of the job    |
+| Questions          | Question list and team rules for this job   |
+| Visit wording      | Ending: visit or free estimate wording      |
+| Whole reply        | The draft didn't follow the usual layout    |
 
-**Reply quality → Where to fix** adds these up across services, most common first.
+**Reply quality → Where to fix** adds these up across services, most common first. Reviews saved before 16 December 2026 keep the score and reasons CS picked by hand, and are listed as earlier reviews.
 
 ### Free estimate visits
 
@@ -63,13 +62,11 @@ The review tables are private. Use authorized, redacted examples for tuning. The
 
 ## Teach the AI
 
-**CS Pipeline → Teach the AI** (admins and CS admins) lists every reply CS edited before approving, newest first. Only the latest approval of each draft is listed.
+Every reply CS edits before approving teaches the AI automatically; no one has to approve it. Only the latest approval of each draft counts.
 
-1. Read the change: removed words are struck through, added words are green. The card says whether Quo delivered the same text.
-2. Choose **Use to teach** when the fix is right for any customer with this kind of job. Choose **Skip** when it only fits this lead, or when the Quo text differs and you're not sure which is right.
-3. Approved fixes move to **Teaching the AI**. **Stop teaching** moves one back to **To check**.
+**CS Pipeline → Teach the AI** (admins and CS admins) lists those fixes, newest first, under **Teaching the AI**. Removed words are struck through, added words are green, and the card says whether Quo delivered the same text. Choose **Skip** when a fix only fits that one lead, or when the Quo text differs and you're not sure which is right. **Teach again** undoes a skip.
 
-When the composer checks a new draft, it shows the review model up to 6 corrected drafts for the same kind of job. Approved fixes rank first when they are about the same kind of job, then earlier saved corrections, then the 22 seed corrections. Names are masked, and a fix that holds a number, email or link, or isn't in the usual first-reply form, is never used (the card says so and disables **Use to teach**). Nothing is learned without a CS lead's tap.
+When the composer checks a new draft, it shows the review model up to 6 corrected drafts for the same kind of job. CS fixes rank first when they are about the same kind of job, then the 22 seed corrections. Names are masked, and a fix that holds a number, email or link, or isn't in the usual first-reply form, is never used (the card says so).
 
 Each compose run also saves what every step produced (`cs_compose_runs.stages`): the model's opening, the catalogue's questions, a team rule, the fitted questions, and what the review changed with how many approved fixes it saw. Use it to trace a low score to the step that caused it.
 

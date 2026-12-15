@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   REPLY_REASON_HINTS,
+  changedParts,
+  partTotals,
+  reviewLabel,
   REPLY_REASON_KEYS,
   REPLY_REASON_STAGES,
   reasonTotals,
@@ -60,5 +63,56 @@ describe("where to fix", () => {
       expect(REPLY_REASON_HINTS[reason]).toBeTruthy();
       expect(REPLY_REASON_STAGES[reason]).toBeTruthy();
     }
+  });
+});
+
+describe("changed parts", () => {
+  const draft =
+    "Hi Casey, this is Alex. I saw that you are looking for a dryer repair service. Could you kindly let me know what issue you are facing with the dryer and your availability, so I can check the schedule for a visit?";
+  const parts = (final: string) => changedParts(draft, replyChanges(draft, final));
+
+  it("finds the part CS changed without asking CS", () => {
+    expect(parts(draft)).toEqual([]);
+    expect(parts(draft.replace("Casey", "Kasey"))).toEqual(["greeting"]);
+    expect(parts(draft.replace("dryer repair", "washer repair"))).toEqual(["opening"]);
+    expect(parts(draft.replace("your availability", "the brand of the dryer"))).toEqual([
+      "questions",
+    ]);
+    expect(parts(draft.replace("a visit?", "a free estimate visit?"))).toEqual(["ending"]);
+  });
+
+  it("counts words added at a boundary in the part before it", () => {
+    expect(parts(draft.replace("service. Could", "service that won't heat. Could"))).toEqual([
+      "opening",
+    ]);
+    expect(parts(draft.replace("availability, so", "availability and address, so"))).toEqual([
+      "questions",
+    ]);
+  });
+
+  it("lists every part an edit touches, in reply order", () => {
+    expect(
+      parts(draft.replace("dryer repair", "washer repair").replace("a visit?", "a quick visit?")),
+    ).toEqual(["opening", "ending"]);
+  });
+
+  it("calls an unusual draft 'other'", () => {
+    expect(
+      changedParts("Thanks, see you soon", replyChanges("Thanks, see you soon", "Thanks!")),
+    ).toEqual(["other"]);
+  });
+
+  it("totals parts across services and labels saved replies", () => {
+    expect(
+      partTotals([{ parts: { questions: 2 } }, { parts: { questions: 1, ending: 2 } }]).map(
+        (item) => [item.part, item.count],
+      ),
+    ).toEqual([
+      ["questions", 3],
+      ["ending", 2],
+    ]);
+    expect(reviewLabel({ outcome: "edited", score: null })).toBe("Approved with edits");
+    expect(reviewLabel({ outcome: "as_is", score: 10 })).toBe("Approved as is · 10/10");
+    expect(reviewLabel({ outcome: "manual", score: null })).toBe("Reply saved");
   });
 });
