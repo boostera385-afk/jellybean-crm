@@ -51,6 +51,16 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - CS changes in the reply box are easier to see in dark mode: the green
   highlight is brighter and every change is underlined, in both themes.
+- The green edit highlight in the reply box now actually shows. The app's
+  global input style painted every textarea with an `!important` background,
+  which covered the highlight layer under the reply box (74% in dark mode,
+  80% in light), so edits looked almost unmarked. The reply box opts out with
+  `data-highlight-editor` and draws the input background on its frame
+  instead. Under the box, CS also sees **Your edits: N words added, M
+  removed** and **See what changed**, which shows the draft with additions
+  marked and removals struck out (also used in the history). Verify: open a
+  lead with an AI draft in dark and light mode, type a few words, and check
+  they show green with an underline.
 
 ### Changed
 

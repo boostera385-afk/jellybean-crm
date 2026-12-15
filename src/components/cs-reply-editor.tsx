@@ -23,9 +23,11 @@ import {
   REPLY_LIMIT,
   REPLY_PARTS,
   REPLY_REASONS,
+  changeCounts,
   replyChanges,
   replyTextMatches,
   reviewLabel,
+  type ReplyChange,
   type ReplyHistory,
   type ReplyReviewState,
 } from "@/lib/cs-reply-review";
@@ -39,6 +41,15 @@ async function readReview(leadId: string) {
 function sameDraft(a: ReplyReviewState, b: ReplyReviewState) {
   return a.runId === b.runId && a.lastReviewId === b.lastReviewId && a.text === b.text;
 }
+
+// One look for "your edit", used in the box, the legend and the change list.
+// Colour plus an underline, so the edit still shows for colour-blind users,
+// and strong enough to read on the dark theme. The box keeps text transparent
+// because the real text is the textarea drawn on top of it.
+const addedMark =
+  "rounded-sm bg-emerald-200 underline decoration-emerald-700 decoration-2 underline-offset-[3px] box-decoration-clone dark:bg-emerald-500/40 dark:decoration-emerald-300";
+const removedMark =
+  "rounded-sm bg-rose-100 text-rose-800 line-through decoration-rose-600 box-decoration-clone dark:bg-rose-500/25 dark:text-rose-200 dark:decoration-rose-300";
 
 const editorLayout =
   "h-40 w-full overflow-y-scroll whitespace-pre-wrap break-words border border-transparent px-3 py-2 text-sm leading-6";
@@ -69,6 +80,7 @@ export function CsReplyEditor({
   const [operation, setOperation] = useState<"approve" | "generate" | "copy" | null>(null);
   const [error, setError] = useState("");
   const [showHistory, setShowHistory] = useState(false);
+  const [showChanges, setShowChanges] = useState(false);
   const request = useRef<{ payload: string; id: string } | null>(null);
   const mirror = useRef<HTMLDivElement>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
@@ -84,6 +96,8 @@ export function CsReplyEditor({
   const canApprove = !!state && !conflict && text.length <= REPLY_LIMIT && !!text.trim();
   const current = !dirty ? state?.history.find((row) => row.id === state.approvedId) : undefined;
   const changes = useMemo(() => replyChanges(original ?? text, text), [original, text]);
+  const counts = useMemo(() => changeCounts(changes), [changes]);
+  const edited = original !== null && (counts.added > 0 || counts.removed > 0);
   const greeted = greetingNameMismatch(text, customerName);
 
   useEffect(() => {
@@ -227,9 +241,17 @@ export function CsReplyEditor({
             Customer reply
           </Label>
           <p id={`${id}-help`} className="text-xs text-muted-foreground">
-            {original === null
-              ? "No AI draft yet"
-              : "AI draft · Green shows your changes, which are saved to teach the AI"}
+            {original === null ? (
+              "No AI draft yet"
+            ) : (
+              <>
+                AI draft ·{" "}
+                <span aria-hidden="true" className={`${addedMark} px-1 text-foreground`}>
+                  green
+                </span>{" "}
+                shows your changes, which are saved to teach the AI
+              </>
+            )}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -268,7 +290,7 @@ export function CsReplyEditor({
           )}
         </div>
       </div>
-      <div className="relative isolate overflow-hidden rounded-md border border-input bg-background focus-within:ring-2 focus-within:ring-ring">
+      <div className="relative isolate overflow-hidden rounded-[11px] border border-border bg-[var(--input)] focus-within:ring-2 focus-within:ring-ring">
         <div
           ref={mirror}
           aria-hidden="true"
@@ -276,10 +298,7 @@ export function CsReplyEditor({
         >
           {changes.map((part, index) =>
             part.kind === "removed" ? null : part.kind === "added" ? (
-              <mark
-                key={index}
-                className="rounded-sm bg-emerald-200 text-transparent underline decoration-emerald-600 decoration-2 underline-offset-2 dark:bg-emerald-400/35 dark:decoration-emerald-300"
-              >
+              <mark key={index} className={`${addedMark} text-transparent`}>
                 {part.text}
               </mark>
             ) : (
@@ -291,6 +310,8 @@ export function CsReplyEditor({
         <textarea
           ref={editor}
           id={`${id}-text`}
+          // Opts out of the global input background, which would cover the edit highlight.
+          data-highlight-editor=""
           aria-describedby={`${id}-help`}
           className={`${editorLayout} relative block resize-none bg-transparent outline-none`}
           placeholder="Write or generate a first reply…"
@@ -303,6 +324,27 @@ export function CsReplyEditor({
           }}
         />
       </div>
+      {edited && (
+        <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+          <span role="status">{editSummary(counts)}</span>
+          <button
+            type="button"
+            className="font-medium text-foreground underline underline-offset-2 hover:no-underline"
+            aria-expanded={showChanges}
+            aria-controls={`${id}-changes`}
+            onClick={() => setShowChanges(!showChanges)}
+          >
+            {showChanges ? "Hide changes" : "See what changed"}
+          </button>
+        </div>
+      )}
+      {edited && showChanges && (
+        <ChangeList
+          id={`${id}-changes`}
+          changes={changes}
+          className="rounded-md border border-border p-2 text-sm leading-6"
+        />
+      )}
       {greeted && (
         <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">
           The greeting says “Hi {greeted}.” Check that it matches {customerName} before sending.
@@ -396,6 +438,46 @@ export function CsReplyEditor({
   );
 }
 
+function editSummary({ added, removed }: { added: number; removed: number }) {
+  const words = (n: number) => `${n} word${n === 1 ? "" : "s"}`;
+  const parts = [
+    added > 0 ? `${words(added)} added` : "",
+    removed > 0 ? `${words(removed)} removed` : "",
+  ].filter(Boolean);
+  return `Your edits: ${parts.join(", ")}`;
+}
+
+/** The draft with additions marked and removals struck out, readable by screen readers too. */
+function ChangeList({
+  id,
+  changes,
+  className,
+}: {
+  id?: string;
+  changes: ReplyChange[];
+  className?: string;
+}) {
+  return (
+    <p id={id} className={`whitespace-pre-wrap break-words ${className ?? ""}`}>
+      {changes.map((part, index) =>
+        part.kind === "removed" ? (
+          <del key={index} className={removedMark}>
+            <span className="sr-only">Removed: </span>
+            {part.text}
+          </del>
+        ) : part.kind === "added" ? (
+          <ins key={index} className={`${addedMark} text-foreground`}>
+            <span className="sr-only">Added: </span>
+            {part.text}
+          </ins>
+        ) : (
+          <span key={index}>{part.text}</span>
+        ),
+      )}
+    </p>
+  );
+}
+
 function quoLabel(row: ReplyHistory) {
   if (!row.quo_status || !["sent", "delivered", "undelivered"].includes(row.quo_status))
     return "Quo delivery unverified";
@@ -479,26 +561,11 @@ function ReplyReviewHistory({
       </Select>
       <details>
         <summary className="cursor-pointer font-medium">Review changes</summary>
-        <p className="mt-1 whitespace-pre-wrap break-words">
-          {row.original_text === null
-            ? row.final_text
-            : changes.map((part, index) =>
-                part.kind === "removed" ? (
-                  <del key={index} className="text-muted-foreground">
-                    {part.text}
-                  </del>
-                ) : part.kind === "added" ? (
-                  <mark
-                    key={index}
-                    className="bg-emerald-200 text-emerald-950 dark:bg-emerald-900 dark:text-emerald-50"
-                  >
-                    {part.text}
-                  </mark>
-                ) : (
-                  <span key={index}>{part.text}</span>
-                ),
-              )}
-        </p>
+        {row.original_text === null ? (
+          <p className="mt-1 whitespace-pre-wrap break-words">{row.final_text}</p>
+        ) : (
+          <ChangeList changes={changes} className="mt-1" />
+        )}
         {(row.changed_parts?.length ?? 0) > 0 && (
           <p className="mt-1 text-muted-foreground">
             Changed: {row.changed_parts?.map((part) => REPLY_PARTS[part]).join(", ")}

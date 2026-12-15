@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   REPLY_REASON_HINTS,
+  changeCounts,
   changedParts,
   partTotals,
   reviewLabel,
@@ -12,6 +13,15 @@ import {
 } from "./cs-reply-review";
 
 describe("reply edits", () => {
+  it("counts the words added and removed for the edit summary", () => {
+    const changes = replyChanges(
+      "Hi Ana, can you share a picture of the room?",
+      "Hi Ana, can you share two pictures of the back window?",
+    );
+    expect(changeCounts(changes)).toEqual({ added: 4, removed: 3 });
+    expect(changeCounts(replyChanges("Same text", "Same text"))).toEqual({ added: 0, removed: 0 });
+  });
+
   it("highlights replacements without marking the unchanged words", () => {
     const original = "Hi Ana, can you share a picture of the room?";
     const final = "Hi Ana, can you share a picture of the window?";
