@@ -49,6 +49,29 @@ export type ComposerInput = {
   reference?: string | null;
 };
 
+/**
+ * What each step produced, saved on the compose run so a low CS score can be
+ * traced to the step that caused it: the model's opening, the catalogue's
+ * questions, a team rule, the fitted questions, or the review.
+ */
+export type ComposeStages = {
+  /** The opening the model wrote, before grounding checks and fallbacks. */
+  modelOpening: string;
+  /** The opening after those checks, before the review step. */
+  opening: string;
+  ladderKey: string;
+  catalogueAsks: string[];
+  teamRule: string | null;
+  fittedAsks: string[] | null;
+  review: {
+    examples: number;
+    approvedExamples: number;
+    outcome: string[];
+    openingBefore: string;
+    asksBefore: string[];
+  } | null;
+};
+
 export type ComposePlan = {
   serviceContext: string;
   targetObject: string | null;
@@ -312,7 +335,7 @@ export type AiOptions = {
   /** Read the finished reply against the lead with a stronger model and fix
    *  it (cs-compose-review). `examples` are saved team corrections; the
    *  built-in seed is always available. */
-  review?: { examples?: CorrectionExample[]; model?: string };
+  review?: { examples?: CorrectionExample[]; model?: string; holdOut?: string[] };
   fetcher?: typeof fetch;
   signal?: AbortSignal;
 };
@@ -514,6 +537,15 @@ export async function composeAnswerAware(input: ComposerInput, options: AiOption
         ladderKey: "resolved",
         questions: [],
       } as ComposePlan,
+      stages: {
+        modelOpening: "",
+        opening: "the completed work",
+        ladderKey: "resolved",
+        catalogueAsks: [],
+        teamRule: null,
+        fittedAsks: null,
+        review: null,
+      } satisfies ComposeStages,
       warnings: ["no_further_service"],
       model: options.model ?? CS_COMPOSER_MODEL,
       version: CS_COMPOSER_VERSION,
@@ -583,6 +615,16 @@ export async function composeAnswerAware(input: ComposerInput, options: AiOption
   if (!fragmentsAreSafe(selection.asks)) throw new Error("Unsupported composer opening");
 
   let asks = selection.asks;
+  const fragments = (list: SelectedAsk[]) => list.map((ask) => ask.fragment);
+  const stages: ComposeStages = {
+    modelOpening: draft.targeting.serviceContext,
+    opening: serviceContext,
+    ladderKey: selection.ladderKey,
+    catalogueAsks: fragments(asks),
+    teamRule: null,
+    fittedAsks: null,
+    review: null,
+  };
   // A pair the team set by hand for this kind of job wins over the measured
   // one, and is not refitted: the fitting step is where drafts swapped a
   // job-specific question for the address or availability.
@@ -597,6 +639,7 @@ export async function composeAnswerAware(input: ComposerInput, options: AiOption
   const ruleApplied = Boolean(corrected && fragmentsAreSafe(corrected.asks));
   if (corrected && ruleApplied) {
     asks = corrected.asks;
+    stages.teamRule = corrected.id;
     checks.push(`team_rule_${corrected.id}`);
   } else if (options.fitQuestions && asks.length) {
     const fitted = await requestFit(bounded, input, serviceContext, selection, lead);
@@ -617,6 +660,7 @@ export async function composeAnswerAware(input: ComposerInput, options: AiOption
         a.length === b.length && a.every((ask, i) => ask.fragment === b[i].fragment);
       if (!same(fitted, asks)) checks.push("questions_fitted");
       asks = fitted;
+      stages.fittedAsks = fragments(fitted);
     }
   }
 
@@ -630,7 +674,13 @@ export async function composeAnswerAware(input: ComposerInput, options: AiOption
       serviceContext,
       asks,
       menu: [...asks, ...selection.options.filter((o) => !asks.some((a) => a.intent === o.intent))],
-      examples: pickExamples(input.service, serviceContext, options.review.examples ?? []),
+      examples: pickExamples(
+        input.service,
+        serviceContext,
+        options.review.examples ?? [],
+        6,
+        options.review.holdOut ?? [],
+      ),
       openingMustName: ruleApplied ? corrected?.openingMustName : undefined,
       checkOpening: (phrase) =>
         parseTargeting({ serviceContext: phrase, targetObject: "none" }, []).serviceContext,
@@ -655,11 +705,25 @@ export async function composeAnswerAware(input: ComposerInput, options: AiOption
         "medium",
       );
       const reviewed = applyReview(value, ctx);
+      stages.review = {
+        examples: ctx.examples.length,
+        approvedExamples: ctx.examples.filter((example) => example.approved).length,
+        outcome: reviewed.outcome,
+        openingBefore: serviceContext,
+        asksBefore: fragments(asks),
+      };
       serviceContext = reviewed.serviceContext;
       asks = reviewed.asks;
       checks.push(...reviewed.outcome);
     } catch {
       // The draft already passed every check: send it as it is.
+      stages.review = {
+        examples: ctx.examples.length,
+        approvedExamples: ctx.examples.filter((example) => example.approved).length,
+        outcome: ["review_unavailable"],
+        openingBefore: serviceContext,
+        asksBefore: fragments(asks),
+      };
       checks.push("review_unavailable");
     }
   }
@@ -686,6 +750,7 @@ export async function composeAnswerAware(input: ComposerInput, options: AiOption
   if (freeEstimate) warnings.push(`free_estimate_${freeEstimate.id}`);
   return {
     plan,
+    stages,
     warnings: [...new Set(warnings)],
     model: options.model ?? CS_COMPOSER_MODEL,
     reviewModel: options.review ? (options.review.model ?? CS_REVIEW_MODEL) : null,
@@ -706,6 +771,10 @@ export function safeComposerError(error: unknown): string {
 
 export type ComposerEvalCase = {
   name?: string;
+  /** Corrected texts the review step must not see for this case. */
+  holdOut?: string[];
+  /** The kinds of question CS settled on, in any order (approved fixes). */
+  expectedKeys?: string[];
   input?: ComposerInput;
   forbiddenKeys?: AskIntent[];
   forbiddenPhrases?: string[];
@@ -728,11 +797,15 @@ export function scoreComposeReply(test: ComposerEvalCase, message: string, keys:
       .filter((words) => !words.some((word) => lower.includes(normalizeSource(word))))
       .map((words) => words.join(" or ")),
   ];
+  const expected = test.expectedKeys ? [...test.expectedKeys].sort().join(",") : null;
+  const questionsMatchCs = expected === null || [...keys].sort().join(",") === expected;
   return {
     forbidden,
     forbiddenPhrases,
     missingScope,
+    questionsMatchCs,
     pass:
+      questionsMatchCs &&
       !forbidden.length &&
       !forbiddenPhrases.length &&
       !missingScope.length &&

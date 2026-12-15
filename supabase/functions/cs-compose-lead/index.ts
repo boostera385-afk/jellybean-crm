@@ -9,7 +9,11 @@ import {
   type ComposerInput,
 } from "../_shared/cs-composer.ts";
 import { senderForTick, fallbackTick } from "../_shared/cs-compose-senders.ts";
-import { maskNames, type CorrectionExample } from "../_shared/cs-compose-examples.ts";
+import {
+  approvedExamples,
+  maskNames,
+  type CorrectionExample,
+} from "../_shared/cs-compose-examples.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -223,13 +227,23 @@ export async function handleCompose(req: Request): Promise<Response> {
       .neq("status", "rejected")
       .order("corrected_at", { ascending: false })
       .limit(80);
-    const examples: CorrectionExample[] = (savedRows ?? []).map(
+    const earlier: CorrectionExample[] = (savedRows ?? []).map(
       (row: { service: string | null; draft: string; final: string }) => ({
         service: row.service ?? "",
         draft: row.draft,
         corrected: row.final,
       }),
     );
+    // Fixes a CS lead approved in "Teach the AI". Best effort as well: before
+    // the migration is applied, or on any error, the earlier examples are used.
+    const { data: approvedRows, error: approvedError } = await admin.rpc(
+      "cs_approved_reply_examples",
+      { p_limit: 80 },
+    );
+    if (approvedError)
+      console.error(JSON.stringify({ event: "cs_compose_approved_examples_unavailable", runId }));
+    const approved = approvedExamples(approvedRows);
+    const examples = [...approved, ...earlier];
     const result = await composeAnswerAware(input, {
       apiKey,
       stylePreferences,
@@ -250,6 +264,14 @@ export async function handleCompose(req: Request): Promise<Response> {
       })
       .eq("id", runId);
     if (auditError) throw new Error("Could not record compose result");
+    // What each step produced, so a low CS score can be traced to the step
+    // that caused it. Separate and best effort: the columns arrive with a
+    // migration, and a draft is never lost for want of them.
+    const { error: stageError } = await admin
+      .from("cs_compose_runs")
+      .update({ stages: result.stages, review_model: result.reviewModel })
+      .eq("id", runId);
+    if (stageError) console.error(JSON.stringify({ event: "cs_compose_stages_not_saved", runId }));
     // Kept beside whatever the agent saves, so their edits become examples.
     // Best effort: a failed insert never blocks the draft.
     const { error: draftError } = await admin.from("cs_compose_corrections").insert({

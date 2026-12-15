@@ -12,6 +12,10 @@
  * This calls the JWT/role/RLS-protected Edge Function without extracting secrets.
  * No messages are sent and no marketing_notes are changed. Do NOT commit tokens
  * or input/output files containing customer information.
+ *
+ * Held out: a case never sees its own answer among the review step's examples.
+ * "team correction N" cases hide seed correction N; other cases list the
+ * corrected texts to hide in `holdOut` (export-reply-examples.ts fills it).
  */
 import { readFileSync } from "node:fs";
 import {
@@ -21,6 +25,14 @@ import {
   CS_COMPOSER_VERSION,
   type ComposerEvalCase,
 } from "../supabase/functions/_shared/cs-composer.ts";
+import { SEED_CORRECTIONS } from "../supabase/functions/_shared/cs-compose-examples.ts";
+
+/** Corrected texts this case must not see as examples. */
+function holdOutFor(entry: ComposerEvalCase): string[] {
+  const seed = /^team correction (\d+):/.exec(entry.name ?? "");
+  const own = seed ? SEED_CORRECTIONS[Number(seed[1]) - 1]?.corrected : undefined;
+  return [...(entry.holdOut ?? []), ...(own ? [own] : [])];
+}
 
 type Case = ComposerEvalCase & {
   leadId?: string;
@@ -54,7 +66,7 @@ for (const [index, entry] of cases.entries()) {
       const result = await composeAnswerAware(entry.input, {
         apiKey,
         fitQuestions: true,
-        review: {},
+        review: { holdOut: holdOutFor(entry) },
       });
       output = {
         rephrased: renderComposePlan(entry.input, result.plan, "Alex"),
