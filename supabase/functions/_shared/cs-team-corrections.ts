@@ -16,6 +16,12 @@
  * Keep each rule narrow and add the corrected message it came from, so a
  * future change can be checked against the team's own wording.
  *
+ * Tuned on 15 Dec 2026 from 2,038 drafts CS fixed between 18 Nov and 15 Dec
+ * (cs_compose_corrections). Where CS kept sending something other than the
+ * November pair, the rule follows what CS sent, and the comment gives the
+ * count. Each change was checked on a held-out quarter of the leads (split by
+ * lead) before it was made: see docs/composer-improvement-model-for-ai.md.
+ *
  * No database, env or SDK imports.
  */
 import type { AskIntent } from "./cs-ask-catalogue-types.ts";
@@ -30,6 +36,8 @@ type RuleContext = {
   /** The opening as composed: "a moving service to load a fridge". */
   serviceContext: string;
   detection: Detection;
+  /** The catalogue's asks for this lead, already free of answered facts. */
+  options: SelectedAsk[];
 };
 
 type RuleAsk = { intent: AskIntent; phrase: string };
@@ -63,6 +71,23 @@ const HANGING =
   /\b(?:hang|hanging|hung|mount|mounting)\b[^.!?\n]*?\b(picture|painting|artwork|mirror|frame|canvas)(s?)\b/i;
 
 export const TEAM_RULES: TeamRule[] = [
+  {
+    // "...a handyman service for furniture assembly. Could you kindly share
+    // pictures of the items that need to be assembled and your complete
+    // address" (Dec 2026: drafts for assembly asked for pickup and drop off
+    // addresses, because "furniture" also reads as a move.) Checked before
+    // moving: when the opening is about assembling, that is the job, even if
+    // the post also mentions moving an item.
+    id: "furniture_assembly",
+    match: ({ detection, serviceContext }) =>
+      detection.objects.includes("furniture_assembly") &&
+      /\b(?:assembl\w*|put together)\b/i.test(serviceContext)
+        ? [
+            { intent: "PHOTO", phrase: "share pictures of the items that need to be assembled" },
+            { intent: "ADDRESS", phrase: "share your complete address" },
+          ]
+        : null,
+  },
   {
     // "...a moving service. Could you kindly share pictures of the items that
     // need to be moved and the complete pickup and drop off addresses"
@@ -137,32 +162,41 @@ export const TEAM_RULES: TeamRule[] = [
   },
   {
     // "...a drywall repair service. Could you kindly share a picture of the
-    // drywall that needs to be repaired and the size of the drywall area in sq ft"
+    // drywall that needs to be repaired and your complete address"
+    // Nov 2026 asked the size in sq ft. From 18 Nov to 15 Dec CS replaced it
+    // with the address on 85 of 96 drafts; in the last two weeks 88% of
+    // drywall replies asked the address.
     id: "drywall_repair",
     match: ({ object, action }) =>
       object === "drywall" && isRepair(action)
         ? [
             { intent: "PHOTO", phrase: "share a picture of the drywall that needs to be repaired" },
-            { intent: "SIZE", phrase: "share the size of the drywall area in sq ft" },
+            { intent: "ADDRESS", phrase: "share your complete address" },
           ]
         : null,
+    spare: [{ intent: "SIZE", phrase: "share the size of the drywall area in sq ft" }],
   },
   {
-    // "...a dryer repair service. Could you kindly let me know what issue you
-    // are facing with the dryer and share the brand name of the dryer"
-    // "...a microwave repair service. Could you kindly let me know what issue
-    // you are facing with your microwave and share the brand name of the microwave"
+    // "...a dryer repair service. Could you kindly let me know the brand name
+    // of the dryer and share your complete address"
+    // Nov 2026 asked the issue and the brand. From 18 Nov to 15 Dec CS changed
+    // that pair to the brand and the address 48 times (kept it 40), and when
+    // the post already gave the brand CS asked availability and address 63
+    // times to 16 for the issue. The issue is usually in the post already.
     id: "appliance_repair",
     match: (ctx) =>
       ctx.object && APPLIANCES.has(ctx.object) && isRepair(ctx.action)
         ? [
             {
-              intent: "PROBLEM",
-              phrase: named("let me know what issue you are facing with your {object}", ctx),
+              intent: "BRAND/MODEL",
+              phrase: named("let me know the brand name of the {object}", ctx),
             },
-            { intent: "BRAND/MODEL", phrase: named("share the brand name of the {object}", ctx) },
+            { intent: "ADDRESS", phrase: "share your complete address" },
           ]
         : null,
+    // Brand already given: "let me know your availability and share your
+    // complete address".
+    spare: [{ intent: "AVAILABILITY", phrase: "let me know your availability" }],
   },
   {
     // "...an appliance repair service. Could you kindly let me know which
@@ -236,10 +270,12 @@ export const TEAM_RULES: TeamRule[] = [
     // of where you want to install the Christmas lights and let me know if you
     // already have the lights" (permanent and Govee lights the same)
     id: "lights_install",
-    // "We have lights" or pictures already attached: ask the stories, which
-    // set the ladder and the price, then the address.
+    // "We have lights" or pictures already attached: ask when they would like
+    // it done, then the address. Nov 2026 asked the stories here; from 18 Nov
+    // to 15 Dec CS replaced the stories with "let me know when you would like
+    // to get it done" on 101 of 106 such drafts.
     spare: [
-      { intent: "STORIES", phrase: "let me know if your house is single or double story" },
+      { intent: "AVAILABILITY", phrase: "let me know when you would like to get it done" },
       { intent: "ADDRESS", phrase: "share your complete address" },
     ],
     match: ({ object, action }) =>
@@ -265,19 +301,24 @@ export const TEAM_RULES: TeamRule[] = [
     spare: [{ intent: "ADDRESS", phrase: "share your complete address" }],
   },
   {
-    // "...a garage door repair service. Could you kindly let me know what issue
-    // you are facing with your garage door and share your complete address"
-    id: "garage_door_repair",
-    match: ({ object, action }) =>
-      object === "garage_door" && isRepair(action)
-        ? [
-            {
-              intent: "PROBLEM",
-              phrase: "let me know what issue you are facing with your garage door",
-            },
-            { intent: "ADDRESS", phrase: "share your complete address" },
-          ]
-        : null,
+    // "...a garage door repair service. Could you kindly let me know your
+    // availability and share your complete address"
+    // Nov 2026 asked the issue and the address, for repairs only. From 18 Nov
+    // to 15 Dec CS sent availability and address on 94 garage door drafts and
+    // the issue and address on 34, and replaced nearly every picture request. When
+    // the catalogue asks about a replacement part ("let me know if you already
+    // have the replacement spring"), CS kept that and asked the address.
+    id: "garage_door",
+    match: ({ object, action, options }) => {
+      if (object !== "garage_door") return null;
+      const part = options.find((ask) => ask.intent === "OWNERSHIP");
+      return [
+        part && (action === "replace" || action === "install")
+          ? { intent: "OWNERSHIP", phrase: part.fragment }
+          : { intent: "AVAILABILITY", phrase: "let me know your availability" },
+        { intent: "ADDRESS", phrase: "share your complete address" },
+      ];
+    },
   },
   {
     // "...a gutter cleaning service for a double story house. Could you kindly
@@ -325,6 +366,7 @@ export function teamCorrection(
     sources,
     serviceContext,
     detection,
+    options: fallback,
   };
   for (const rule of TEAM_RULES) {
     const asks = rule.match(ctx);

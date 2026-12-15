@@ -54,6 +54,9 @@ async function compose(
 
 const asks = (message: string) => message.replace(/^.*Could you kindly /, "Could you kindly ");
 
+// Drywall, dryer, microwave and garage door asked something else in Nov 2026;
+// the expected pairs below are what CS sent from 18 Nov to 15 Dec instead
+// (see the counts in cs-team-corrections.ts).
 describe("team corrections", () => {
   it.each([
     [
@@ -75,21 +78,21 @@ describe("team corrections", () => {
       { customerName: "Nicole", postText: "Need drywall repair", service: "Drywall Repair" },
       "a drywall repair service",
       "drywall",
-      "Could you kindly share a picture of the drywall that needs to be repaired and the size of the drywall area in sq ft, so I can check the schedule for a visit?",
+      "Could you kindly share a picture of the drywall that needs to be repaired and your complete address, so I can check the schedule for a visit?",
     ],
     [
       "dryer",
       { customerName: "Sue", postText: "Need dryer repair", service: "Dryer Repair" },
       "a dryer repair service",
       "dryer",
-      "Could you kindly let me know what issue you are facing with your dryer and share the brand name of the dryer, so I can check the schedule for a visit?",
+      "Could you kindly let me know the brand name of the dryer and share your complete address, so I can check the schedule for a visit?",
     ],
     [
       "microwave",
       { customerName: "Melanie", postText: "Microwave repair needed", service: "Microwave Repair" },
       "a microwave repair service",
       "microwave",
-      "Could you kindly let me know what issue you are facing with your microwave and share the brand name of the microwave, so I can check the schedule for a visit?",
+      "Could you kindly let me know the brand name of the microwave and share your complete address, so I can check the schedule for a visit?",
     ],
     [
       "unnamed appliance",
@@ -139,7 +142,7 @@ describe("team corrections", () => {
       { customerName: "Mandi", postText: "Need garage door repair", service: "Garage Door Repair" },
       "a garage door repair service",
       "garage_door",
-      "Could you kindly let me know what issue you are facing with your garage door and share your complete address, so I can check the schedule for a free estimate visit?",
+      "Could you kindly let me know your availability and share your complete address, so I can check the schedule for a free estimate visit?",
     ],
     [
       "siding",
@@ -187,8 +190,9 @@ describe("team corrections", () => {
       "a Whirlpool dryer repair service",
       "dryer",
     );
-    expect(message).not.toMatch(/brand name/);
-    expect(message).toMatch(/what issue you are facing with your dryer/);
+    expect(asks(message)).toBe(
+      "Could you kindly let me know your availability and share your complete address, so I can check the schedule for a visit?",
+    );
   });
 
   it("skips the popcorn ceiling questions when the opening does not name it", async () => {
@@ -198,6 +202,90 @@ describe("team corrections", () => {
       "ac_unit",
     );
     expect(message).not.toMatch(/popcorn ceiling that needs/);
+  });
+});
+
+describe("tuned from CS fixes (Dec 2026)", () => {
+  it("drywall asks the size once the address is in the post", async () => {
+    const message = await compose(
+      {
+        customerName: "Nicole",
+        postText: "Need drywall repair at 1420 Oak Street",
+        service: "Drywall Repair",
+      },
+      "a drywall repair service",
+      "drywall",
+    );
+    expect(asks(message)).toBe(
+      "Could you kindly share a picture of the drywall that needs to be repaired and the size of the drywall area in sq ft, so I can check the schedule for a visit?",
+    );
+  });
+
+  it("a garage door spring replacement keeps the replacement part question", async () => {
+    const message = await compose(
+      {
+        customerName: "Mandi",
+        postText: "Garage door spring broke, need replacement",
+        service: "Garage Door Repair",
+      },
+      "a garage door spring replacement service",
+      "garage_door",
+    );
+    expect(asks(message)).toBe(
+      "Could you kindly let me know if you already have the replacement spring and share your complete address, so I can check the schedule for a free estimate visit?",
+    );
+  });
+
+  it("a garage door installation asks availability and address, not a picture", async () => {
+    const message = await compose(
+      { customerName: "Mandi", postText: "New garage door installation", service: "Garage Door" },
+      "a garage door installation service",
+      "garage_door",
+    );
+    expect(asks(message)).toBe(
+      "Could you kindly let me know your availability and share your complete address, so I can check the schedule for a free estimate visit?",
+    );
+  });
+
+  it("lights already owned and a date given asks the address", async () => {
+    const message = await compose(
+      {
+        customerName: "Justina",
+        postText: "Christmas lights on the front of my house this weekend? We have lights",
+        service: "Christmas Lights Installation",
+      },
+      "a Christmas lights installation service",
+      "christmas_lights",
+    );
+    expect(asks(message)).toBe(
+      "Could you kindly share a picture of where you want to install the lights and your complete address, so I can check the schedule for a visit?",
+    );
+  });
+
+  it.each([
+    ["Looking for furniture assembly, IKEA wardrobe", "a handyman service for furniture assembly"],
+    [
+      "Need help with shelf assembly and moving a credenza",
+      "a shelf assembly service and a credenza move service",
+    ],
+  ])("furniture assembly is not asked moving questions: %s", async (postText, context) => {
+    const message = await compose(
+      { customerName: "Sam", postText, service: "General Handyman Service" },
+      context,
+      "furniture_move",
+    );
+    expect(asks(message)).toBe(
+      "Could you kindly share pictures of the items that need to be assembled and your complete address, so I can check the schedule for a visit?",
+    );
+  });
+
+  it("a move that names no assembly still asks pickup and drop off", async () => {
+    const message = await compose(
+      { customerName: "Alfredo", postText: "Need movers for a couch", service: "Moving" },
+      "a moving service for a couch",
+      "furniture_move",
+    );
+    expect(message).toMatch(/pickup and drop off addresses/);
   });
 });
 
@@ -444,7 +532,7 @@ describe("live drafts the team flagged (Nov 18)", () => {
       "christmas_lights",
     );
     expect(asks(message)).toBe(
-      "Could you kindly share a picture of where you want to install the lights and let me know if your house is single or double story, so I can check the schedule for a visit?",
+      "Could you kindly share a picture of where you want to install the lights and let me know when you would like to get it done, so I can check the schedule for a visit?",
     );
   });
 
@@ -461,7 +549,7 @@ describe("live drafts the team flagged (Nov 18)", () => {
       "christmas_lights",
     );
     expect(message).not.toMatch(/already have the lights/);
-    expect(message).toMatch(/single or double story/);
+    expect(message).toMatch(/when you would like to get it done/);
   });
 
   it("Sandra: cabinet painting asks how many cabinets, not their size", async () => {

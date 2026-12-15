@@ -32,7 +32,9 @@ Each changed part points at part of the composer:
 
 The free estimate is offered only under the team's conditions, not on every job. Every garage door lead gets "a free estimate visit", whatever the garage door job (confirmed by CS on 15 Dec 2026); every other service says "a visit". The conditions live in `FREE_ESTIMATE_RULES` in `supabase/functions/_shared/cs-composer.ts`, and a matching run records `free_estimate_<rule id>` in its warnings. To add a condition, add a rule with a test.
 
-### Score out of 10
+### Score out of 10 (earlier reviews only)
+
+CS no longer scores drafts. Reviews saved before 16 December 2026 carry this score; new reviews are judged by what CS changed.
 
 | Criterion                                                                | Right | Partly right | Wrong |
 | ------------------------------------------------------------------------ | ----: | -----------: | ----: |
@@ -44,11 +46,11 @@ The score describes the original draft, not the edited reply. Changing one wrong
 
 ## What the database records
 
-| Record       | What it is used for                                                                                                                                                                                                                                      |
-| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| AI draft     | Preserves the original text, exact compose run, service, and input snapshot. The run records the model and composer policy version. The snapshot prevents later lead edits from being mistaken for information AI already had.                           |
-| CS review    | Preserves the approved text, word-level changes, reviewer and timestamp, score and rubric version, reason tags, and review outcome. Saving a review updates the CRM reply in the same operation. Retrying the same approval does not create a duplicate. |
-| Quo evidence | Links the review to a specific outbound Quo message. Quo supplies the actual text and delivery status. Copying or approving cannot mark a reply sent or delivered.                                                                                       |
+| Record       | What it is used for                                                                                                                                                                                                                                                                    |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| AI draft     | Preserves the original text, exact compose run, service, and input snapshot. The run records the model and composer policy version. The snapshot prevents later lead edits from being mistaken for information AI already had.                                                         |
+| CS review    | Preserves the approved text, word-level changes, reviewer and timestamp, and review outcome (as is or edited). Earlier reviews also keep a score and reason tags. Saving a review updates the CRM reply in the same operation. Retrying the same approval does not create a duplicate. |
+| Quo evidence | Links the review to a specific outbound Quo message. Quo supplies the actual text and delivery status. Copying or approving cannot mark a reply sent or delivered.                                                                                                                     |
 
 The review tables are private. Use authorized, redacted examples for tuning. The saved source text can still contain names, phone numbers, addresses, or other identifiers even though dedicated phone fields and attachment URLs are not copied.
 
@@ -80,7 +82,7 @@ Each compose run also saves what every step produced (`cs_compose_runs.stages`):
 
 | When                           | CS and CRM actions                                                                                                                                                                                      |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| First 7–10 days after rollout  | Compare unchanged vs. edited approvals, score by criterion, delivery coverage, and the most common reasons by service. Look at counts as well as percentages.                                           |
+| First 7–10 days after rollout  | Compare unchanged vs. edited approvals, what CS changed, delivery coverage, and the most common reasons by service. Look at counts as well as percentages.                                              |
 | Every week                     | Use **CS Pipeline → Reply quality → Last 7 days**. Have a CS lead confirm recurring issues and approve anonymized examples. Separate factual mistakes and redundant questions from wording preferences. |
 | Each month                     | Use **Last 30 days** to compare services and composer versions. Prioritize recurring issues with enough examples, then tune the question catalogue, service-specific rules, or review examples.         |
 | When a serious pattern appears | Review it sooner. Confirm it against real examples and run the same checks before changing live rules.                                                                                                  |
@@ -101,3 +103,23 @@ Start with catalogue, rules, and approved examples. Consider fine-tuning the mod
 - The one-box composer interface and database functions were confirmed on the live CRM. At the verification point, one draft had been generated and saved through the new tracking path. No new approvals or Quo links had yet been recorded, so delivery was not verified end to end.
 - The [database migration](../supabase/migrations/20261215100000_cs_reply_reviews.sql) was applied through the Supabase SQL Editor. The schema was verified; the CLI migration-history entry was not present at the check. Reconcile the entry before a future CLI migration push rather than rerunning the SQL.
 - The dark-mode follow-up removes the input background that was hiding the green edits and adds a brighter highlight and underline. It was checked in Chrome in both themes and was not deployed at the time of this record.
+
+## Tuning record — 15 December 2026
+
+Composer `2026-12-15.catalogue-v3.12-tuned-from-cs-fixes` was tuned from 2,038 drafts CS fixed between 18 November and 15 December (`cs_compose_corrections`). Only the question rules and review examples changed; no model was fine-tuned.
+
+Leads were split by `md5(lead_id)`: about three quarters to find patterns, one quarter held out. On the held-out quarter, the share of drafts asking the same questions CS sent:
+
+| Job                             |     Before |       After |
+| ------------------------------- | ---------: | ----------: |
+| Light install, lights owned     |       0/19 |       19/19 |
+| Drywall repair                  |       4/27 |       23/27 |
+| Garage door                     |       6/50 |       38/50 |
+| Appliance repair, brand unknown |       7/26 |       15/26 |
+| Appliance repair, brand known   |       4/15 |        7/15 |
+| **Total**                       | **21/137** | **102/137** |
+
+- Gutter rules were left as they were: the held-out quarter showed no gain (4/10 both ways).
+- Furniture assembly got a rule (pictures and address) from the tuning leads; the held-out quarter had one case, so it is not measured.
+- The opening sentence comes from the model and could not be replayed offline. CS shortened it in 912 fixes; the review step now sees up to 400 saved fixes instead of the newest 80, which covered only about two days.
+- Since 16 December, new fixes are saved in `private.cs_reply_reviews`, not `cs_compose_corrections`. Repeat this check with `scripts/export-reply-examples.ts` once those build up.

@@ -7,7 +7,11 @@
  *            agent edits an AI draft before sending it.
  *
  * The seed keeps the team's wording; only typos and grammar were fixed
- * ("fo" -> "for", "need to install" -> "need to be installed").
+ * ("fo" -> "for", "need to install" -> "need to be installed"). Four seeds
+ * (drywall, the garage door picture, dryer, microwave) now end with the
+ * questions CS sent from 18 Nov to 15 Dec instead, so the review step is not
+ * shown an example that argues against the team rules in
+ * cs-team-corrections.ts.
  *
  * Names are masked: "{name}" is the customer, "{agent}" the sender. A saved
  * correction is only used when it still has the team's message form and holds
@@ -28,11 +32,14 @@ export type CorrectionExample = {
 
 const ask = "so I can check the schedule for a visit?";
 
+/** How many saved corrections, newest first, the review step picks from. */
+export const SAVED_EXAMPLE_POOL = 400;
+
 export const SEED_CORRECTIONS: CorrectionExample[] = [
   {
     service: "Drywall Repair",
     draft: `Hi {name}, we had a conversation on Nextdoor regarding drywall repair service. Could you kindly share a picture of the drywall that needs to be repaired and the size of the drywall area that needs to be repaired, ${ask}`,
-    corrected: `Hi {name}, we had a conversation on Nextdoor regarding drywall repair service. Could you kindly share a picture of the drywall that needs to be repaired and the size of the drywall area in sq ft, ${ask}`,
+    corrected: `Hi {name}, we had a conversation on Nextdoor regarding drywall repair service. Could you kindly share a picture of the drywall that needs to be repaired and your complete address, ${ask}`,
   },
   {
     service: "Garage Door Repair",
@@ -67,7 +74,7 @@ export const SEED_CORRECTIONS: CorrectionExample[] = [
   {
     service: "Garage Door Repair",
     draft: `Hi {name}, this is {agent}. I saw that you are looking for a garage door repair service. Could you kindly share a picture of the garage door and let me know your availability, ${ask}`,
-    corrected: `Hi {name}, this is {agent}. I saw that you are looking for a garage door repair service. Could you kindly let me know what issue you are facing with your garage door and share your complete address, ${ask}`,
+    corrected: `Hi {name}, this is {agent}. I saw that you are looking for a garage door repair service. Could you kindly let me know your availability and share your complete address, ${ask}`,
   },
   {
     service: "Moving",
@@ -82,7 +89,7 @@ export const SEED_CORRECTIONS: CorrectionExample[] = [
   {
     service: "Dryer Repair",
     draft: `Hi {name}, this is {agent}. I saw that you are looking for a dryer repair service. Could you kindly let me know what issue you are facing with the dryer and your availability, ${ask}`,
-    corrected: `Hi {name}, this is {agent}. I saw that you are looking for a dryer repair service. Could you kindly let me know what issue you are facing with the dryer and share the brand name of the dryer, ${ask}`,
+    corrected: `Hi {name}, this is {agent}. I saw that you are looking for a dryer repair service. Could you kindly let me know the brand name of the dryer and share your complete address, ${ask}`,
   },
   {
     service: "Siding Repair",
@@ -102,7 +109,7 @@ export const SEED_CORRECTIONS: CorrectionExample[] = [
   {
     service: "Microwave Repair",
     draft: `Hi {name}, this is {agent}. I saw that you are looking for a microwave repair service. Could you kindly send me a picture of the microwave and share the brand name of the microwave, ${ask}`,
-    corrected: `Hi {name}, this is {agent}. I saw that you are looking for a microwave repair service. Could you kindly let me know what issue you are facing with your microwave and share the brand name of the microwave, ${ask}`,
+    corrected: `Hi {name}, this is {agent}. I saw that you are looking for a microwave repair service. Could you kindly let me know the brand name of the microwave and share your complete address, ${ask}`,
   },
   {
     service: "Holiday Light Installation",

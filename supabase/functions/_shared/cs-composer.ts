@@ -30,7 +30,7 @@ import {
   ungroundedWords,
 } from "./cs-context-grounding.ts";
 
-export const CS_COMPOSER_VERSION = "2026-12-15.catalogue-v3.11-garage-door-free-estimate";
+export const CS_COMPOSER_VERSION = "2026-12-15.catalogue-v3.12-tuned-from-cs-fixes";
 export const CS_COMPOSER_MODEL = "gpt-5.4-nano-2026-03-17";
 
 export type ComposerInput = {
