@@ -278,7 +278,7 @@ export function CsReplyEditor({
             part.kind === "removed" ? null : part.kind === "added" ? (
               <mark
                 key={index}
-                className="rounded-sm bg-emerald-200 text-transparent dark:bg-emerald-900"
+                className="rounded-sm bg-emerald-200 text-transparent underline decoration-emerald-600 decoration-2 underline-offset-2 dark:bg-emerald-400/35 dark:decoration-emerald-300"
               >
                 {part.text}
               </mark>

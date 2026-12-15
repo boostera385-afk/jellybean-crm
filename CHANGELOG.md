@@ -47,6 +47,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   (no upload, no job). Evaluation cases hide their own answer from the review
   step, and `expectedKeys` checks the draft asks what CS asked.
 
+### Fixed
+
+- CS changes in the reply box are easier to see in dark mode: the green
+  highlight is brighter and every change is underlined, in both themes.
+
 ### Changed
 
 - **Composer tuned from CS fixes** (`2026-12-15.catalogue-v3.12-tuned-from-cs-fixes`):
