@@ -22,6 +22,8 @@ export type CorrectionExample = {
   service: string;
   draft: string;
   corrected: string;
+  /** A CS lead approved this fix in "Teach the AI"; ranked above the rest. */
+  approved?: boolean;
 };
 
 const ask = "so I can check the schedule for a visit?";
@@ -193,14 +195,20 @@ const ALIKE: string[][] = [
 /**
  * The examples most like this lead: same kind of job first, judged by the
  * words of its service and opening. Saved corrections come before the seed on
- * a tie, as they are the team's most recent judgement.
+ * a tie, as they are the team's most recent judgement, and fixes a CS lead
+ * approved come before both when they are about the same kind of job.
+ *
+ * `holdOut` lists corrected texts never to show, so an evaluation case is not
+ * judged with its own answer in the prompt.
  */
 export function pickExamples(
   service: string | null | undefined,
   serviceContext: string,
   saved: CorrectionExample[] = [],
   limit = 6,
+  holdOut: readonly string[] = [],
 ): CorrectionExample[] {
+  const hidden = new Set(holdOut.map((text) => text.trim()));
   const base = [...words(`${service ?? ""} ${serviceContext}`)].filter((w) => !STOP.has(w));
   const alike = new Set(
     ALIKE.filter((group) => group.some((w) => base.includes(w)))
@@ -208,16 +216,20 @@ export function pickExamples(
       .filter((w) => !base.includes(w)),
   );
   const want = [...base, ...alike];
-  const pool = [...saved.filter(usableCorrection), ...SEED_CORRECTIONS];
+  const pool = [...saved.filter(usableCorrection), ...SEED_CORRECTIONS].filter(
+    (example) => !hidden.has(example.corrected.trim()),
+  );
   const scored = pool.map((example, index) => {
     const have = words(`${example.service} ${example.corrected.split("Could you kindly")[0]}`);
     // Service-name matches count double: "carpet cleaning" vs "rug cleaning".
     const serviceWords = words(example.service);
-    const score = want.reduce((sum, word) => {
+    const match = want.reduce((sum, word) => {
       const weight = JOB_WORDS.has(word) ? 0.5 : alike.has(word) ? 0.75 : 1;
       return sum + weight * ((have.has(word) ? 1 : 0) + (serviceWords.has(word) ? 1 : 0));
     }, 0);
-    return { example, score, index };
+    // An approved fix wins a near tie, never over a closer kind of job.
+    const bonus = example.approved && match > 0 ? 0.75 : 0;
+    return { example, score: match + bonus, index };
   });
   const seen = new Set<string>();
   return scored
@@ -229,4 +241,35 @@ export function pickExamples(
     })
     .slice(0, limit)
     .map(({ example }) => example);
+}
+
+/** A row of cs_approved_reply_examples: the real draft and the approved reply. */
+export type ApprovedExampleRow = {
+  service: string | null;
+  draft: string;
+  corrected: string;
+  customer_name: string | null;
+};
+
+/**
+ * Fixes a CS lead approved, as examples: names masked, and only those still in
+ * the team's message form with nothing that looks like contact details.
+ */
+export function approvedExamples(rows: unknown): CorrectionExample[] {
+  if (!Array.isArray(rows)) return [];
+  return rows
+    .filter(
+      (row): row is ApprovedExampleRow =>
+        !!row &&
+        typeof row === "object" &&
+        typeof (row as ApprovedExampleRow).draft === "string" &&
+        typeof (row as ApprovedExampleRow).corrected === "string",
+    )
+    .map((row) => ({
+      service: row.service ?? "",
+      draft: maskNames(row.draft, row.customer_name).slice(0, 1000),
+      corrected: maskNames(row.corrected, row.customer_name).slice(0, 1000),
+      approved: true,
+    }))
+    .filter(usableCorrection);
 }

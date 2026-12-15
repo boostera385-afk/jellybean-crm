@@ -61,6 +61,24 @@ The review tables are private. Use authorized, redacted examples for tuning. The
 - **Delivery unverified or failed:** useful for diagnosing the workflow, but not evidence of the customer's delivered reply. Keep ambiguous shared-lead messages out of the confirmed set.
 - **Verified manual first reply:** a separate reference for CS style and question priorities. No recorded AI run is not proof that a reply was manually written.
 
+## Teach the AI
+
+**CS Pipeline → Teach the AI** (admins and CS admins) lists every reply CS edited before approving, newest first. Only the latest approval of each draft is listed.
+
+1. Read the change: removed words are struck through, added words are green. The card says whether Quo delivered the same text.
+2. Choose **Use to teach** when the fix is right for any customer with this kind of job. Choose **Skip** when it only fits this lead, or when the Quo text differs and you're not sure which is right.
+3. Approved fixes move to **Teaching the AI**. **Stop teaching** moves one back to **To check**.
+
+When the composer checks a new draft, it shows the review model up to 6 corrected drafts for the same kind of job. Approved fixes rank first when they are about the same kind of job, then earlier saved corrections, then the 22 seed corrections. Names are masked, and a fix that holds a number, email or link, or isn't in the usual first-reply form, is never used (the card says so and disables **Use to teach**). Nothing is learned without a CS lead's tap.
+
+Each compose run also saves what every step produced (`cs_compose_runs.stages`): the model's opening, the catalogue's questions, a team rule, the fitted questions, and what the review changed with how many approved fixes it saw. Use it to trace a low score to the step that caused it.
+
+### Held-out evaluation and fine-tuning
+
+`scripts/export-reply-examples.ts` exports approved fixes as evaluation cases, split by lead into `tune.json` (about 4 in 5 leads) and `test.json` (held out). Each case hides its own fix from the review step and checks that the draft asks the same kinds of question CS settled on. Replay the held-out set with `scripts/smoke-compose-live.ts` before changing live rules. The team-correction fixtures hide their own seed correction the same way.
+
+`--fine-tune` also writes `fine-tune.jsonl` in OpenAI's chat fine-tuning format. Nothing is uploaded and no job is started. Fine-tuning is paid and needs a few hundred approved fixes; until then, teaching from examples is the free route.
+
 ## Weekly and monthly improvement
 
 | When                           | CS and CRM actions                                                                                                                                                                                      |

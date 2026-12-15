@@ -883,6 +883,8 @@ export type Database = {
           model: string
           outcome: string
           prompt_version: string
+          review_model: string | null
+          stages: Json | null
           question_keys: string[]
           warnings: string[]
         }
@@ -895,6 +897,8 @@ export type Database = {
           model: string
           outcome?: string
           prompt_version: string
+          review_model?: string | null
+          stages?: Json | null
           question_keys?: string[]
           warnings?: string[]
         }
@@ -907,6 +911,8 @@ export type Database = {
           model?: string
           outcome?: string
           prompt_version?: string
+          review_model?: string | null
+          stages?: Json | null
           question_keys?: string[]
           warnings?: string[]
         }
@@ -2065,6 +2071,9 @@ export type Database = {
         Returns: boolean
       }
       cs_reply_review_summary: { Args: { p_days: number }; Returns: Json }
+      cs_reply_example_queue: { Args: { p_status: string; p_limit: number }; Returns: Json }
+      cs_decide_reply_example: { Args: { p_review_id: string; p_status: string }; Returns: boolean }
+      cs_approved_reply_examples: { Args: { p_limit: number }; Returns: Json }
       browser_profile_performance: {
         Args: { _from: string; _to: string }
         Returns: {

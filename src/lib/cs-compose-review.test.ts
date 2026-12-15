@@ -5,6 +5,7 @@ import {
   type ComposerInput,
 } from "../../supabase/functions/_shared/cs-composer";
 import {
+  approvedExamples,
   maskNames,
   pickExamples,
   SEED_CORRECTIONS,
@@ -221,6 +222,75 @@ describe("correction examples", () => {
         "Hi {name}, this is {agent}. I saw that you are looking for a rug cleaning service. Could you kindly share a picture of the rug and let me know the size of the rug, so I can check the schedule for a visit?",
     };
     expect(pickExamples("Rug Cleaning", "a rug cleaning service", [saved])[0]).toBe(saved);
+  });
+});
+
+describe("learning from fixes a CS lead approved", () => {
+  const draft =
+    "Hi Dana, this is Priya. I saw that you are looking for a dryer repair service. Could you kindly let me know what issue you are facing with the dryer and your availability, so I can check the schedule for a visit?";
+  const corrected = draft.replace("your availability", "share the model number of the dryer");
+
+  it("masks names and keeps only usable approved fixes", () => {
+    const rows = [
+      { service: "Dryer Repair", draft, corrected, customer_name: "Dana Lee" },
+      { service: "Dryer Repair", draft, corrected: "Call me at 5551234", customer_name: "Dana" },
+      { service: "Dryer Repair", draft: 42, corrected },
+    ];
+    expect(approvedExamples(rows)).toEqual([
+      {
+        service: "Dryer Repair",
+        draft: draft.replace("Dana", "{name}").replace("Priya", "{agent}"),
+        corrected: corrected.replace("Dana", "{name}").replace("Priya", "{agent}"),
+        approved: true,
+      },
+    ]);
+    expect(approvedExamples(null)).toEqual([]);
+  });
+
+  it("ranks an approved fix first for the same kind of job, never for another", () => {
+    const [example] = approvedExamples([
+      { service: "Dryer Repair", draft, corrected, customer_name: "Dana" },
+    ]);
+    expect(pickExamples("Dryer Repair", "a dryer repair service", [example])[0]).toBe(example);
+    expect(pickExamples("Rug Cleaning", "a rug cleaning service", [example])[0].service).toBe(
+      "Rug Cleaning",
+    );
+  });
+
+  it("holds out a case's own answer", () => {
+    const own = SEED_CORRECTIONS.find((example) => example.service === "Rug Cleaning")!;
+    const picked = pickExamples("Rug Cleaning", "a rug cleaning service", [], 6, [own.corrected]);
+    expect(picked).not.toContain(own);
+    expect(picked.length).toBe(6);
+  });
+
+  it("records what each step produced and how many approved fixes the review saw", async () => {
+    const [example] = approvedExamples([
+      {
+        service: "Garage Door Repair",
+        draft:
+          "Hi Dana, this is Priya. I saw that you are looking for a garage door repair service. Could you kindly share some pictures, so I can check the schedule for a visit?",
+        corrected:
+          "Hi Dana, this is Priya. I saw that you are looking for a garage door repair service. Could you kindly let me know what issue you are facing with your garage door and share your complete address, so I can check the schedule for a visit?",
+        customer_name: "Dana",
+      },
+    ]);
+    const { fn } = fetcher("a garage door repair service", "garage_door", {
+      problems: [],
+      opening: "a garage door repair service",
+      questions: [],
+    });
+    const result = await composeAnswerAware(garage, {
+      apiKey: "test",
+      fitQuestions: true,
+      review: { examples: [example] },
+      fetcher: fn,
+    });
+    expect(result.stages.modelOpening).toBe("a garage door repair service");
+    expect(result.stages.ladderKey).toBe(result.plan.ladderKey);
+    expect(result.stages.catalogueAsks.length).toBeGreaterThan(0);
+    expect(result.stages.review).toMatchObject({ approvedExamples: 1 });
+    expect(result.stages.review?.examples).toBeGreaterThanOrEqual(1);
   });
 });
 

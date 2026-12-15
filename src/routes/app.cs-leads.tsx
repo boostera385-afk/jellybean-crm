@@ -105,6 +105,7 @@ import type { CsStatus, LeadNote } from "@/lib/crm-types";
 import { NumberNameSelect } from "@/components/number-name-select";
 import { CsReplyEditor } from "@/components/cs-reply-editor";
 import { CsReplyReviewSummary } from "@/components/cs-reply-review-summary";
+import { CsReplyExamples } from "@/components/cs-reply-examples";
 import { numberNameLabel } from "../../supabase/functions/_shared/quo-number-names";
 import {
   STATUS_LABEL,
@@ -1448,6 +1449,7 @@ function Inner() {
             })()}
           <div className="ml-auto flex flex-wrap items-center gap-2">
             {isAdmin && <CsReplyReviewSummary />}
+            {isAdmin && <CsReplyExamples />}
             <div
               className="px-3 h-9 inline-flex items-center gap-2 rounded-md bg-surface border border-border text-[12px] shadow-sm select-none"
               title={

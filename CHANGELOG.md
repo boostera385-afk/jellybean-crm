@@ -13,6 +13,25 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **Teach the AI** (CS Pipeline, admins and CS admins): every reply CS edited
+  before approving waits for a CS lead to choose **Use to teach** or **Skip**.
+  Approved fixes become examples for the composer's review step, ranked first
+  for the same kind of job (`cs_approved_reply_examples`,
+  `approvedExamples` in `cs-compose-examples.ts`).
+  - **Migration:** `20261216100000_cs_reply_examples.sql` adds
+    `private.cs_reply_examples`, three RPCs, and `stages` / `review_model` on
+    `cs_compose_runs`. The Edge Function works before it is applied: examples
+    and stages are best effort.
+  - **Verify:** `bun run test:composer` (includes a PGlite test of the RPCs).
+- Each compose run saves what every step produced (`stages`) and the review
+  model, so a low score can be traced to its step.
+- `scripts/export-reply-examples.ts` exports approved fixes as tuning and
+  held-out test cases, split by lead, and optionally as fine-tuning JSONL
+  (no upload, no job). Evaluation cases hide their own answer from the review
+  step, and `expectedKeys` checks the draft asks what CS asked.
+
 ### Changed
 
 - CS first replies no longer promise every garage door lead "a free estimate
