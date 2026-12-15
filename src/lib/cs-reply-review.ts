@@ -44,12 +44,97 @@ export function reasonTotals(rows: Pick<ReplyReviewSummary, "reasons">[]) {
     .sort((a, b) => b.count - a.count);
 }
 
+/**
+ * The parts of a composer reply. CS no longer tags its edits by hand: the
+ * server works out which parts of the AI draft CS changed.
+ */
+export const REPLY_PARTS = {
+  greeting: "Greeting and names",
+  opening: "Job description",
+  questions: "Questions",
+  ending: "Visit wording",
+  other: "Whole reply",
+} as const;
+
+export type ReplyPart = keyof typeof REPLY_PARTS;
+export const REPLY_PART_KEYS = Object.keys(REPLY_PARTS) as ReplyPart[];
+
+/** Which part of the composer to look at when CS keeps changing a part. */
+export const REPLY_PART_STAGES: Record<ReplyPart, string> = {
+  greeting: "Greeting: the customer's and sender's names",
+  opening: "Opening: the AI's description of the job",
+  questions: "Question list and team rules for this job",
+  ending: "Ending: visit or free estimate wording",
+  other: "Read the changes: the draft didn't follow the usual layout",
+};
+
+/** Where each part of a composer draft starts, or null if the layout differs. */
+function partBounds(draft: string): [ReplyPart, number][] | null {
+  const opening = draft.search(/\bI saw that\b/i);
+  const questions = draft.search(/\bCould you kindly\b/i);
+  const ending = draft.search(/,?\s*so I can check the schedule\b/i);
+  if (opening <= 0 || questions <= opening || ending <= questions) return null;
+  return [
+    ["greeting", 0],
+    ["opening", opening],
+    ["questions", questions],
+    ["ending", ending],
+  ];
+}
+
+/**
+ * Which parts of the AI draft an edit changed. Words removed count where they
+ * were; words added count in the part they were added to (at a boundary, the
+ * part before it). A draft without the usual layout counts as "other".
+ */
+export function changedParts(draft: string, changes: ReplyChange[]): ReplyPart[] {
+  if (!changes.some((change) => change.kind !== "unchanged")) return [];
+  const bounds = partBounds(draft);
+  if (!bounds) return ["other"];
+  const partAt = (offset: number) => {
+    let part = bounds[0][0];
+    for (const [name, start] of bounds) if (offset >= start) part = name;
+    return part;
+  };
+  const found = new Set<ReplyPart>();
+  let cursor = 0;
+  for (const change of changes) {
+    if (change.kind === "unchanged") {
+      cursor += change.text.length;
+    } else if (change.kind === "removed") {
+      const end = cursor + change.text.length;
+      for (const [name, start] of bounds) {
+        const next = bounds.find(([, other]) => other > start)?.[1] ?? Infinity;
+        if (start < end && next > cursor) found.add(name);
+      }
+      cursor = end;
+    } else if (change.text.trim()) {
+      found.add(partAt(Math.max(cursor - 1, 0)));
+    }
+  }
+  if (!found.size) found.add(partAt(Math.max(cursor - 1, 0)));
+  return REPLY_PART_KEYS.filter((part) => found.has(part));
+}
+
+/** Changed parts across summary rows, most common first, with where to fix them. */
+export function partTotals(rows: Pick<ReplyReviewSummary, "parts">[]) {
+  return REPLY_PART_KEYS.map((part) => ({
+    part,
+    label: REPLY_PARTS[part],
+    stage: REPLY_PART_STAGES[part],
+    count: rows.reduce((sum, row) => sum + (row.parts?.[part] ?? 0), 0),
+  }))
+    .filter((item) => item.count > 0)
+    .sort((a, b) => b.count - a.count);
+}
+
 export type ReplyHistory = {
   id: string;
   outcome: "as_is" | "edited" | "manual";
   approved_at: string;
   score: number | null;
   reasons: ReplyReason[];
+  changed_parts?: ReplyPart[];
   final_text: string;
   original_text: string | null;
   quo_message_id: string | null;
@@ -81,6 +166,7 @@ export type ReplyReviewSummary = {
   delivered: number;
   delivered_exact: number;
   reasons: Partial<Record<ReplyReason, number>>;
+  parts?: Partial<Record<ReplyPart, number>>;
 };
 
 export type ReplyChange = { kind: "unchanged" | "added" | "removed"; text: string };
@@ -149,6 +235,13 @@ export function replyChanges(original: string, edited: string): ReplyChange[] {
   }
   append("unchanged", before.slice(endBefore).join(""));
   return changes;
+}
+
+/** How a saved reply reads in the editor and its history. */
+export function reviewLabel(row: Pick<ReplyHistory, "outcome" | "score">) {
+  if (row.outcome === "manual") return "Reply saved";
+  const how = row.outcome === "as_is" ? "Approved as is" : "Approved with edits";
+  return row.score === null ? how : `${how} · ${row.score}/10`;
 }
 
 export function replyTextMatches(approved: string, sent: string) {

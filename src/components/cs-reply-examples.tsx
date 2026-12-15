@@ -21,9 +21,9 @@ import {
 } from "@/lib/cs-reply-examples";
 
 /**
- * "Teach the AI": a CS lead reads each fix CS made to an AI draft and chooses
- * whether the composer should learn from it. Approved fixes are shown to the
- * AI as examples when it checks new drafts; nothing is learned without a tap.
+ * "Teach the AI": every fix CS makes to an AI draft teaches the composer
+ * automatically. A CS lead can open this list to skip a fix that only fits
+ * one lead; nothing else needs a tap.
  */
 export function CsReplyExamples() {
   const [open, setOpen] = useState(false);
@@ -53,11 +53,9 @@ export function CsReplyExamples() {
     },
     onSuccess: (next) => {
       toast.success(
-        next === "approved"
-          ? "The AI will learn from this fix in new drafts."
-          : next === "skipped"
-            ? "Skipped. The AI won't learn from this fix."
-            : "Moved back to To check.",
+        next === "skipped"
+          ? "Skipped. The AI won't learn from this fix."
+          : "The AI will learn from this fix again.",
       );
       void queryClient.invalidateQueries({ queryKey: ["cs_reply_example_queue"] });
     },
@@ -76,9 +74,8 @@ export function CsReplyExamples() {
         <DialogHeader>
           <DialogTitle>Teach the AI from CS fixes</DialogTitle>
           <DialogDescription>
-            Each card is a reply CS changed before approving. Choose <b>Use to teach</b> when the
-            fix is right for any customer with this kind of job, and <b>Skip</b> when it only fits
-            this one lead. The AI copies approved fixes when it checks new drafts.
+            Every reply CS changes before approving teaches the AI automatically, newest first.
+            Choose <b>Skip</b> only when a fix fits just that one lead.
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-wrap gap-2" role="tablist" aria-label="Fixes">
@@ -109,8 +106,8 @@ export function CsReplyExamples() {
         {result.data?.length === 0 && (
           <p className="text-sm text-muted-foreground">
             {status === "pending"
-              ? "Nothing to check. New fixes appear here when CS edits and approves an AI draft."
-              : "None yet."}
+              ? "No fixes yet. They appear here when CS edits and approves an AI draft."
+              : "None skipped."}
           </p>
         )}
         {!!result.data?.length && (
@@ -187,40 +184,18 @@ function ExampleCard({
         </p>
       )}
       {problem && example.status !== "skipped" && (
-        <p className="text-amber-700 dark:text-amber-400">{problem}</p>
+        <p className="text-amber-700 dark:text-amber-400">The AI won't use this one. {problem}</p>
       )}
       <div className="flex flex-wrap gap-2">
-        {example.status === "pending" ? (
-          <>
-            <Button
-              type="button"
-              size="sm"
-              disabled={busy || !!problem}
-              onClick={() => onDecide("approved")}
-            >
-              Use to teach
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={busy}
-              onClick={() => onDecide("skipped")}
-            >
-              Skip
-            </Button>
-          </>
-        ) : (
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={busy}
-            onClick={() => onDecide("pending")}
-          >
-            {example.status === "approved" ? "Stop teaching" : "Undo skip"}
-          </Button>
-        )}
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={busy}
+          onClick={() => onDecide(example.status === "skipped" ? "pending" : "skipped")}
+        >
+          {example.status === "skipped" ? "Teach again" : "Skip"}
+        </Button>
       </div>
     </li>
   );
