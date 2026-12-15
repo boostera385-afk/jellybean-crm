@@ -76,7 +76,13 @@ export function CsReplyEditor({
     queryFn: () => readReview(leadId),
     refetchInterval: 30_000,
   });
-  const [edit, setEdit] = useState<{ base: ReplyReviewState; text: string } | null>(null);
+  // start: the text the edit began from (the saved reply, or a template CS
+  // picked), so edits show even on a lead with no AI draft.
+  const [edit, setEdit] = useState<{
+    base: ReplyReviewState;
+    text: string;
+    start: string;
+  } | null>(null);
   const [operation, setOperation] = useState<"approve" | "generate" | "copy" | null>(null);
   const [error, setError] = useState("");
   const [showHistory, setShowHistory] = useState(false);
@@ -95,9 +101,14 @@ export function CsReplyEditor({
   const conflict = !!(edit && state && !sameDraft(edit.base, state));
   const canApprove = !!state && !conflict && text.length <= REPLY_LIMIT && !!text.trim();
   const current = !dirty ? state?.history.find((row) => row.id === state.approvedId) : undefined;
-  const changes = useMemo(() => replyChanges(original ?? text, text), [original, text]);
+  // Highlights compare with the AI draft. With no AI draft they compare with
+  // the saved reply or the template, for display only: the approval still
+  // goes in as manual, so it never teaches the AI.
+  const start = edit?.start ?? state?.text ?? "";
+  const compareWith = original ?? (start.trim() ? start : text);
+  const changes = useMemo(() => replyChanges(compareWith, text), [compareWith, text]);
   const counts = useMemo(() => changeCounts(changes), [changes]);
-  const edited = original !== null && (counts.added > 0 || counts.removed > 0);
+  const edited = counts.added > 0 || counts.removed > 0;
   const greeted = greetingNameMismatch(text, customerName);
 
   useEffect(() => {
@@ -114,10 +125,10 @@ export function CsReplyEditor({
     request.current = null;
   }
 
-  function updateText(next: string) {
+  function updateText(next: string, from?: string) {
     if (!base) return;
     setError("");
-    setEdit({ base, text: next });
+    setEdit((prev) => ({ base, text: next, start: from ?? prev?.start ?? base.text }));
   }
 
   async function refreshStoredReply({ mirrorToSheet = false } = {}) {
@@ -242,7 +253,17 @@ export function CsReplyEditor({
           </Label>
           <p id={`${id}-help`} className="text-xs text-muted-foreground">
             {original === null ? (
-              "No AI draft yet"
+              start.trim() ? (
+                <>
+                  No AI draft yet ·{" "}
+                  <span aria-hidden="true" className={`${addedMark} px-1 text-foreground`}>
+                    green
+                  </span>{" "}
+                  shows your changes. Replies without an AI draft don't teach the AI
+                </>
+              ) : (
+                "No AI draft yet"
+              )
             ) : (
               <>
                 AI draft ·{" "}
@@ -261,7 +282,9 @@ export function CsReplyEditor({
               disabled={!!operation}
               onValueChange={(value) => {
                 const template = templates.find((item) => item.id === value);
-                if (template) updateText(template.text.slice(0, REPLY_LIMIT));
+                if (!template) return;
+                const picked = template.text.slice(0, REPLY_LIMIT);
+                updateText(picked, picked);
               }}
             >
               <SelectTrigger aria-label="Use a reply template" className="h-8 w-36 text-xs">
