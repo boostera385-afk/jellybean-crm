@@ -237,6 +237,18 @@ export function replyChanges(original: string, edited: string): ReplyChange[] {
   return changes;
 }
 
+/** Words added and removed, for the short summary under the reply box. */
+export function changeCounts(changes: ReplyChange[]) {
+  const words = (text: string) => text.match(/\S+/g)?.length ?? 0;
+  let added = 0;
+  let removed = 0;
+  for (const part of changes) {
+    if (part.kind === "added") added += words(part.text);
+    else if (part.kind === "removed") removed += words(part.text);
+  }
+  return { added, removed };
+}
+
 /** How a saved reply reads in the editor and its history. */
 export function reviewLabel(row: Pick<ReplyHistory, "outcome" | "score">) {
   if (row.outcome === "manual") return "Reply saved";

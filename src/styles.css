@@ -58,6 +58,8 @@
 input,textarea,select,[data-slot="select-trigger"],[data-slot="input"],[data-slot="textarea"] { background:var(--input)!important;border-color:var(--border)!important;border-radius:11px!important;box-shadow:inset 0 1px 0 var(--glass-line) }
 input:hover,textarea:hover,select:hover,[data-slot="select-trigger"]:hover { border-color:var(--border-strong)!important }
 input:focus,textarea:focus,select:focus,[data-slot="select-trigger"]:focus { border-color:color-mix(in srgb,var(--ring) 66%,transparent)!important;box-shadow:0 0 0 3px color-mix(in srgb,var(--ring) 15%,transparent),inset 0 1px 0 var(--glass-line)!important }
+/* A highlight editor draws its own box: its textarea must stay see-through so the layer under it that marks edits shows. */
+textarea[data-highlight-editor],textarea[data-highlight-editor]:hover,textarea[data-highlight-editor]:focus { background:transparent!important;border-color:transparent!important;box-shadow:none!important;border-radius:0!important }
 [data-slot="button"] { border-radius:10px;font-weight:650;letter-spacing:-.01em } [data-slot="button"][data-variant="outline"],[data-slot="button"][data-variant="secondary"],[data-slot="button"][data-variant="ghost"] { background:var(--secondary);border:1px solid var(--border);box-shadow:inset 0 1px 0 var(--glass-line) } [data-slot="button"]:hover { transform:translateY(-1px) } [data-slot="button"]:active { transform:translateY(0) scale(.98) }
 [data-slot="tabs-list"] { background:var(--muted);border:1px solid var(--border);border-radius:12px;padding:3px } [data-slot="tabs-trigger"] { border-radius:8px;font-weight:650 } [data-slot="badge"] { border:1px solid var(--border);box-shadow:inset 0 1px 0 var(--glass-line) }
 
