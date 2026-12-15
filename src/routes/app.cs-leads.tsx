@@ -103,6 +103,8 @@ import { listCsTeam, bulkAssignImportantLeads, type CsTeamMember } from "@/lib/c
 import { downloadCsv, formatPhone, phoneSearchPattern, phoneDigitsMatch } from "@/lib/crm-lite";
 import type { CsStatus, LeadNote } from "@/lib/crm-types";
 import { NumberNameSelect } from "@/components/number-name-select";
+import { CsReplyEditor } from "@/components/cs-reply-editor";
+import { CsReplyReviewSummary } from "@/components/cs-reply-review-summary";
 import { numberNameLabel } from "../../supabase/functions/_shared/quo-number-names";
 import {
   STATUS_LABEL,
@@ -111,12 +113,10 @@ import {
   pinnedImportantFor,
 } from "@/lib/lead-statuses";
 import { renderCsComposeSuggestion } from "@/lib/cs-compose-template";
-import { rephraseLeadTemplateWithAi } from "@/lib/raw-leads-ai.functions";
 import { autoComposeNewLead } from "@/lib/auto-compose";
 import { SERVICE_CATEGORIES } from "@/data/service-options";
 
 import { cn } from "@/lib/utils";
-import { greetingNameMismatch } from "@/lib/compose-greeting";
 import { reviewReason, type ReviewReason } from "@/lib/review-reason";
 import { confirmDiscardUnsaved } from "@/components/confirm-dialog-store";
 import { normalizeSearchQuery } from "@/lib/search-query";
@@ -523,8 +523,6 @@ function Inner() {
   const isCs = auth.primaryRole === "cs";
   const isAdmin = auth.primaryRole === "admin" || auth.primaryRole === "cs_admin";
   const composeTemplatesList = useCsComposeTemplatesList(auth.user?.id);
-
-  const rephraseFn = useServerFn(rephraseLeadTemplateWithAi);
 
   const toggleSelect = (id: string) => {
     setSelectedIds((prev) => {
@@ -1448,7 +1446,8 @@ function Inner() {
                 </div>
               );
             })()}
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            {isAdmin && <CsReplyReviewSummary />}
             <div
               className="px-3 h-9 inline-flex items-center gap-2 rounded-md bg-surface border border-border text-[12px] shadow-sm select-none"
               title={
@@ -1908,7 +1907,6 @@ function Inner() {
                   team={team.data ?? []}
                   teamById={teamById}
                   onOpen={() => setOpened(l)}
-                  templates={composeTemplatesList.templates}
                   selected={selectedIds.has(l.id)}
                   onToggleSelect={() => toggleSelect(l.id)}
                   showSelect={isCs || isAdmin}
@@ -1980,6 +1978,7 @@ function Inner() {
 
       {opened && (
         <LeadDrawer
+          key={opened.id}
           lead={opened}
           team={team.data ?? []}
           teamById={teamById}
@@ -2236,7 +2235,6 @@ function LeadCard({
   team,
   teamById,
   onOpen,
-  templates = [],
   selected = false,
   onToggleSelect,
   showSelect = false,
@@ -2247,7 +2245,6 @@ function LeadCard({
   team: CsTeamMember[];
   teamById: Map<string, CsTeamMember>;
   onOpen: () => void;
-  templates?: ComposeTemplateItem[];
   selected?: boolean;
   onToggleSelect?: () => void;
   showSelect?: boolean;
@@ -2269,7 +2266,6 @@ function LeadCard({
   const [saving, setSaving] = useState(false);
   const [assigning, setAssigning] = useState(false);
   const [numberName, setNumberName] = useState(lead.number_name ?? "");
-  const [compose, setCompose] = useState(lead.marketing_notes ?? "");
   const [requirement1, setRequirement1] = useState(lead.requirement_1 ?? "");
   const [requirement2, setRequirement2] = useState(lead.requirement_2 ?? "");
   const [important, setImportant] = useState(lead.is_important);
@@ -2302,40 +2298,6 @@ function LeadCard({
     lead.cs_status_updated_by_ai,
     lead.cs_status_updated_by_name,
   ]);
-
-  const [rephrasing, setRephrasing] = useState(false);
-  const rephraseFn = useServerFn(rephraseLeadTemplateWithAi);
-
-  async function handleRephrase(e: React.MouseEvent) {
-    e.stopPropagation();
-    if (!lead.context && !lead.post_text) return;
-    setRephrasing(true);
-    try {
-      const result = await rephraseFn({
-        data: {
-          leadId: lead.id,
-        },
-      });
-      if (result?.rephrased) {
-        setCompose(result.rephrased);
-        await saveField({ marketing_notes: result.rephrased } as Partial<Lead>);
-        qc.invalidateQueries({ queryKey: ["cs_leads"] });
-        toast.success("Rephrased template with AI");
-      } else {
-        toast.error("AI did not return a rephrased message");
-      }
-    } catch (err) {
-      toast.error(friendlyError(err));
-    } finally {
-      setRephrasing(false);
-    }
-  }
-
-  const finalTemplates =
-    Array.isArray(templates) && templates.length > 0 ? templates : DEFAULT_COMPOSE_TEMPLATES;
-  const composeSuggestion = finalTemplates[0]
-    ? renderCsComposeSuggestion(finalTemplates[0].template, lead)
-    : "";
 
   async function saveField(patch: Partial<Lead>) {
     const { error } = await supabase
@@ -2833,75 +2795,16 @@ function LeadCard({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex justify-between items-center mb-1">
-          <Label className="crm-lead-label">Compose</Label>
+          <span className="crm-lead-label">Customer reply</span>
           <div className="flex items-center gap-1.5">
-            <Select
-              onValueChange={async (val) => {
-                const selectedTpl = finalTemplates.find((t) => t.id === val);
-                if (selectedTpl) {
-                  const generated = renderCsComposeSuggestion(selectedTpl.template, lead);
-                  setCompose(generated);
-                  await saveField({ marketing_notes: generated } as Partial<Lead>);
-                  qc.invalidateQueries({ queryKey: ["cs_leads"] });
-                }
-              }}
-            >
-              <SelectTrigger className="h-6 w-[120px] text-[10px] py-0 px-2 bg-muted/40 border-dashed">
-                <SelectValue placeholder="Use template..." />
-              </SelectTrigger>
-              <SelectContent>
-                {finalTemplates.map((t) => (
-                  <SelectItem key={t.id} value={t.id} className="text-[11px]">
-                    {t.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            {(lead.context || lead.post_text) && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={handleRephrase}
-                disabled={rephrasing}
-                className="h-6 px-2 text-[10px] border-primary/40 text-primary hover:bg-primary/5 inline-flex items-center"
-              >
-                {rephrasing ? (
-                  <Loader2 className="h-3 w-3 animate-spin mr-1" />
-                ) : (
-                  <Sparkles className="h-3 w-3 mr-1 text-primary" />
-                )}
-                Rephrase
-              </Button>
-            )}
+            <Button type="button" variant="outline" size="sm" onClick={onOpen}>
+              {lead.marketing_notes ? "Review reply" : "Compose reply"}
+            </Button>
           </div>
         </div>
-        <Textarea
-          value={compose}
-          rows={1}
-          onChange={(e) => setCompose(e.target.value)}
-          onBlur={async () => {
-            if ((compose || "") !== (lead.marketing_notes ?? "")) {
-              if (await saveField({ marketing_notes: compose } as Partial<Lead>)) {
-                qc.invalidateQueries({ queryKey: ["cs_leads"] });
-              }
-            }
-          }}
-          className="text-[12.5px] mt-1.5 h-10 min-h-[40px] resize-none leading-relaxed py-2.5"
-          placeholder="Compose a message or note for this lead…"
-        />
-        <GreetingNameWarning draft={compose} customerName={lead.customer_name} />
-        {composeSuggestion && (
-          <ComposeSuggestion
-            suggestion={composeSuggestion}
-            compact
-            onClick={async () => {
-              setCompose(composeSuggestion);
-              await saveField({ marketing_notes: composeSuggestion } as Partial<Lead>);
-              qc.invalidateQueries({ queryKey: ["cs_leads"] });
-            }}
-          />
-        )}
+        <p className="line-clamp-2 text-xs text-muted-foreground">
+          {lead.marketing_notes || "No reply draft yet"}
+        </p>
       </div>
 
       {/* Assignment row */}
@@ -3147,30 +3050,6 @@ function NeedsReviewBadge({ reason }: { reason: ReviewReason | null }) {
         </HoverCardContent>
       </HoverCardPortal>
     </HoverCard>
-  );
-}
-
-/** Shown under a Compose box whose "Hi ___" is not this customer's name. */
-function GreetingNameWarning({
-  draft,
-  customerName,
-}: {
-  draft: string;
-  customerName: string | null;
-}) {
-  const greeted = greetingNameMismatch(draft, customerName);
-  if (!greeted) return null;
-  return (
-    <p
-      role="alert"
-      className="mt-1 inline-flex items-start gap-1 text-[11px] font-medium text-amber-700 dark:text-amber-300"
-    >
-      <AlertTriangle className="mt-px h-3 w-3 shrink-0" />
-      <span>
-        Greeting says &ldquo;Hi {greeted}&rdquo; but this lead is {customerName}. Check the name
-        before sending.
-      </span>
-    </p>
   );
 }
 
@@ -3887,7 +3766,7 @@ function LeadDrawer({
   const [assignedTo, setAssignedTo] = useState<string | null>(lead.assigned_to);
   const [note, setNote] = useState("");
   const [numberName, setNumberName] = useState(lead.number_name ?? "");
-  const [compose, setCompose] = useState(lead.marketing_notes ?? "");
+  const [replyDirty, setReplyDirty] = useState(false);
   const [requirement1, setRequirement1] = useState(lead.requirement_1 ?? "");
   const [requirement2, setRequirement2] = useState(lead.requirement_2 ?? "");
   const initialFollowup = useMemo(
@@ -3912,6 +3791,7 @@ function LeadDrawer({
     contactMethod !== (lead.contact_method ?? "texted") ||
     assignedTo !== lead.assigned_to ||
     note !== "" ||
+    replyDirty ||
     requirement1 !== (lead.requirement_1 ?? "") ||
     requirement2 !== (lead.requirement_2 ?? "") ||
     followup !== initialFollowup ||
@@ -3943,36 +3823,17 @@ function LeadDrawer({
       ? "Unknown user"
       : null;
 
-  const [rephrasing, setRephrasing] = useState(false);
-  const rephraseFn = useServerFn(rephraseLeadTemplateWithAi);
-
-  async function handleRephrase() {
-    if (!lead.context && !lead.post_text) return;
-    setRephrasing(true);
-    try {
-      const result = await rephraseFn({
-        data: {
-          leadId: lead.id,
-        },
-      });
-      if (result?.rephrased) {
-        setCompose(result.rephrased);
-        toast.success("Rephrased template with AI");
-      } else {
-        toast.error("AI did not return a rephrased message");
-      }
-    } catch (err) {
-      toast.error(friendlyError(err));
-    } finally {
-      setRephrasing(false);
-    }
-  }
-
   const finalTemplates =
     Array.isArray(templates) && templates.length > 0 ? templates : DEFAULT_COMPOSE_TEMPLATES;
-  const composeSuggestion = finalTemplates[0]
-    ? renderCsComposeSuggestion(finalTemplates[0].template, lead)
-    : "";
+  const replyTemplates = useMemo(
+    () =>
+      finalTemplates.map((item) => ({
+        id: item.id,
+        label: item.name,
+        text: renderCsComposeSuggestion(item.template, lead),
+      })),
+    [finalTemplates, lead],
+  );
 
   function requestStatusChange(next: CsStatus) {
     if (next !== status) setStatus(next);
@@ -3998,7 +3859,7 @@ function LeadDrawer({
             },
           ]
         : notes;
-      const { error } = await supabase
+      const { data: saved, error } = await supabase
         .from("qualified_leads")
         .update({
           cs_status: status,
@@ -4013,7 +3874,6 @@ function LeadDrawer({
               : auth.user?.id || null
             : null,
           number_name: numberName.trim() || null,
-          marketing_notes: compose.trim() || null,
           requirement_1: requirement1.trim() || null,
           requirement_2: requirement2.trim() || null,
           is_important: isImportant,
@@ -4032,8 +3892,10 @@ function LeadDrawer({
               }
             : {}),
         } as never)
-        .eq("id", lead.id);
-      if (error) throw error;
+        .eq("id", lead.id)
+        .select("marketing_notes")
+        .single();
+      if (error || !saved) throw error ?? new Error("Lead could not be saved.");
       const assignedName = assignedTo
         ? (teamById.get(assignedTo)?.full_name ?? teamById.get(assignedTo)?.email ?? "Staff")
         : "Unassigned";
@@ -4043,7 +3905,7 @@ function LeadDrawer({
         contact_method: contactMethod,
         called_at: calledAt,
         number_name: numberName.trim() || null,
-        marketing_notes: compose.trim() || null,
+        marketing_notes: saved.marketing_notes,
         requirement_1: requirement1.trim() || null,
         requirement_2: requirement2.trim() || null,
         assigned_to: assignedTo,
@@ -4243,68 +4105,13 @@ function LeadDrawer({
                 </Label>
                 <NumberNameSelect value={numberName} onChange={(v) => setNumberName(v)} />
               </div>
-              <div>
-                <div className="flex justify-between items-center mb-1.5">
-                  <Label className="block text-[11.5px] uppercase tracking-wide text-muted-foreground font-medium">
-                    Compose
-                  </Label>
-                  <div className="flex items-center gap-2">
-                    <Select
-                      onValueChange={(val) => {
-                        const selectedTpl = finalTemplates.find((t) => t.id === val);
-                        if (selectedTpl) {
-                          const generated = renderCsComposeSuggestion(selectedTpl.template, lead);
-                          setCompose(generated);
-                        }
-                      }}
-                    >
-                      <SelectTrigger className="h-7 w-[160px] text-[11px] py-0 px-2 bg-muted/40 border-dashed">
-                        <SelectValue placeholder="Use template..." />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {finalTemplates.map((t) => (
-                          <SelectItem key={t.id} value={t.id} className="text-[11.5px]">
-                            {t.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    {(lead.context || lead.post_text) && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={handleRephrase}
-                        disabled={rephrasing}
-                        className="h-7 px-2 text-[11px] border-primary/40 text-primary hover:bg-primary/5 inline-flex items-center"
-                      >
-                        {rephrasing ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />
-                        ) : (
-                          <Sparkles className="h-3.5 w-3.5 mr-1 text-primary" />
-                        )}
-                        Rephrase
-                      </Button>
-                    )}
-                  </div>
-                </div>
-                <Textarea
-                  value={compose}
-                  onChange={(e) => setCompose(e.target.value)}
-                  rows={4}
-                  maxLength={2000}
-                  placeholder="Compose a message or note for this lead..."
-                />
-                <GreetingNameWarning draft={compose} customerName={lead.customer_name} />
-                {composeSuggestion && (
-                  <ComposeSuggestion
-                    suggestion={composeSuggestion}
-                    onClick={() => {
-                      setCompose(composeSuggestion);
-                    }}
-                  />
-                )}
-              </div>
+              <CsReplyEditor
+                leadId={lead.id}
+                customerName={lead.customer_name}
+                canGenerate={Boolean(lead.context?.trim() || lead.post_text?.trim())}
+                templates={replyTemplates}
+                onDirtyChange={setReplyDirty}
+              />
               <div>
                 <Label className="block mb-1.5 text-[11.5px] uppercase tracking-wide text-muted-foreground font-medium">
                   Assigned to
@@ -4471,7 +4278,11 @@ function LeadDrawer({
             <Button variant="outline" onClick={handleClose} disabled={busy}>
               Close
             </Button>
-            <Button onClick={save} disabled={busy}>
+            <Button
+              onClick={save}
+              disabled={busy || replyDirty}
+              title={replyDirty ? "Finish or discard the reply review first" : undefined}
+            >
               {busy && <Loader2 className="h-4 w-4 animate-spin mr-2" />}Save
             </Button>
           </div>
@@ -4479,36 +4290,6 @@ function LeadDrawer({
       </div>
     </div>,
     document.body,
-  );
-}
-
-function ComposeSuggestion({
-  suggestion,
-  compact = false,
-  onClick,
-}: {
-  suggestion: string;
-  compact?: boolean;
-  onClick?: () => void;
-}) {
-  if (!suggestion) return null;
-  return (
-    <div
-      onClick={onClick}
-      className={cn(
-        "mt-2 rounded-md border border-dashed border-border bg-surface/60 text-muted-foreground transition-colors",
-        onClick &&
-          "cursor-pointer hover:bg-surface-strong hover:text-foreground hover:border-primary/60",
-        compact ? "px-2.5 py-2 text-[11.5px]" : "px-3 py-2.5 text-[12px]",
-      )}
-      title={onClick ? "Click to insert into compose box" : undefined}
-    >
-      <div className="mb-1 text-[10px] uppercase tracking-wide font-semibold flex items-center justify-between">
-        <span>Suggestion</span>
-        {onClick && <span className="text-[9px] text-primary/80 lowercase">Click to apply</span>}
-      </div>
-      <div className="whitespace-pre-wrap leading-relaxed">{suggestion}</div>
-    </div>
   );
 }
 

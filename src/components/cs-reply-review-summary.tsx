@@ -1,0 +1,128 @@
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { supabase } from "@/integrations/supabase/client";
+import { REPLY_REASONS, REPLY_REASON_KEYS, type ReplyReviewSummary } from "@/lib/cs-reply-review";
+
+export function CsReplyReviewSummary() {
+  const [open, setOpen] = useState(false);
+  const [days, setDays] = useState<7 | 30>(7);
+  const result = useQuery({
+    queryKey: ["cs_reply_review_summary", days],
+    enabled: open,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc("cs_reply_review_summary", { p_days: days });
+      if (error) throw error;
+      return (data ?? []) as unknown as ReplyReviewSummary[];
+    },
+  });
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button type="button" variant="outline" size="sm">
+          Reply quality
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="max-w-4xl">
+        <DialogHeader>
+          <DialogTitle>AI reply quality</DialogTitle>
+          <DialogDescription>
+            CS reviews by service. Quo confirms delivery separately; an exact match means the
+            delivered text matches the approved reply.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="flex gap-2" aria-label="Review period">
+          {([7, 30] as const).map((value) => (
+            <Button
+              key={value}
+              type="button"
+              size="sm"
+              variant={days === value ? "default" : "outline"}
+              aria-pressed={days === value}
+              onClick={() => setDays(value)}
+            >
+              Last {value} days
+            </Button>
+          ))}
+        </div>
+        {result.isLoading && (
+          <p role="status" className="text-sm">
+            Loading reply reviews…
+          </p>
+        )}
+        {result.isError && (
+          <Button type="button" variant="outline" onClick={() => void result.refetch()}>
+            Could not load reply reviews. Retry
+          </Button>
+        )}
+        {result.data?.length === 0 && (
+          <p className="text-sm text-muted-foreground">No AI replies reviewed in this period.</p>
+        )}
+        {!!result.data?.length && (
+          <div className="max-h-[55vh] overflow-auto rounded-md border border-border">
+            <table className="w-full text-left text-xs">
+              <thead className="sticky top-0 bg-card">
+                <tr>
+                  {[
+                    "Service",
+                    "Reviewed",
+                    "As-is",
+                    "Edited",
+                    "Score /10",
+                    "Delivered / exact",
+                    "Edit reasons",
+                  ].map((title) => (
+                    <th key={title} scope="col" className="whitespace-nowrap p-2">
+                      {title}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {result.data.map((row) => (
+                  <tr
+                    key={JSON.stringify([row.service, row.version])}
+                    className="border-t border-border"
+                  >
+                    <th scope="row" className="p-2 font-medium">
+                      {row.service || "Service not set"}
+                      <span className="block text-[11px] font-normal text-muted-foreground">
+                        {row.version}
+                      </span>
+                    </th>
+                    <td className="p-2 tabular-nums">{row.total}</td>
+                    <td className="p-2 tabular-nums">{row.as_is}</td>
+                    <td className="p-2 tabular-nums">{row.edited}</td>
+                    <td className="p-2 tabular-nums">
+                      {row.average.toFixed(1)}
+                      <span className="block min-w-28 text-[11px] text-muted-foreground">
+                        Accuracy {row.accuracy}/4 · Questions {row.questions}/4 · Wording{" "}
+                        {row.wording}/2
+                      </span>
+                    </td>
+                    <td className="p-2 tabular-nums">
+                      {row.delivered} / {row.delivered_exact}
+                    </td>
+                    <td className="min-w-36 p-2 text-muted-foreground">
+                      {REPLY_REASON_KEYS.filter((reason) => row.reasons[reason])
+                        .map((reason) => `${REPLY_REASONS[reason]} (${row.reasons[reason]})`)
+                        .join(", ") || "—"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}

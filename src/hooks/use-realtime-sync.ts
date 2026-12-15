@@ -70,10 +70,12 @@ export function useRealtimeSync(role: AppRole | null) {
         (channel as unknown as { on: (...args: unknown[]) => typeof channel }).on(
           "postgres_changes",
           { event: "*", schema: "public", table: "qualified_leads" },
-          () => {
+          (payload: { new?: { id?: string }; old?: { id?: string } }) => {
             const invalidate = invalidateRef.current;
             if (!invalidate) return;
             for (const key of TABLE_QUERY_KEYS.qualified_leads) invalidate(key);
+            const leadId = payload.new?.id ?? payload.old?.id;
+            if (leadId) invalidate(["cs_reply_review", leadId]);
           },
         );
       } else if (table === "shared_state") {
