@@ -569,6 +569,7 @@ async function ensureRequesterCanRephrase(userId: string) {
 
 const rephraseInputSchema = z.object({
   leadId: z.string().uuid(),
+  updatedAt: z.string().datetime({ offset: true }),
 });
 
 const LEADING_VERB_RE = /^(share|let me know|send me|send|tell me|tell|confirm|provide)\b/i;
@@ -608,22 +609,30 @@ export const rephraseLeadTemplateWithAi = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input) => rephraseInputSchema.parse(input))
   .handler(async ({ data, context }) => {
-    await ensureRequesterCanRephrase(context.userId);
+    const { data: state, error: stateError } = await context.supabase.rpc("cs_reply_review_state", {
+      p_lead_id: data.leadId,
+    });
+    if (stateError || !state) throw new Error("Could not access the reply review.");
+    if ((state as { updatedAt: string }).updatedAt !== data.updatedAt) return { saved: false };
     const { data: result, error } = await context.supabase.functions.invoke("cs-compose-lead", {
       body: { leadId: data.leadId },
     });
-    if (error || !result?.rephrased) {
+    if (error || !result?.rephrased || !result?.runId) {
       throw new Error(
         "Could not safely compose a reply. Your existing draft has not been changed.",
       );
     }
-    return result as {
-      rephrased: string;
-      runId: string;
-      model: string;
-      version: string;
-      warnings: string[];
-    };
+    const { data: saved, error: saveError } = await supabaseAdmin.rpc("cs_activate_reply_draft", {
+      p_lead_id: data.leadId,
+      p_actor_id: context.userId,
+      p_run_id: result.runId,
+      p_expected_at: data.updatedAt,
+      p_original: result.rephrased,
+      p_auto: false,
+    });
+    if (saveError)
+      throw new Error("Could not save the new AI draft. Your existing reply is unchanged.");
+    return { saved: saved === true };
   });
 
 export const autoRephraseLeadWithAi = createServerFn({ method: "POST" })
@@ -665,8 +674,7 @@ export const autoRephraseLeadWithAi = createServerFn({ method: "POST" })
       return { success: false, reason: "Already has marketing_notes" };
     }
 
-    const contextText = lead.context || lead.post_text || "";
-    if (!contextText.trim()) {
+    if (!lead.context?.trim() && !lead.post_text?.trim()) {
       return { success: false, reason: "No context text available" };
     }
 
@@ -690,18 +698,23 @@ export const autoRephraseLeadWithAi = createServerFn({ method: "POST" })
           body: { leadId: lead.id },
         },
       );
-      if (composeError || !result?.rephrased) throw new Error("Could not safely compose a reply");
+      if (composeError || !result?.rephrased || !result?.runId)
+        throw new Error("Could not safely compose a reply");
       const finalSms = result.rephrased as string;
 
       if (finalSms) {
-        // Update database with rephrased SMS
-        const { data: saved, error: saveError } = await context.supabase
-          .from("qualified_leads")
-          .update({ marketing_notes: finalSms } as never)
-          .eq("id", lead.id)
-          .eq("updated_at", lead.updated_at)
-          .select("id");
-        if (saveError || !saved?.length) {
+        const { data: saved, error: saveError } = await supabaseAdmin.rpc(
+          "cs_activate_reply_draft",
+          {
+            p_lead_id: lead.id,
+            p_actor_id: context.userId,
+            p_run_id: result.runId,
+            p_expected_at: lead.updated_at,
+            p_original: finalSms,
+            p_auto: true,
+          },
+        );
+        if (saveError || !saved) {
           await releaseClaim();
           return {
             success: false,

@@ -2019,6 +2019,52 @@ export type Database = {
         Args: { p_lead_id: string }
         Returns: boolean
       }
+      cs_activate_reply_draft: {
+        Args: {
+          p_lead_id: string
+          p_run_id: string
+          p_actor_id: string
+          p_expected_at: string
+          p_original: string
+          p_auto: boolean
+        }
+        Returns: boolean
+      }
+      cs_approve_reply: {
+        Args: {
+          p_lead_id: string
+          p_actor_id: string
+          p_run_id: string | null
+          p_previous_id: string | null
+          p_expected_at: string
+          p_request_id: string
+          p_text: string
+          p_accuracy: number | null
+          p_questions: number | null
+          p_wording: number | null
+          p_reasons: string[]
+          p_note: string
+          p_changes: Json
+          p_manual: boolean
+        }
+        Returns: boolean
+      }
+      cs_reply_review_state: { Args: { p_lead_id: string }; Returns: Json }
+      cs_reply_quo_candidates: {
+        Args: { p_review_id: string }
+        Returns: {
+          id: string
+          body: string
+          status: string
+          sent_at: string
+          exact: boolean
+        }[]
+      }
+      cs_link_reply_quo: {
+        Args: { p_review_id: string; p_message_id: string }
+        Returns: boolean
+      }
+      cs_reply_review_summary: { Args: { p_days: number }; Returns: Json }
       browser_profile_performance: {
         Args: { _from: string; _to: string }
         Returns: {
