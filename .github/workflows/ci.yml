@@ -30,3 +30,8 @@ jobs:
 
       - name: Lint check
         run: bunx eslint . --max-warnings 0
+
+      # The CS composer's offline tests (no API key, no paid calls). They gate
+      # the first-reply drafts CS sends, so a broken rule cannot reach a release.
+      - name: Composer tests
+        run: bun run test:composer

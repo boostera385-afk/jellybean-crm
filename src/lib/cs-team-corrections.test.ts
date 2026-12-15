@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   composeAnswerAware,
+  FREE_ESTIMATE_RULES,
+  isGarageDoor,
   nameCase,
   renderComposePlan,
+  visitFor,
+  type ComposePlan,
   type ComposerInput,
 } from "../../supabase/functions/_shared/cs-composer";
 import { applyFit } from "../../supabase/functions/_shared/cs-question-fit";
@@ -135,7 +139,7 @@ describe("team corrections", () => {
       { customerName: "Mandi", postText: "Need garage door repair", service: "Garage Door Repair" },
       "a garage door repair service",
       "garage_door",
-      "Could you kindly let me know what issue you are facing with your garage door and share your complete address, so I can check the schedule for a free estimate visit?",
+      "Could you kindly let me know what issue you are facing with your garage door and share your complete address, so I can check the schedule for a visit?",
     ],
     [
       "siding",
@@ -296,13 +300,36 @@ describe("facts from 15 days of real leads", () => {
     );
   });
 
-  it("garage door replies offer a free estimate visit", async () => {
+  it("garage door replies offer a visit, not a free estimate, by default", async () => {
     const message = await compose(
       { customerName: "Casey", postText: "Need garage door repair", service: "Garage Door" },
       "a garage door repair service",
       "garage_door",
     );
-    expect(message).toMatch(/so I can check the schedule for a free estimate visit\?$/);
+    expect(message).toMatch(/so I can check the schedule for a visit\?$/);
+    expect(message).not.toMatch(/free/i);
+  });
+
+  it("offers a free estimate visit only when a listed condition matches", () => {
+    const plan: ComposePlan = {
+      serviceContext: "a garage door repair service for spring replacement",
+      targetObject: "garage_door",
+      ladderKey: "garage_door|repair",
+      questions: [],
+    };
+    const springs = [
+      {
+        id: "garage_door_spring",
+        when: (input: ComposerInput, p: ComposePlan) =>
+          isGarageDoor(input, p) && /\bspring/i.test(input.postText ?? ""),
+      },
+    ];
+    const spring = { customerName: "Casey", postText: "Broken spring", service: "Garage Door" };
+    const opener = { customerName: "Casey", postText: "Opener beeps", service: "Garage Door" };
+    expect(FREE_ESTIMATE_RULES).toEqual([]);
+    expect(visitFor(spring, plan)).toBe("a visit");
+    expect(visitFor(spring, plan, springs)).toBe("a free estimate visit");
+    expect(visitFor(opener, plan, springs)).toBe("a visit");
   });
 });
 

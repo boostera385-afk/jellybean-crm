@@ -16,6 +16,23 @@ The goal is to improve AI drafts using what Customer Service corrects and what c
 
 The CRM approval applies to the version reviewed. Editing after approval requires a new approval. Regenerating keeps earlier approved versions in history. A stale approval is rejected instead of replacing a newer version.
 
+Hover an edit reason, or read the line under the boxes, to see when to pick it. The reasons map to parts of the composer:
+
+| Reason           | Points at                                 |
+| ---------------- | ----------------------------------------- |
+| Wrong service    | Opening: the AI's description of the job  |
+| Missed detail    | Opening: the AI's description of the job  |
+| Already answered | Answer check: what the post already says  |
+| Wrong question   | Question list and team rules for this job |
+| Wording or tone  | Wording and polish                        |
+| Other            | Read the notes                            |
+
+**Reply quality → Where to fix** adds these up across services, most common first.
+
+### Free estimate visits
+
+The free estimate is offered only under the team's conditions, not on every job. A reply says "a visit" unless a rule in `FREE_ESTIMATE_RULES` in `supabase/functions/_shared/cs-composer.ts` matches the lead; a matching run records `free_estimate_<rule id>` in its warnings. Add a rule, with a test, once CS confirms which leads qualify.
+
 ### Score out of 10
 
 | Criterion                                                                | Right | Partly right | Wrong |

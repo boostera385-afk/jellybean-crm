@@ -24,6 +24,7 @@ import { syncLeadToGoogleSheet } from "@/lib/google-sheets-sync";
 import {
   REPLY_LIMIT,
   REPLY_REASONS,
+  REPLY_REASON_HINTS,
   REPLY_REASON_KEYS,
   replyChanges,
   replyTextMatches,
@@ -423,7 +424,11 @@ export function CsReplyEditor({
                 <legend className="text-xs font-medium">What did you change?</legend>
                 <div className="flex flex-wrap gap-x-3 gap-y-2">
                   {REPLY_REASON_KEYS.map((reason) => (
-                    <label key={reason} className="inline-flex items-center gap-1.5 text-xs">
+                    <label
+                      key={reason}
+                      className="inline-flex items-center gap-1.5 text-xs"
+                      title={REPLY_REASON_HINTS[reason]}
+                    >
                       <Checkbox
                         checked={reasons.includes(reason)}
                         onCheckedChange={(checked) =>
@@ -438,6 +443,15 @@ export function CsReplyEditor({
                     </label>
                   ))}
                 </div>
+                {reasons.length > 0 && (
+                  <ul className="space-y-0.5 text-[11px] text-muted-foreground">
+                    {reasons.map((reason) => (
+                      <li key={reason}>
+                        {REPLY_REASONS[reason]}: {REPLY_REASON_HINTS[reason]}
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </fieldset>
               {reasons.includes("other") && (
                 <Input

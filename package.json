@@ -16,6 +16,7 @@
     "format": "prettier --write .",
     "test": "vitest",
     "test:run": "vitest run",
+    "test:composer": "vitest run src/lib/cs- src/lib/compose-",
     "test:crisp-sql": "node scripts/test-crisp-pipeline.mjs",
     "test:backend-sql": "node scripts/test-backend-hot-paths.mjs",
     "test:crisp-chat-safety": "node scripts/test-crisp-chat-safety.mjs",

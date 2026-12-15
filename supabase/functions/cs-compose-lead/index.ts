@@ -207,10 +207,13 @@ export async function handleCompose(req: Request): Promise<Response> {
       .maybeSingle();
     if (preferenceError) throw new Error("Could not load style preferences");
     const pref = preferences?.value;
-    const stylePreferences =
-      pref?.policyVersion === CS_COMPOSER_VERSION && typeof pref.text === "string"
-        ? pref.text.slice(0, 2000)
-        : "";
+    const savedStyle = typeof pref?.text === "string" ? pref.text.trim() : "";
+    const styleCurrent = pref?.policyVersion === CS_COMPOSER_VERSION;
+    const stylePreferences = styleCurrent ? savedStyle.slice(0, 2000) : "";
+    // Saved style notes belong to one composer version. After a version bump
+    // they are left out until re-saved; say so on the run instead of dropping
+    // them silently.
+    const styleWarnings = savedStyle && !styleCurrent ? ["style_preferences_skipped"] : [];
     // The team's saved corrections, for the review step. A failure here only
     // means the built-in examples are used.
     const { data: savedRows } = await admin
@@ -236,13 +239,14 @@ export async function handleCompose(req: Request): Promise<Response> {
     const { data: tick, error: tickError } = await admin.rpc("cs_next_compose_sender_tick");
     const sender = senderForTick(!tickError && tick !== null ? Number(tick) : fallbackTick());
     const rephrased = renderComposePlan(input, result.plan, sender);
+    const warnings = [...result.warnings, ...styleWarnings];
     const { error: auditError } = await admin
       .from("cs_compose_runs")
       .update({
         outcome: "success",
         duration_ms: Math.round(performance.now() - started),
         question_keys: result.plan.questions.map((q) => q.key),
-        warnings: result.warnings,
+        warnings,
       })
       .eq("id", runId);
     if (auditError) throw new Error("Could not record compose result");
@@ -265,7 +269,7 @@ export async function handleCompose(req: Request): Promise<Response> {
         model: result.model,
         reviewModel: result.reviewModel,
         questions: result.plan.questions.length,
-        warnings: result.warnings,
+        warnings,
       }),
     );
     return json({
@@ -273,7 +277,7 @@ export async function handleCompose(req: Request): Promise<Response> {
       runId,
       model: result.model,
       version: result.version,
-      warnings: result.warnings,
+      warnings,
       questionKeys: result.plan.questions.map((q) => q.key),
     });
   } catch (error) {
