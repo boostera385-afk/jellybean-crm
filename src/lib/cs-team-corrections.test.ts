@@ -139,7 +139,7 @@ describe("team corrections", () => {
       { customerName: "Mandi", postText: "Need garage door repair", service: "Garage Door Repair" },
       "a garage door repair service",
       "garage_door",
-      "Could you kindly let me know what issue you are facing with your garage door and share your complete address, so I can check the schedule for a visit?",
+      "Could you kindly let me know what issue you are facing with your garage door and share your complete address, so I can check the schedule for a free estimate visit?",
     ],
     [
       "siding",
@@ -300,21 +300,41 @@ describe("facts from 15 days of real leads", () => {
     );
   });
 
-  it("garage door replies offer a visit, not a free estimate, by default", async () => {
+  it.each([
+    ["Need garage door repair", "a garage door repair service"],
+    ["Broken spring on my garage door", "a garage door spring replacement"],
+    ["Garage door opener beeps and won't open", "a garage door opener repair"],
+    ["Want a new garage door installed", "a garage door installation"],
+  ])("every garage door job offers a free estimate visit: %s", async (postText, context) => {
     const message = await compose(
-      { customerName: "Casey", postText: "Need garage door repair", service: "Garage Door" },
-      "a garage door repair service",
+      { customerName: "Casey", postText, service: "Garage Door" },
+      context,
       "garage_door",
+    );
+    expect(message).toMatch(/so I can check the schedule for a free estimate visit\?$/);
+  });
+
+  it("other services offer a plain visit", async () => {
+    const message = await compose(
+      { customerName: "Casey", postText: "Need my gutters cleaned", service: "Gutter Cleaning" },
+      "a gutter cleaning service",
+      "gutter",
     );
     expect(message).toMatch(/so I can check the schedule for a visit\?$/);
     expect(message).not.toMatch(/free/i);
   });
 
-  it("offers a free estimate visit only when a listed condition matches", () => {
+  it("the free estimate follows the rules list", () => {
     const plan: ComposePlan = {
       serviceContext: "a garage door repair service for spring replacement",
       targetObject: "garage_door",
       ladderKey: "garage_door|repair",
+      questions: [],
+    };
+    const lawn: ComposePlan = {
+      serviceContext: "a lawn mowing service",
+      targetObject: "lawn",
+      ladderKey: "lawn|mowing",
       questions: [],
     };
     const springs = [
@@ -326,8 +346,11 @@ describe("facts from 15 days of real leads", () => {
     ];
     const spring = { customerName: "Casey", postText: "Broken spring", service: "Garage Door" };
     const opener = { customerName: "Casey", postText: "Opener beeps", service: "Garage Door" };
-    expect(FREE_ESTIMATE_RULES).toEqual([]);
-    expect(visitFor(spring, plan)).toBe("a visit");
+    const mowing = { customerName: "Casey", postText: "Mow my lawn", service: "Lawn Care" };
+    expect(FREE_ESTIMATE_RULES.map((rule) => rule.id)).toEqual(["garage_door"]);
+    expect(visitFor(opener, plan)).toBe("a free estimate visit");
+    expect(visitFor(mowing, lawn)).toBe("a visit");
+    expect(visitFor(spring, plan, [])).toBe("a visit");
     expect(visitFor(spring, plan, springs)).toBe("a free estimate visit");
     expect(visitFor(opener, plan, springs)).toBe("a visit");
   });

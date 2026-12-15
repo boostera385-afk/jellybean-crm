@@ -30,7 +30,7 @@ import {
   ungroundedWords,
 } from "./cs-context-grounding.ts";
 
-export const CS_COMPOSER_VERSION = "2026-12-15.catalogue-v3.10-visit-conditional";
+export const CS_COMPOSER_VERSION = "2026-12-15.catalogue-v3.11-garage-door-free-estimate";
 export const CS_COMPOSER_MODEL = "gpt-5.4-nano-2026-03-17";
 
 export type ComposerInput = {
@@ -260,12 +260,11 @@ export function nameCase(name: string): string {
  * When a first reply may offer "a free estimate visit" instead of "a visit".
  *
  * The free estimate is not offered on every job: it applies only under the
- * team's conditions (15 Dec 2026). Until CS says which leads qualify, no rule
- * is listed, so every reply says "a visit". To offer it, add a rule here and a
- * test in cs-team-corrections.test.ts, then bump CS_COMPOSER_VERSION. Example:
- *
- *   { id: "garage_door_spring", when: (input, plan) =>
- *       isGarageDoor(input, plan) && /\bspring/i.test(input.postText ?? "") }
+ * team's conditions. CS confirmed on 15 Dec 2026 that every garage door lead
+ * gets it, whatever the garage door job (repair, spring, opener, install), as
+ * in the team's own replies. Every other service says "a visit". To add a
+ * condition, add a rule here and a test in cs-team-corrections.test.ts, then
+ * bump CS_COMPOSER_VERSION.
  *
  * A rule only reads the lead and the plan; it never makes a price claim of its
  * own, so the opening's "no free/price" check still applies to the model.
@@ -275,7 +274,9 @@ export type FreeEstimateRule = {
   when: (input: ComposerInput, plan: ComposePlan) => boolean;
 };
 
-export const FREE_ESTIMATE_RULES: FreeEstimateRule[] = [];
+export const FREE_ESTIMATE_RULES: FreeEstimateRule[] = [
+  { id: "garage_door", when: (input, plan) => isGarageDoor(input, plan) },
+];
 
 export function isGarageDoor(input: ComposerInput, plan: ComposePlan): boolean {
   return (
