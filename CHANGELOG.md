@@ -49,6 +49,16 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **Composer tuned from CS fixes** (`2026-12-15.catalogue-v3.12-tuned-from-cs-fixes`):
+  the question rules now ask what CS sent in 2,038 fixed drafts. Drywall asks
+  pictures and address; garage door asks availability and address (or whether
+  they have the part, for a replacement); appliance repair asks the brand and
+  address, or availability when the brand is known; light install with lights
+  owned asks when to do it; new furniture assembly rule. The review step sees
+  up to 400 saved fixes (was 80). On held-out leads, drafts matching CS's
+  questions went from 21/137 to 102/137.
+  - **Risk:** openings are unchanged and untested offline; gutter rules unchanged.
+  - **Verify:** `bun run test:composer`.
 - Free estimate visits follow `FREE_ESTIMATE_RULES` (`cs-composer.ts`). CS
   confirmed on 15 Dec 2026 that every garage door lead gets "a free estimate
   visit", whatever the garage door job, as in the team's corrected replies;

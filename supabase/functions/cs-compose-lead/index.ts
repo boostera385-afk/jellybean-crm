@@ -12,6 +12,7 @@ import { senderForTick, fallbackTick } from "../_shared/cs-compose-senders.ts";
 import {
   approvedExamples,
   maskNames,
+  SAVED_EXAMPLE_POOL,
   type CorrectionExample,
 } from "../_shared/cs-compose-examples.ts";
 
@@ -219,14 +220,16 @@ export async function handleCompose(req: Request): Promise<Response> {
     // them silently.
     const styleWarnings = savedStyle && !styleCurrent ? ["style_preferences_skipped"] : [];
     // The team's saved corrections, for the review step. A failure here only
-    // means the built-in examples are used.
+    // means the built-in examples are used. The review step sees the 6 most
+    // like this lead, so the pool reaches back far enough to hold every kind
+    // of job: 80 rows were only about the last two days of fixes.
     const { data: savedRows } = await admin
       .from("cs_compose_corrections")
       .select("service, draft, final")
       .not("final", "is", null)
       .neq("status", "rejected")
       .order("corrected_at", { ascending: false })
-      .limit(80);
+      .limit(SAVED_EXAMPLE_POOL);
     const earlier: CorrectionExample[] = (savedRows ?? []).map(
       (row: { service: string | null; draft: string; final: string }) => ({
         service: row.service ?? "",

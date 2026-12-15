@@ -202,7 +202,10 @@ describe("correction examples", () => {
     const base = SEED_CORRECTIONS[0];
     expect(usableCorrection({ ...base, corrected: "call me back" })).toBe(false);
     expect(
-      usableCorrection({ ...base, corrected: base.corrected.replace("in sq ft", "at 555 1234") }),
+      usableCorrection({
+        ...base,
+        corrected: base.corrected.replace("your complete address", "555 1234"),
+      }),
     ).toBe(false);
     expect(usableCorrection(base)).toBe(true);
   });
