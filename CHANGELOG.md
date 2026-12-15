@@ -15,6 +15,21 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **No manual scoring** (CS Pipeline): the reply box is one box. CS edits the
+  AI draft and taps **Approve & copy**; the score boxes, the "What did you
+  change?" checkboxes and **Write manually** are gone, and templates show only
+  on a lead with no AI draft. The server records the draft, the final text,
+  the word-level changes and which parts changed (`changed_parts`:
+  greeting, opening, questions, ending, other). **Reply quality → Where to
+  fix** counts the parts. Every edited approval now teaches the AI
+  automatically; **Teach the AI** is only for skipping a fix.
+  - **Migration:** `20261216110000_cs_reply_auto_review.sql` adds
+    `changed_parts`, lets new reviews have no score (rubric version 2), adds
+    `cs_save_reply`, and updates the state, summary, queue and examples RPCs.
+    Earlier reviews keep their scores and reasons. Apply it before deploying
+    the app, which calls `cs_save_reply`.
+  - **Verify:** `bun run test:composer` (includes a PGlite test of the
+    migration on top of the earlier two).
 - **Teach the AI** (CS Pipeline, admins and CS admins): every reply CS edited
   before approving waits for a CS lead to choose **Use to teach** or **Skip**.
   Approved fixes become examples for the composer's review step, ranked first

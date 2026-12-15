@@ -19,9 +19,9 @@ export type ReplyExample = {
 export type ReplyExampleStatus = "pending" | "approved" | "skipped";
 export type ReplyExampleDelivery = "exact" | "differs" | "not_delivered" | "not_linked";
 
+/** Every fix teaches the AI unless a lead skips it, so there are two lists. */
 export const EXAMPLE_TABS: { status: ReplyExampleStatus; label: string }[] = [
-  { status: "pending", label: "To check" },
-  { status: "approved", label: "Teaching the AI" },
+  { status: "pending", label: "Teaching the AI" },
   { status: "skipped", label: "Skipped" },
 ];
 

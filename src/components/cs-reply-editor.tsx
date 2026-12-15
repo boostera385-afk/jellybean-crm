@@ -4,8 +4,6 @@ import { useServerFn } from "@tanstack/react-start";
 import { Check, Copy, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -23,22 +21,14 @@ import { greetingNameMismatch } from "@/lib/compose-greeting";
 import { syncLeadToGoogleSheet } from "@/lib/google-sheets-sync";
 import {
   REPLY_LIMIT,
+  REPLY_PARTS,
   REPLY_REASONS,
-  REPLY_REASON_HINTS,
-  REPLY_REASON_KEYS,
   replyChanges,
   replyTextMatches,
+  reviewLabel,
   type ReplyHistory,
-  type ReplyReason,
   type ReplyReviewState,
 } from "@/lib/cs-reply-review";
-
-const criteria = [
-  { key: "accuracy", label: "Service accuracy", max: 4 },
-  { key: "questions", label: "Question choice", max: 4 },
-  { key: "wording", label: "Wording", max: 2 },
-] as const;
-type Scores = Partial<Record<(typeof criteria)[number]["key"], number>>;
 
 async function readReview(leadId: string) {
   const { data, error } = await supabase.rpc("cs_reply_review_state", { p_lead_id: leadId });
@@ -75,14 +65,7 @@ export function CsReplyEditor({
     queryFn: () => readReview(leadId),
     refetchInterval: 30_000,
   });
-  const [edit, setEdit] = useState<{
-    base: ReplyReviewState;
-    text: string;
-    manual?: boolean;
-  } | null>(null);
-  const [scores, setScores] = useState<Scores>({});
-  const [reasons, setReasons] = useState<ReplyReason[]>([]);
-  const [note, setNote] = useState("");
+  const [edit, setEdit] = useState<{ base: ReplyReviewState; text: string } | null>(null);
   const [operation, setOperation] = useState<"approve" | "generate" | "copy" | null>(null);
   const [error, setError] = useState("");
   const [showHistory, setShowHistory] = useState(false);
@@ -93,20 +76,12 @@ export function CsReplyEditor({
   const state = query.data;
   const base = edit?.base ?? state;
   const text = edit?.text ?? state?.text ?? "";
-  const original = edit?.manual ? null : (base?.original ?? null);
+  // One box: CS edits the AI draft and approves it. The server records the
+  // draft, the final text and what changed, so nobody scores drafts by hand.
+  const original = base?.original ?? null;
   const dirty = !!edit;
   const conflict = !!(edit && state && !sameDraft(edit.base, state));
-  const edited = original !== null && text.trim() !== original;
-  const hasScores = criteria.every(({ key }) => scores[key] !== undefined);
-  const canApprove =
-    !!state &&
-    !conflict &&
-    text.length <= REPLY_LIMIT &&
-    (!edit?.manual || !!text.trim()) &&
-    (original === null ||
-      (!!text.trim() &&
-        hasScores &&
-        (!edited || (reasons.length > 0 && (!reasons.includes("other") || !!note.trim())))));
+  const canApprove = !!state && !conflict && text.length <= REPLY_LIMIT && !!text.trim();
   const current = !dirty ? state?.history.find((row) => row.id === state.approvedId) : undefined;
   const changes = useMemo(() => replyChanges(original ?? text, text), [original, text]);
   const greeted = greetingNameMismatch(text, customerName);
@@ -121,9 +96,6 @@ export function CsReplyEditor({
 
   function resetEditor() {
     setEdit(null);
-    setScores({});
-    setReasons([]);
-    setNote("");
     setError("");
     request.current = null;
   }
@@ -131,14 +103,7 @@ export function CsReplyEditor({
   function updateText(next: string) {
     if (!base) return;
     setError("");
-    setEdit({ base, text: next, manual: edit?.manual });
-  }
-
-  async function writeManually() {
-    if (!state || !(await confirmDiscardUnsaved(dirty))) return;
-    resetEditor();
-    setEdit({ base: state, text: "", manual: true });
-    editor.current?.focus();
+    setEdit({ base, text: next });
   }
 
   async function refreshStoredReply({ mirrorToSheet = false } = {}) {
@@ -188,16 +153,8 @@ export function CsReplyEditor({
     }
   }
 
-  async function submit(copyAfterApproval: boolean) {
+  async function submit() {
     if (!state || !canApprove || operation) return;
-    const score =
-      original === null
-        ? null
-        : {
-            accuracy: scores.accuracy as 0 | 2 | 4,
-            questions: scores.questions as 0 | 2 | 4,
-            wording: scores.wording as 0 | 1 | 2,
-          };
     const value = text.trim();
     const input = {
       leadId,
@@ -206,9 +163,6 @@ export function CsReplyEditor({
       updatedAt: state.updatedAt,
       manual: original === null,
       text: value,
-      score,
-      reasons: edited ? reasons : [],
-      note: edited ? note : "",
     };
     const payload = JSON.stringify(input);
     if (request.current?.payload !== payload)
@@ -223,8 +177,7 @@ export function CsReplyEditor({
         await query.refetch();
         return;
       }
-      if (copyAfterApproval) await copy(value);
-      else toast.success("Manual note saved.");
+      await copy(value);
       await refreshStoredReply({ mirrorToSheet: true });
       resetEditor();
     } catch (err) {
@@ -275,12 +228,12 @@ export function CsReplyEditor({
           </Label>
           <p id={`${id}-help`} className="text-xs text-muted-foreground">
             {original === null
-              ? "No tracked AI draft"
-              : "AI draft · Green highlights show your changes"}
+              ? "No AI draft yet"
+              : "AI draft · Green shows your changes, which are saved to teach the AI"}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          {templates.length > 0 && (
+          {templates.length > 0 && original === null && (
             <Select
               value=""
               disabled={!!operation}
@@ -311,17 +264,6 @@ export function CsReplyEditor({
             >
               <Sparkles className="h-4 w-4" />
               {operation === "generate" ? "Drafting…" : original ? "New AI draft" : "Draft with AI"}
-            </Button>
-          )}
-          {state.runId && !edit?.manual && (
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              disabled={!!operation}
-              onClick={() => void writeManually()}
-            >
-              Write manually
             </Button>
           )}
         </div>
@@ -384,89 +326,6 @@ export function CsReplyEditor({
           </Button>
         </div>
       )}
-      {!current && original !== null && (
-        <div className="space-y-2 rounded-lg border border-border p-3">
-          <div className="flex justify-between gap-2 text-xs font-medium">
-            <span>Score the original AI draft</span>
-            <span className="tabular-nums">
-              {hasScores ? Object.values(scores).reduce((a, b) => a + b, 0) : "—"}/10
-            </span>
-          </div>
-          <div className="grid gap-2 sm:grid-cols-3">
-            {criteria.map(({ key, label, max }) => (
-              <div key={key} className="space-y-1">
-                <Label htmlFor={`${id}-${key}`} className="text-xs">
-                  {label}
-                </Label>
-                <Select
-                  value={scores[key] === undefined ? "" : String(scores[key])}
-                  disabled={!!operation}
-                  onValueChange={(value) => {
-                    setEdit({ base: base ?? state, text });
-                    setScores((previous) => ({ ...previous, [key]: Number(value) }));
-                  }}
-                >
-                  <SelectTrigger id={`${id}-${key}`} className="h-8 text-xs">
-                    <SelectValue placeholder="Choose a score" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={String(max)}>Right ({max})</SelectItem>
-                    <SelectItem value={String(max / 2)}>Partly right ({max / 2})</SelectItem>
-                    <SelectItem value="0">Wrong (0)</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            ))}
-          </div>
-          {edited && (
-            <>
-              <fieldset className="space-y-1" disabled={!!operation}>
-                <legend className="text-xs font-medium">What did you change?</legend>
-                <div className="flex flex-wrap gap-x-3 gap-y-2">
-                  {REPLY_REASON_KEYS.map((reason) => (
-                    <label
-                      key={reason}
-                      className="inline-flex items-center gap-1.5 text-xs"
-                      title={REPLY_REASON_HINTS[reason]}
-                    >
-                      <Checkbox
-                        checked={reasons.includes(reason)}
-                        onCheckedChange={(checked) =>
-                          setReasons((previous) =>
-                            checked === true
-                              ? [...previous, reason]
-                              : previous.filter((item) => item !== reason),
-                          )
-                        }
-                      />
-                      {REPLY_REASONS[reason]}
-                    </label>
-                  ))}
-                </div>
-                {reasons.length > 0 && (
-                  <ul className="space-y-0.5 text-[11px] text-muted-foreground">
-                    {reasons.map((reason) => (
-                      <li key={reason}>
-                        {REPLY_REASONS[reason]}: {REPLY_REASON_HINTS[reason]}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </fieldset>
-              {reasons.includes("other") && (
-                <Input
-                  aria-label="Explain your change (required)"
-                  placeholder="Explain your change…"
-                  maxLength={500}
-                  disabled={!!operation}
-                  value={note}
-                  onChange={(event) => setNote(event.target.value)}
-                />
-              )}
-            </>
-          )}
-        </div>
-      )}
       {error && (
         <p role="alert" className="text-xs text-destructive">
           {error}
@@ -476,14 +335,14 @@ export function CsReplyEditor({
         {current && (
           <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-300">
             <Check className="h-4 w-4" />
-            {current.outcome === "manual" ? "Manual reply saved" : `Approved · ${current.score}/10`}
+            {reviewLabel(current)}
           </span>
         )}
         <Button
           type="button"
           size="sm"
           disabled={!!operation || !text.trim() || (!current && !canApprove)}
-          onClick={() => void (current ? copyApproved() : submit(true))}
+          onClick={() => void (current ? copyApproved() : submit())}
         >
           <Copy className="h-4 w-4" />
           {operation === "approve"
@@ -494,17 +353,6 @@ export function CsReplyEditor({
                 ? "Save & copy"
                 : "Approve & copy"}
         </Button>
-        {original === null && dirty && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={!!operation || !canApprove}
-            onClick={() => void submit(false)}
-          >
-            Save manual note
-          </Button>
-        )}
         {dirty && !conflict && (
           <Button
             type="button"
@@ -624,8 +472,7 @@ function ReplyReviewHistory({
         <SelectContent>
           {history.map((item) => (
             <SelectItem key={item.id} value={item.id}>
-              {new Date(item.approved_at).toLocaleString()} ·{" "}
-              {item.score === null ? "Manual" : `${item.score}/10`}
+              {new Date(item.approved_at).toLocaleString()} · {reviewLabel(item)}
             </SelectItem>
           ))}
         </SelectContent>
@@ -652,6 +499,11 @@ function ReplyReviewHistory({
                 ),
               )}
         </p>
+        {(row.changed_parts?.length ?? 0) > 0 && (
+          <p className="mt-1 text-muted-foreground">
+            Changed: {row.changed_parts?.map((part) => REPLY_PARTS[part]).join(", ")}
+          </p>
+        )}
         {row.reasons.length > 0 && (
           <p className="mt-1 text-muted-foreground">
             {row.reasons.map((reason) => REPLY_REASONS[reason]).join(", ")}

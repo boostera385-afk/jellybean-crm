@@ -11,8 +11,9 @@ import {
 } from "@/components/ui/dialog";
 import { supabase } from "@/integrations/supabase/client";
 import {
-  REPLY_REASONS,
-  REPLY_REASON_KEYS,
+  REPLY_PARTS,
+  REPLY_PART_KEYS,
+  partTotals,
   reasonTotals,
   type ReplyReviewSummary,
 } from "@/lib/cs-reply-review";
@@ -40,8 +41,9 @@ export function CsReplyReviewSummary() {
         <DialogHeader>
           <DialogTitle>AI reply quality</DialogTitle>
           <DialogDescription>
-            CS reviews by service. Quo confirms delivery separately; an exact match means the
-            delivered text matches the approved reply.
+            How often CS sent the AI draft as is or changed it, by service. Every change is saved
+            automatically to teach the AI. Quo confirms delivery separately; an exact match means
+            the delivered text matches the approved reply.
           </DialogDescription>
         </DialogHeader>
         <div className="flex gap-2" aria-label="Review period">
@@ -81,9 +83,8 @@ export function CsReplyReviewSummary() {
                     "Reviewed",
                     "As-is",
                     "Edited",
-                    "Score /10",
                     "Delivered / exact",
-                    "Edit reasons",
+                    "Parts CS changed",
                   ].map((title) => (
                     <th key={title} scope="col" className="whitespace-nowrap p-2">
                       {title}
@@ -107,18 +108,11 @@ export function CsReplyReviewSummary() {
                     <td className="p-2 tabular-nums">{row.as_is}</td>
                     <td className="p-2 tabular-nums">{row.edited}</td>
                     <td className="p-2 tabular-nums">
-                      {row.average.toFixed(1)}
-                      <span className="block min-w-28 text-[11px] text-muted-foreground">
-                        Accuracy {row.accuracy}/4 · Questions {row.questions}/4 · Wording{" "}
-                        {row.wording}/2
-                      </span>
-                    </td>
-                    <td className="p-2 tabular-nums">
                       {row.delivered} / {row.delivered_exact}
                     </td>
                     <td className="min-w-36 p-2 text-muted-foreground">
-                      {REPLY_REASON_KEYS.filter((reason) => row.reasons[reason])
-                        .map((reason) => `${REPLY_REASONS[reason]} (${row.reasons[reason]})`)
+                      {REPLY_PART_KEYS.filter((part) => row.parts?.[part])
+                        .map((part) => `${REPLY_PARTS[part]} (${row.parts?.[part]})`)
                         .join(", ") || "—"}
                     </td>
                   </tr>
@@ -127,25 +121,39 @@ export function CsReplyReviewSummary() {
             </table>
           </div>
         )}
-        {!!result.data?.length && reasonTotals(result.data).length > 0 && (
-          <section aria-labelledby="cs-reply-where-to-fix" className="space-y-1">
-            <h3 id="cs-reply-where-to-fix" className="text-sm font-medium">
-              Where to fix
-            </h3>
-            <p className="text-xs text-muted-foreground">
-              Each reason points at one part of the AI. Start with the most common one.
-            </p>
-            <ul className="space-y-0.5 text-xs">
-              {reasonTotals(result.data).map((item) => (
-                <li key={item.reason}>
-                  <span className="font-medium">{item.label}</span> ({item.count}):{" "}
-                  <span className="text-muted-foreground">{item.stage}</span>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
+        {!!result.data?.length && <WhereToFix rows={result.data} />}
       </DialogContent>
     </Dialog>
+  );
+}
+
+function WhereToFix({ rows }: { rows: ReplyReviewSummary[] }) {
+  const parts = partTotals(rows);
+  // Rows saved before automatic tracking only have the reasons CS picked.
+  const reasons = reasonTotals(rows);
+  if (!parts.length && !reasons.length) return null;
+  return (
+    <section aria-labelledby="cs-reply-where-to-fix" className="space-y-1">
+      <h3 id="cs-reply-where-to-fix" className="text-sm font-medium">
+        Where to fix
+      </h3>
+      <p className="text-xs text-muted-foreground">
+        The part CS changes most often points at the part of the AI to improve first.
+      </p>
+      <ul className="space-y-0.5 text-xs">
+        {parts.map((item) => (
+          <li key={item.part}>
+            <span className="font-medium">{item.label}</span> ({item.count}):{" "}
+            <span className="text-muted-foreground">{item.stage}</span>
+          </li>
+        ))}
+        {reasons.map((item) => (
+          <li key={item.reason}>
+            <span className="font-medium">{item.label}</span> ({item.count}, earlier reviews):{" "}
+            <span className="text-muted-foreground">{item.stage}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

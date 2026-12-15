@@ -2055,6 +2055,21 @@ export type Database = {
         }
         Returns: boolean
       }
+      cs_save_reply: {
+        Args: {
+          p_lead_id: string
+          p_actor_id: string
+          p_run_id: string | null
+          p_previous_id: string | null
+          p_expected_at: string
+          p_request_id: string
+          p_text: string
+          p_changes: Json
+          p_changed_parts: string[]
+          p_manual: boolean
+        }
+        Returns: boolean
+      }
       cs_reply_review_state: { Args: { p_lead_id: string }; Returns: Json }
       cs_reply_quo_candidates: {
         Args: { p_review_id: string }
