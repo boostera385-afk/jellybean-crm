@@ -173,12 +173,27 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Updated the Reports wording and in-app Quo documentation to describe the live
   automation, one-minute sweep, and uncapped queue accurately.
 
+### Security
+
+- The Google Sheets settings can be changed only by admins and sub admins.
+  The save function behind the Google Sheets page accepted calls from anyone,
+  and the webhook address it saves receives every new lead's name and number.
+  The never-applied `20260907120000_save_google_sheets_config_rpc.sql` is
+  rewritten the same way before it is ever applied.
+  - **Verify:** save the webhook address on the Google Sheets page as an admin.
+
 ### Database
 
 - Added status provenance, automation-gate, and review columns to
   `qualified_leads`, plus a partial Needs Review index.
 - Updated the fenced Quo completion, webhook queue, no-reply transition, and CS
   count functions without changing any existing `cs_status` enum identifier.
+- `docs/migration-history.md` records how the live migration history differs
+  from the repo, and the repair to run before any `supabase db push`. The
+  history itself was left unchanged.
+- Added two migrations that were applied and recorded live but never
+  committed: `20260909110551_processed_leads_export_security_invoker.sql` and
+  `20261023064126_quo_ai_claim_inbox_match.sql`. Both are already applied.
 
 ---
 
