@@ -12,6 +12,38 @@ export const REPLY_REASONS = {
 export type ReplyReason = keyof typeof REPLY_REASONS;
 export const REPLY_REASON_KEYS = Object.keys(REPLY_REASONS) as ReplyReason[];
 
+/** When CS should pick each reason, shown beside the checkbox. */
+export const REPLY_REASON_HINTS: Record<ReplyReason, string> = {
+  wrong_service: "The draft named the wrong job or item, e.g. a dryer instead of a washer.",
+  missed_detail: "The post said something useful that the draft left out of the opening.",
+  already_answered: "The draft asked for something the customer had already given.",
+  wrong_question: "The questions weren't the ones the team asks for this kind of job.",
+  tone: "Same meaning, better words: grammar, phrasing or tone.",
+  other: "Anything else. Explain it in a few words.",
+};
+
+/** Which part of the composer a reason points at, for the weekly review. */
+export const REPLY_REASON_STAGES: Record<ReplyReason, string> = {
+  wrong_service: "Opening: the AI's description of the job",
+  missed_detail: "Opening: the AI's description of the job",
+  already_answered: "Answer check: what the post already says",
+  wrong_question: "Question list and team rules for this job",
+  tone: "Wording and polish",
+  other: "Read the notes",
+};
+
+/** Reasons across summary rows, most common first, with where to fix them. */
+export function reasonTotals(rows: Pick<ReplyReviewSummary, "reasons">[]) {
+  return REPLY_REASON_KEYS.map((reason) => ({
+    reason,
+    label: REPLY_REASONS[reason],
+    stage: REPLY_REASON_STAGES[reason],
+    count: rows.reduce((sum, row) => sum + (row.reasons[reason] ?? 0), 0),
+  }))
+    .filter((item) => item.count > 0)
+    .sort((a, b) => b.count - a.count);
+}
+
 export type ReplyHistory = {
   id: string;
   outcome: "as_is" | "edited" | "manual";

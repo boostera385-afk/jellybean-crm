@@ -10,7 +10,12 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { supabase } from "@/integrations/supabase/client";
-import { REPLY_REASONS, REPLY_REASON_KEYS, type ReplyReviewSummary } from "@/lib/cs-reply-review";
+import {
+  REPLY_REASONS,
+  REPLY_REASON_KEYS,
+  reasonTotals,
+  type ReplyReviewSummary,
+} from "@/lib/cs-reply-review";
 
 export function CsReplyReviewSummary() {
   const [open, setOpen] = useState(false);
@@ -121,6 +126,24 @@ export function CsReplyReviewSummary() {
               </tbody>
             </table>
           </div>
+        )}
+        {!!result.data?.length && reasonTotals(result.data).length > 0 && (
+          <section aria-labelledby="cs-reply-where-to-fix" className="space-y-1">
+            <h3 id="cs-reply-where-to-fix" className="text-sm font-medium">
+              Where to fix
+            </h3>
+            <p className="text-xs text-muted-foreground">
+              Each reason points at one part of the AI. Start with the most common one.
+            </p>
+            <ul className="space-y-0.5 text-xs">
+              {reasonTotals(result.data).map((item) => (
+                <li key={item.reason}>
+                  <span className="font-medium">{item.label}</span> ({item.count}):{" "}
+                  <span className="text-muted-foreground">{item.stage}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
         )}
       </DialogContent>
     </Dialog>

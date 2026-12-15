@@ -30,7 +30,7 @@ import {
   ungroundedWords,
 } from "./cs-context-grounding.ts";
 
-export const CS_COMPOSER_VERSION = "2026-11-18.catalogue-v3.9-team-flagged";
+export const CS_COMPOSER_VERSION = "2026-12-15.catalogue-v3.10-visit-conditional";
 export const CS_COMPOSER_MODEL = "gpt-5.4-nano-2026-03-17";
 
 export type ComposerInput = {
@@ -233,11 +233,49 @@ export function nameCase(name: string): string {
  * estimate visit: 95% of the garage door replies delivered in Nov 2026 said
  * so, and two of the three garage door drafts it corrected added it.
  */
-export function visitFor(input: ComposerInput, plan: ComposePlan): string {
-  const garageDoor =
+/**
+ * When a first reply may offer "a free estimate visit" instead of "a visit".
+ *
+ * The free estimate is not offered on every job: it applies only under the
+ * team's conditions (15 Dec 2026). Until CS says which leads qualify, no rule
+ * is listed, so every reply says "a visit". To offer it, add a rule here and a
+ * test in cs-team-corrections.test.ts, then bump CS_COMPOSER_VERSION. Example:
+ *
+ *   { id: "garage_door_spring", when: (input, plan) =>
+ *       isGarageDoor(input, plan) && /\bspring/i.test(input.postText ?? "") }
+ *
+ * A rule only reads the lead and the plan; it never makes a price claim of its
+ * own, so the opening's "no free/price" check still applies to the model.
+ */
+export type FreeEstimateRule = {
+  id: string;
+  when: (input: ComposerInput, plan: ComposePlan) => boolean;
+};
+
+export const FREE_ESTIMATE_RULES: FreeEstimateRule[] = [];
+
+export function isGarageDoor(input: ComposerInput, plan: ComposePlan): boolean {
+  return (
     plan.targetObject === "garage_door" ||
-    /\bgarage door/i.test(`${input.service ?? ""} ${plan.serviceContext}`);
-  return garageDoor ? "a free estimate visit" : "a visit";
+    /\bgarage door/i.test(`${input.service ?? ""} ${plan.serviceContext}`)
+  );
+}
+
+/** The rule that lets this lead be offered a free estimate, if any. */
+export function freeEstimateRule(
+  input: ComposerInput,
+  plan: ComposePlan,
+  rules: FreeEstimateRule[] = FREE_ESTIMATE_RULES,
+): FreeEstimateRule | null {
+  return rules.find((rule) => rule.when(input, plan)) ?? null;
+}
+
+export function visitFor(
+  input: ComposerInput,
+  plan: ComposePlan,
+  rules: FreeEstimateRule[] = FREE_ESTIMATE_RULES,
+): string {
+  return freeEstimateRule(input, plan, rules) ? "a free estimate visit" : "a visit";
 }
 
 /** After "regarding" the team drops the indefinite article: "regarding carpet
@@ -644,6 +682,8 @@ export async function composeAnswerAware(input: ComposerInput, options: AiOption
       text: ask.fragment,
     })),
   };
+  const freeEstimate = freeEstimateRule(input, plan);
+  if (freeEstimate) warnings.push(`free_estimate_${freeEstimate.id}`);
   return {
     plan,
     warnings: [...new Set(warnings)],

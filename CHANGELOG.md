@@ -13,6 +13,22 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- CS first replies no longer promise every garage door lead "a free estimate
+  visit". The free estimate applies only under the team's conditions, so the
+  reply says "a visit" unless a rule in `FREE_ESTIMATE_RULES`
+  (`cs-composer.ts`) matches the lead. No rule is listed until CS confirms
+  which leads qualify. Composer version `2026-12-15.catalogue-v3.10-visit-conditional`.
+  - **Risk:** low; only the last words of garage door replies change.
+  - **Verify:** `bun run test:composer`.
+- The composer's offline tests run in CI (`bun run test:composer`).
+- A compose run records `style_preferences_skipped` when saved style notes
+  belong to an older composer version, instead of dropping them silently.
+- CS Pipeline: each edit reason explains when to pick it, and **Reply quality**
+  shows **Where to fix**: the reasons across services, most common first, with
+  the part of the composer each one points at.
+
 ### Added
 
 - CS first-reply composer learns from the team's corrections.
@@ -67,7 +83,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   "what the issue you facing", agreement slips ("as its stopped"), "service"
   said twice and doubled small words. Both composer prompts now also ask for
   correct grammar and normal capitalisation.
-- The lead card and drawer warn when a draft's "Hi ___" does not match the
+- The lead card and drawer warn when a draft's "Hi \_\_\_" does not match the
   customer's name (mostly hand-written drafts, or a name edited after
   composing). It only warns; the text is never changed.
 
