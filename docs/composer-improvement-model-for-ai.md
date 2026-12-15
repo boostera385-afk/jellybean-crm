@@ -30,7 +30,7 @@ Each changed part points at part of the composer:
 
 ### Free estimate visits
 
-The free estimate is offered only under the team's conditions, not on every job. A reply says "a visit" unless a rule in `FREE_ESTIMATE_RULES` in `supabase/functions/_shared/cs-composer.ts` matches the lead; a matching run records `free_estimate_<rule id>` in its warnings. Add a rule, with a test, once CS confirms which leads qualify.
+The free estimate is offered only under the team's conditions, not on every job. Every garage door lead gets "a free estimate visit", whatever the garage door job (confirmed by CS on 15 Dec 2026); every other service says "a visit". The conditions live in `FREE_ESTIMATE_RULES` in `supabase/functions/_shared/cs-composer.ts`, and a matching run records `free_estimate_<rule id>` in its warnings. To add a condition, add a rule with a test.
 
 ### Score out of 10
 

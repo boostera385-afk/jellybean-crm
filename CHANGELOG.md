@@ -49,12 +49,13 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
-- CS first replies no longer promise every garage door lead "a free estimate
-  visit". The free estimate applies only under the team's conditions, so the
-  reply says "a visit" unless a rule in `FREE_ESTIMATE_RULES`
-  (`cs-composer.ts`) matches the lead. No rule is listed until CS confirms
-  which leads qualify. Composer version `2026-12-15.catalogue-v3.10-visit-conditional`.
-  - **Risk:** low; only the last words of garage door replies change.
+- Free estimate visits follow `FREE_ESTIMATE_RULES` (`cs-composer.ts`). CS
+  confirmed on 15 Dec 2026 that every garage door lead gets "a free estimate
+  visit", whatever the garage door job, as in the team's corrected replies;
+  every other service says "a visit". A matching run records
+  `free_estimate_garage_door` in its warnings. Composer version
+  `2026-12-15.catalogue-v3.11-garage-door-free-estimate`.
+  - **Risk:** low; only the last words of a reply change.
   - **Verify:** `bun run test:composer`.
 - The composer's offline tests run in CI (`bun run test:composer`).
 - A compose run records `style_preferences_skipped` when saved style notes
