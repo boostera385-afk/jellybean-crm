@@ -61,6 +61,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   marked and removals struck out (also used in the history). Verify: open a
   lead with an AI draft in dark and light mode, type a few words, and check
   they show green with an underline.
+- On a lead with **no AI draft**, edits in the reply box now show in green
+  too, compared with the saved reply or the template CS picked. These
+  replies still save as manual, so they never teach the AI. Verify: open a
+  lead that says "No AI draft yet", pick a template or edit the saved text,
+  and check the new words show green.
 
 ### Changed
 
