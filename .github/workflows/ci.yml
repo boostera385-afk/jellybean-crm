@@ -33,5 +33,7 @@ jobs:
 
       # The CS composer's offline tests (no API key, no paid calls). They gate
       # the first-reply drafts CS sends, so a broken rule cannot reach a release.
+      # They run even when an earlier check fails, so their result is always seen.
       - name: Composer tests
+        if: ${{ !cancelled() }}
         run: bun run test:composer
