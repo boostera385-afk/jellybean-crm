@@ -199,7 +199,7 @@ Ranked by expected time saved; none built yet.
 
 ## For developers
 
-- Migration: `supabase/migrations/20261217120000_raw_lead_known_phone_and_city.sql`
+- Migration: `supabase/migrations/20261217113036_raw_lead_known_phone_and_city.sql`
   - `private.tg_raw_lead_cache_fill_known` (BEFORE INSERT OR UPDATE OF lead on
     `raw_lead_cache`): known phone and Poster City.
   - `private.tg_qualified_leads_fill_waiting_raw` (AFTER INSERT on
@@ -213,6 +213,6 @@ Ranked by expected time saved; none built yet.
 - Line check: Edge Function `supabase/functions/veriphone-check` (JWT plus a Raw
   Leads role), helpers in `supabase/functions/_shared/veriphone.ts`, cache table
   `public.phone_line_checks` in
-  `supabase/migrations/20261217130000_phone_line_checks.sql` (service role
+  `supabase/migrations/20261217113114_phone_line_checks.sql` (service role
   only). Monthly cap counts this table's rows checked since the start of the
   UTC month.
