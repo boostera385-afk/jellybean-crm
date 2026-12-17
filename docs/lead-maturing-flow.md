@@ -165,6 +165,30 @@ anywhere and nothing is filled by itself; the pick is still yours.
   week. When the month's checks are used up the button says so and the rest of
   the dialog works as before.
 
+#### Optional Maturing Chrome extension
+
+The separate **Maturing** extension helps with one lead at a time. To install
+it locally, open `chrome://extensions`, enable Developer mode, choose **Load
+unpacked**, and select `integrations/chrome-extension/Maturing`. It does not
+replace JellyJar or require a separate CRM API key.
+
+1. Sign in to the CRM, open **Raw Leads**, and open a lead's **Lead Details**
+   dialog. Click the Maturing toolbar icon to show its side panel.
+2. Click **Open in Maturing** next to the TruePeopleSearch link in the dialog.
+   The extension connects the currently open lead to its side panel and opens
+   the prefilled people search and the Nextdoor post when there is a link.
+3. Review both sites yourself, including any CAPTCHA. Select a number on the
+   page and click **Use selected number**, or type it into the side panel.
+   Keep the same lead's Details dialog open: the extension fills that phone
+   field but does not forward the lead.
+4. Confirm that the number belongs to the poster, use **Check line** if useful,
+   and choose Forward / Not found / Wrong in the usual CRM flow.
+
+This is a human-reviewed form-filling aid, **not** an unattended scraper,
+CAPTCHA solver, person matcher, or auto-forwarder. The Nextdoor and
+TruePeopleSearch restrictions in steps 2 and 4 still apply. If the extension
+was just loaded or reloaded, refresh the CRM tab to make its button appear.
+
 #### Setting up the Veriphone key (admin, once)
 
 1. Create a free account at veriphone.io and copy the API key from its
@@ -243,8 +267,8 @@ found.
 | Poster's city                   | automatic                                | learned map, this change                          |
 | Initial-only names              | flagged, claimed last                    | this change                                       |
 | Impossible numbers              | flagged in the dialog, never auto-filled | offline rule, this change                         |
-| Nextdoor lookup                 | manual                                   | Nextdoor's terms forbid automated collection      |
-| TruePeopleSearch lookup         | manual, prefilled link                   | site forbids automated searching, uses bot checks |
+| Nextdoor lookup                 | manual; Maturing opens the post          | Nextdoor's terms forbid automated collection      |
+| TruePeopleSearch lookup         | manual; Maturing opens the prefilled link | site forbids automated searching, uses bot checks |
 | Picking the person              | manual                                   | needs judgment; checklist above                   |
 | Line type and carrier           | on demand (Check line)                   | Veriphone free plan, cached, capped per month     |
 | Number in service               | on demand (Check line)                   | IPQualityScore free plan, cached, capped          |
@@ -301,3 +325,6 @@ Ranked by expected time saved; none built yet. Smaller claim batches and a
   the URL is never logged.
 - Paste helper: `src/lib/people-match.ts`. Capture clean-up:
   `src/lib/capture-cleanup.ts`, used by `src/lib/nextdoor-leads-webhook.ts`.
+- Optional Chrome extension: `integrations/chrome-extension/Maturing/`. Its
+  content scripts connect the open CRM dialog to the lookup pages; its side
+  panel uses the signed-in CRM UI, never a privileged webhook or service key.
