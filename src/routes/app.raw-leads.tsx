@@ -103,7 +103,7 @@ const DraftsDialog = lazy(() =>
 );
 
 import { canonicalizeLeadLink, extractNextdoorPostId } from "@/lib/lead-link-canonicalizer";
-import { buildPeopleLookupUrl } from "@/lib/people-lookup";
+import { buildPeopleLookupUrl, isInitialOnlyName } from "@/lib/people-lookup";
 import { formatCsPipelineShortDate } from "@/lib/cs-pipeline-time";
 import { type RawLeadCursor } from "@/lib/raw-leads-keyset";
 import { normalizeSearchQuery } from "@/lib/search-query";
@@ -1879,6 +1879,14 @@ function Inner() {
                           <div className="font-medium truncate w-full" title={r["Account Name"]}>
                             {r["Account Name"] || "—"}
                           </div>
+                          {isInitialOnlyName(r["Account Name"]) && (
+                            <span
+                              className="inline-flex items-center rounded border border-amber-500/30 bg-amber-500/10 px-1 py-0.5 text-[9px] font-medium text-amber-700 dark:text-amber-300 whitespace-nowrap"
+                              title="Only the last initial is shown, so the number is rarely found"
+                            >
+                              Last initial only
+                            </span>
+                          )}
                           {e.duplicate_detected && (
                             <button
                               type="button"
@@ -2315,6 +2323,8 @@ function PeopleLookupLink({
 }) {
   const href = buildPeopleLookupUrl({
     name: row["Account Name"],
+    neighborhood: row["Sub Area / Neighborhood"],
+    posterCity: row["Poster City"],
     accountArea: row["Account Area"],
   });
   if (!href) return null;
@@ -2323,7 +2333,7 @@ function PeopleLookupLink({
       href={href}
       target="_blank"
       rel="noreferrer noopener"
-      title="Opens a TruePeopleSearch search prefilled with this name and city"
+      title="Opens a TruePeopleSearch search prefilled with this name and the poster's city"
       className={cn("flex items-center gap-1 text-primary hover:underline", className)}
     >
       <Search className={iconClassName} /> {label}
@@ -2478,6 +2488,11 @@ function LeadDetailDialog({
               <div className="text-foreground truncate" title={r["Account Name"]}>
                 {r["Account Name"] || <span className="text-muted-foreground">—</span>}
               </div>
+              {isInitialOnlyName(r["Account Name"]) && (
+                <div className="mt-0.5 text-[11px] text-amber-700 dark:text-amber-300">
+                  Last initial only: the number is rarely found.
+                </div>
+              )}
             </div>
             <div className="min-w-0">
               <Label className="block mb-1 text-[11px] uppercase tracking-wide text-muted-foreground font-medium">
