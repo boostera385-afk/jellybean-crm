@@ -2390,6 +2390,41 @@ function LeadDetailDialog({
     ...secondDuplicateMatches.map((match) => ({ source: "Second number" as const, match })),
   ];
 
+  const [lineCheck, setLineCheck] = useState<{
+    digits: string;
+    label: string;
+    warn: boolean;
+  } | null>(null);
+  const [lineCheckBusy, setLineCheckBusy] = useState(false);
+  const canCheckLine = phoneDigits.length === 10 && !usPhoneProblem(phone);
+  const shownLineCheck = lineCheck && lineCheck.digits === phoneDigits ? lineCheck : null;
+
+  async function handleCheckLine() {
+    setLineCheckBusy(true);
+    try {
+      const { data, error } = await supabase.functions.invoke("veriphone-check", {
+        body: { phone },
+      });
+      const answer = (data ?? {}) as { status?: string; label?: string; warn?: boolean };
+      let label: string;
+      let warn = true;
+      if (error) label = "The line check isn't available right now";
+      else if (answer.status === "checked" && answer.label) {
+        label = answer.label;
+        warn = Boolean(answer.warn);
+      } else if (answer.status === "not_configured")
+        label = "The line check isn't set up yet (no Veriphone key)";
+      else if (answer.status === "limit_reached")
+        label = "This month's free Veriphone checks are used up";
+      else if (answer.status === "key_rejected") label = "Veriphone didn't accept the saved key";
+      else if (answer.status === "invalid_format") label = "This isn't a full US number";
+      else label = "The line check isn't available right now";
+      setLineCheck({ digits: phoneDigits, label, warn });
+    } finally {
+      setLineCheckBusy(false);
+    }
+  }
+
   async function handleNotFound() {
     setBusy(true);
     try {
@@ -2612,6 +2647,33 @@ function LeadDetailDialog({
                 <p className="mt-1 text-[11.5px] text-amber-700 dark:text-amber-300">
                   {usPhoneProblem(phone)}. Check it before forwarding.
                 </p>
+              )}
+              {canCheckLine && (
+                <div className="mt-1 flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-7 px-2 text-[11px]"
+                    disabled={lineCheckBusy}
+                    onClick={handleCheckLine}
+                    title="Line type and carrier from Veriphone. It can't tell whether the phone is switched on."
+                  >
+                    {lineCheckBusy && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}
+                    Check line
+                  </Button>
+                  {shownLineCheck && (
+                    <span
+                      className={
+                        shownLineCheck.warn
+                          ? "text-[11.5px] text-amber-700 dark:text-amber-300"
+                          : "text-[11.5px] text-muted-foreground"
+                      }
+                    >
+                      {shownLineCheck.label}
+                    </span>
+                  )}
+                </div>
               )}
               {duplicateQuery.isFetching && (
                 <p className="mt-1 text-[11px] text-muted-foreground">Checking duplicates...</p>

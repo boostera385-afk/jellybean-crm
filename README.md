@@ -246,6 +246,10 @@ Only `VITE_`-prefixed variables are inlined into the client bundle. Never place 
 | `NEXTDOOR_WEBHOOK_SECRET`   | Production      | Shared secret for the ingest webhook      |
 | `WEBHOOK_SECRET`            | No              | Legacy alias for the same secret          |
 
+The Raw Leads line check reads `VERIPHONE_API_KEY` (and optional `VERIPHONE_MONTHLY_LIMIT`)
+from **Supabase Edge Function secrets**, not from this environment. See
+`docs/lead-maturing-flow.md`.
+
 ### Resolution order
 
 Client configuration falls back through

@@ -118,11 +118,30 @@ When the search shows several people, check in this order:
   runs in the browser with no outside service. The automatic fill above uses
   the same rule, so it never fills such a number.
 - It also warns when the same number was forwarded in the last 48 hours.
-- Whether a valid number is **in service** still needs an outside check.
-  Keep using the site you use today. A free API tier (for example Veriphone,
-  1,000 checks a month) could do this automatically, but it means opening an
-  account there and sending customers' numbers to that company, so it waits
-  for the owner's decision and a read of its terms.
+- **Check line** (next to the phone box) asks Veriphone for the number's line
+  type and carrier, for example "Mobile · T-Mobile" or "Internet phone (VoIP) ·
+  Google Voice". VoIP, landline and invalid results show in amber. Each number
+  is checked once and remembered for 180 days, so checking it again costs
+  nothing.
+- Veriphone **cannot tell whether a phone is switched on or in service**; no
+  free service can. Treat the result as a hint about the kind of line. Keep
+  using the site you use today if you need more.
+- The check only runs when someone presses the button, because the free plan
+  allows about 1,000 checks a month and the team forwards about 1,000 leads a
+  week. When the month's checks are used up the button says so and the rest of
+  the dialog works as before.
+
+#### Setting up the Veriphone key (admin, once)
+
+1. Create a free account at veriphone.io and copy the API key from its
+   dashboard.
+2. In Supabase, open **Edge Functions → Secrets** (Project Settings → Edge
+   Functions) for this project and add a secret named `VERIPHONE_API_KEY` with
+   that key. Optional: add `VERIPHONE_MONTHLY_LIMIT` with your plan's monthly
+   checks (default 1000).
+3. The key stays on the server. It is never sent to the browser or saved in the
+   repository. Without it, Check line says the check isn't set up and nothing
+   else changes.
 
 ### Forward
 
@@ -148,19 +167,20 @@ found.
 
 ## What is automated, and what is not
 
-| Step                            | Status                                   | Why                                                  |
-| ------------------------------- | ---------------------------------------- | ---------------------------------------------------- |
-| Capture                         | automatic                                | JellyJar                                             |
-| Yes/No                          | automatic                                | AI check every minute                                |
-| Number in post text             | automatic                                | already in the webhook                               |
-| Known number from earlier leads | automatic                                | database trigger, this change                        |
-| Poster's city                   | automatic                                | learned map, this change                             |
-| Initial-only names              | flagged, claimed last                    | this change                                          |
-| Impossible numbers              | flagged in the dialog, never auto-filled | offline rule, this change                            |
-| Nextdoor lookup                 | manual                                   | Nextdoor's terms forbid automated collection         |
-| TruePeopleSearch lookup         | manual, prefilled link                   | site forbids automated searching, uses bot checks    |
-| Picking the person              | manual                                   | needs judgment; checklist above                      |
-| Number in service               | manual                                   | free API tier needs the owner's account and decision |
+| Step                            | Status                                   | Why                                               |
+| ------------------------------- | ---------------------------------------- | ------------------------------------------------- |
+| Capture                         | automatic                                | JellyJar                                          |
+| Yes/No                          | automatic                                | AI check every minute                             |
+| Number in post text             | automatic                                | already in the webhook                            |
+| Known number from earlier leads | automatic                                | database trigger, this change                     |
+| Poster's city                   | automatic                                | learned map, this change                          |
+| Initial-only names              | flagged, claimed last                    | this change                                       |
+| Impossible numbers              | flagged in the dialog, never auto-filled | offline rule, this change                         |
+| Nextdoor lookup                 | manual                                   | Nextdoor's terms forbid automated collection      |
+| TruePeopleSearch lookup         | manual, prefilled link                   | site forbids automated searching, uses bot checks |
+| Picking the person              | manual                                   | needs judgment; checklist above                   |
+| Line type and carrier           | on demand (Check line)                   | Veriphone free plan, cached, capped per month     |
+| Number in service               | manual                                   | no free service can tell this                     |
 
 ## Next improvements
 
@@ -190,3 +210,9 @@ Ranked by expected time saved; none built yet.
 - Front end: `src/lib/people-lookup.ts` (search link, initial-only check),
   `src/lib/phone-validity.ts` (impossible-number check),
   `src/routes/app.raw-leads.tsx`.
+- Line check: Edge Function `supabase/functions/veriphone-check` (JWT plus a Raw
+  Leads role), helpers in `supabase/functions/_shared/veriphone.ts`, cache table
+  `public.phone_line_checks` in
+  `supabase/migrations/20261217130000_phone_line_checks.sql` (service role
+  only). Monthly cap counts this table's rows checked since the start of the
+  UTC month.
