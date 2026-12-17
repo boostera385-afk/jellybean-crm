@@ -80,8 +80,8 @@ export async function sendDraftToCS(draft: LeadDraft, ctx: SendDraftContext): Pr
   // preserve original_lead_link and canonical fields.
   const snapshot =
     (f.entrySnapshot as
-      { row_key?: string; id?: string | null; data?: Record<string, string> } | undefined) ??
-    undefined;
+      | { row_key?: string; id?: string | null; data?: Record<string, string> }
+      | undefined) ?? undefined;
   const rawRow = snapshot?.data ?? {};
   const rawLeadLink =
     (f.originalLeadLink as string | null | undefined) ?? rawRow["Lead Link"] ?? null;

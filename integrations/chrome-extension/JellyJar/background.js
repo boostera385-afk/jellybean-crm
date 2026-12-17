@@ -1,7 +1,9 @@
 // JellyJar — Background Service Worker
 
-const DEFAULT_SEARCH_URL = "https://nextdoor.com/search/posts/?ccid=48929a0f-a231-49bc-ad47-6932dec901b8&navigationScreen=FEED&ssid=b71b3118-bde1-4804-a7ac-fdcc4769ca5e&query=garage+door+repair&postDistance=50&postDistanceUnit=MILES&postDateFilter=TODAY";
-const SINGLE_SEARCH_TEMPLATE_URL = "https://nextdoor.com/search/posts/?ccid=48929a0f-a231-49bc-ad47-6932dec901b8&navigationScreen=FEED&ssid=b71b3118-bde1-4804-a7ac-fdcc4769ca5e&query=handyman&postDistance=50&postDistanceUnit=MILES&postDateFilter=TODAY";
+const DEFAULT_SEARCH_URL =
+  "https://nextdoor.com/search/posts/?ccid=48929a0f-a231-49bc-ad47-6932dec901b8&navigationScreen=FEED&ssid=b71b3118-bde1-4804-a7ac-fdcc4769ca5e&query=garage+door+repair&postDistance=50&postDistanceUnit=MILES&postDateFilter=TODAY";
+const SINGLE_SEARCH_TEMPLATE_URL =
+  "https://nextdoor.com/search/posts/?ccid=48929a0f-a231-49bc-ad47-6932dec901b8&navigationScreen=FEED&ssid=b71b3118-bde1-4804-a7ac-fdcc4769ca5e&query=handyman&postDistance=50&postDistanceUnit=MILES&postDateFilter=TODAY";
 importScripts("defaults.js", "include-defaults.js", "crm-config.js", "apply-crm-config.js");
 
 const DEFAULT_WEBHOOK_URL = "https://jellybean-crm.lovable.app/api/public/nextdoor-leads";
@@ -9,16 +11,56 @@ const SEARCH_DURATION_VARIATION_SECONDS = 5;
 // Built-in rotation, used when the download has no CRM searches (crm-config.js).
 const BUILT_IN_SEARCH_SEQUENCE = [
   { label: "Search: garage door repair", durationSeconds: 60, url: DEFAULT_SEARCH_URL },
-  { label: "Search: appliance repair", durationSeconds: 60, url: "https://nextdoor.com/search/posts/?ccid=48929a0f-a231-49bc-ad47-6932dec901b8&navigationScreen=FEED&ssid=acdab0f0-eda8-4927-95ae-0d04d7e18f4f&query=Appliance%20Repair&postDistance=50&postDistanceUnit=MILES&postDateFilter=TODAY" },
-  { label: "Search: painting", durationSeconds: 60, url: "https://nextdoor.com/search/posts/?ccid=48929a0f-a231-49bc-ad47-6932dec901b8&navigationScreen=FEED&ssid=6544aedf-21f0-4caf-91e9-5a5874585923&query=Painting&postDistance=50&postDistanceUnit=MILES&postDateFilter=TODAY" },
-  { label: "Search: drywall", durationSeconds: 60, url: "https://nextdoor.com/search/posts/?ccid=48929a0f-a231-49bc-ad47-6932dec901b8&navigationScreen=FEED&ssid=25178b80-ee41-4978-a485-69cc446c26c0&query=Drywall&postDistance=50&postDistanceUnit=MILES&postDateFilter=TODAY" },
-  { label: "Search: junk removal", durationSeconds: 30, url: "https://nextdoor.com/search/posts/?ccid=48929a0f-a231-49bc-ad47-6932dec901b8&navigationScreen=FEED&ssid=554e912e-c058-4762-b2ae-ce7fd509ac0b&query=Junk+Removal&postDateFilter=TODAY&postDistance=50&postDistanceUnit=MILES" },
-  { label: "Search: exterior cleaning", durationSeconds: 60, url: "https://nextdoor.com/search/posts/?ccid=48929a0f-a231-49bc-ad47-6932dec901b8&navigationScreen=FEED&ssid=0e904dc4-2e32-46fa-aa70-cef00aaf7cc0&query=Pressure+Washing%2C+Gutter+Cleaning%2C+Window+Cleaning&postDateFilter=TODAY&postDistance=50&postDistanceUnit=MILES" },
-  { label: "Search: carpet and upholstery", durationSeconds: 60, url: "https://nextdoor.com/search/posts/?ccid=48929a0f-a231-49bc-ad47-6932dec901b8&navigationScreen=FEED&ssid=8546a601-b9dc-4502-836b-e1a56f446f8e&query=Carpet%20Cleaning%2C%20Upholstery%20Cleaning&postDateFilter=TODAY&postDistance=50&postDistanceUnit=MILES" },
-  { label: "Search: moving", durationSeconds: 30, url: "https://nextdoor.com/search/posts/?ccid=48929a0f-a231-49bc-ad47-6932dec901b8&navigationScreen=FEED&ssid=6a9c518f-76aa-4089-a49e-7a33af9546e1&query=Moving&postDateFilter=TODAY&postDistance=50&postDistanceUnit=MILES" },
-  { label: "Search: furniture assembly", durationSeconds: 30, url: "https://nextdoor.com/search/posts/?ccid=48929a0f-a231-49bc-ad47-6932dec901b8&navigationScreen=FEED&ssid=e5b43ae5-cf5f-4a5b-bfba-1cf6217a0402&query=Furniture+Assembly&postDateFilter=TODAY&postDistance=50&postDistanceUnit=MILES" },
-  { label: "Search: permanent and Christmas lights", durationSeconds: 60, url: "https://nextdoor.com/search/posts/?ccid=48929a0f-a231-49bc-ad47-6932dec901b8&navigationScreen=FEED&ssid=8c7b28a2-d09a-44b2-87f5-3283867f39c3&query=Govee+Permanent+Lights%2C+Christmas+Lights&postDateFilter=TODAY&postDistance=50&postDistanceUnit=MILES" },
-  { label: "Search: small installations", durationSeconds: 60, url: "https://nextdoor.com/search/posts/?ccid=48929a0f-a231-49bc-ad47-6932dec901b8&navigationScreen=FEED&ssid=a4bb0032-5f06-49c3-b6dd-4ef48cd9c064&query=outlet%20replacement%2C%20picture%20hanging%2C%20TV%20Mounting%2C%20Toilet%20Inner%20Kit%20replacement&postDateFilter=TODAY&postDistance=50&postDistanceUnit=MILES" },
+  {
+    label: "Search: appliance repair",
+    durationSeconds: 60,
+    url: "https://nextdoor.com/search/posts/?ccid=48929a0f-a231-49bc-ad47-6932dec901b8&navigationScreen=FEED&ssid=acdab0f0-eda8-4927-95ae-0d04d7e18f4f&query=Appliance%20Repair&postDistance=50&postDistanceUnit=MILES&postDateFilter=TODAY",
+  },
+  {
+    label: "Search: painting",
+    durationSeconds: 60,
+    url: "https://nextdoor.com/search/posts/?ccid=48929a0f-a231-49bc-ad47-6932dec901b8&navigationScreen=FEED&ssid=6544aedf-21f0-4caf-91e9-5a5874585923&query=Painting&postDistance=50&postDistanceUnit=MILES&postDateFilter=TODAY",
+  },
+  {
+    label: "Search: drywall",
+    durationSeconds: 60,
+    url: "https://nextdoor.com/search/posts/?ccid=48929a0f-a231-49bc-ad47-6932dec901b8&navigationScreen=FEED&ssid=25178b80-ee41-4978-a485-69cc446c26c0&query=Drywall&postDistance=50&postDistanceUnit=MILES&postDateFilter=TODAY",
+  },
+  {
+    label: "Search: junk removal",
+    durationSeconds: 30,
+    url: "https://nextdoor.com/search/posts/?ccid=48929a0f-a231-49bc-ad47-6932dec901b8&navigationScreen=FEED&ssid=554e912e-c058-4762-b2ae-ce7fd509ac0b&query=Junk+Removal&postDateFilter=TODAY&postDistance=50&postDistanceUnit=MILES",
+  },
+  {
+    label: "Search: exterior cleaning",
+    durationSeconds: 60,
+    url: "https://nextdoor.com/search/posts/?ccid=48929a0f-a231-49bc-ad47-6932dec901b8&navigationScreen=FEED&ssid=0e904dc4-2e32-46fa-aa70-cef00aaf7cc0&query=Pressure+Washing%2C+Gutter+Cleaning%2C+Window+Cleaning&postDateFilter=TODAY&postDistance=50&postDistanceUnit=MILES",
+  },
+  {
+    label: "Search: carpet and upholstery",
+    durationSeconds: 60,
+    url: "https://nextdoor.com/search/posts/?ccid=48929a0f-a231-49bc-ad47-6932dec901b8&navigationScreen=FEED&ssid=8546a601-b9dc-4502-836b-e1a56f446f8e&query=Carpet%20Cleaning%2C%20Upholstery%20Cleaning&postDateFilter=TODAY&postDistance=50&postDistanceUnit=MILES",
+  },
+  {
+    label: "Search: moving",
+    durationSeconds: 30,
+    url: "https://nextdoor.com/search/posts/?ccid=48929a0f-a231-49bc-ad47-6932dec901b8&navigationScreen=FEED&ssid=6a9c518f-76aa-4089-a49e-7a33af9546e1&query=Moving&postDateFilter=TODAY&postDistance=50&postDistanceUnit=MILES",
+  },
+  {
+    label: "Search: furniture assembly",
+    durationSeconds: 30,
+    url: "https://nextdoor.com/search/posts/?ccid=48929a0f-a231-49bc-ad47-6932dec901b8&navigationScreen=FEED&ssid=e5b43ae5-cf5f-4a5b-bfba-1cf6217a0402&query=Furniture+Assembly&postDateFilter=TODAY&postDistance=50&postDistanceUnit=MILES",
+  },
+  {
+    label: "Search: permanent and Christmas lights",
+    durationSeconds: 60,
+    url: "https://nextdoor.com/search/posts/?ccid=48929a0f-a231-49bc-ad47-6932dec901b8&navigationScreen=FEED&ssid=8c7b28a2-d09a-44b2-87f5-3283867f39c3&query=Govee+Permanent+Lights%2C+Christmas+Lights&postDateFilter=TODAY&postDistance=50&postDistanceUnit=MILES",
+  },
+  {
+    label: "Search: small installations",
+    durationSeconds: 60,
+    url: "https://nextdoor.com/search/posts/?ccid=48929a0f-a231-49bc-ad47-6932dec901b8&navigationScreen=FEED&ssid=a4bb0032-5f06-49c3-b6dd-4ef48cd9c064&query=outlet%20replacement%2C%20picture%20hanging%2C%20TV%20Mounting%2C%20Toilet%20Inner%20Kit%20replacement&postDateFilter=TODAY&postDistance=50&postDistanceUnit=MILES",
+  },
 ];
 
 const CONFIG_REVISION = 4;
@@ -156,7 +198,8 @@ function getEmptyStats() {
 
 function emitMessage(msg) {
   chrome.runtime.sendMessage(msg, () => {
-    if (chrome.runtime.lastError) {}
+    if (chrome.runtime.lastError) {
+    }
   });
 }
 
@@ -170,10 +213,14 @@ function storageSet(values) {
       // A full storage area (10 MB) rejects the write; without this check the
       // sent-posts list silently stopped updating and old posts were re-sent.
       if (chrome.runtime.lastError) {
-        console.error("[JellyJar] storage write failed", chrome.runtime.lastError.message, Object.keys(values));
+        console.error(
+          "[JellyJar] storage write failed",
+          chrome.runtime.lastError.message,
+          Object.keys(values),
+        );
       }
       resolve();
-    })
+    }),
   );
 }
 
@@ -187,7 +234,9 @@ function clearAlarm(name) {
 }
 
 function cleanTextValue(value) {
-  return String(value || "").replace(/\s+/g, " ").trim();
+  return String(value || "")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 function deriveCapturedDate(rawDate, captureDateTime) {
@@ -208,7 +257,14 @@ function deriveCapturedTime(rawTime, captureDateTime) {
 
 function getQueueRowIdentifier(row) {
   return cleanTextValue(
-    (row && (row.queueItemId || row.id || row.postId || row.finalLink || row.profileLink || row.postLink)) || ""
+    (row &&
+      (row.queueItemId ||
+        row.id ||
+        row.postId ||
+        row.finalLink ||
+        row.profileLink ||
+        row.postLink)) ||
+      "",
   );
 }
 
@@ -231,37 +287,56 @@ function getCycleSegments(config) {
   const totalScrollMs = Math.max(1, Number(config.scrollMinutes || 15)) * 60 * 1000;
   const sourceMode = String(config.sourceMode || "recent").toLowerCase();
   if (sourceMode === "neighborhood") {
-    return [{ sourceMode: "neighborhood", durationMs: totalScrollMs, cycleStart: true, label: "Neighborhood Wise" }];
+    return [
+      {
+        sourceMode: "neighborhood",
+        durationMs: totalScrollMs,
+        cycleStart: true,
+        label: "Neighborhood Wise",
+      },
+    ];
   }
   if (sourceMode === "search") {
     if (String(config.searchPlanMode || "rotation").toLowerCase() === "single") {
       const keyword = cleanTextValue(config.singleSearchKeyword || "handyman") || "handyman";
-      return [{
-        sourceMode: "search",
-        durationMs: Math.max(1, Number(config.singleSearchMinutes || 15)) * 60 * 1000,
-        cycleStart: true,
-        label: `Search: ${keyword}`,
-        searchUrl: buildSingleKeywordSearchUrl(keyword),
-      }];
+      return [
+        {
+          sourceMode: "search",
+          durationMs: Math.max(1, Number(config.singleSearchMinutes || 15)) * 60 * 1000,
+          cycleStart: true,
+          label: `Search: ${keyword}`,
+          searchUrl: buildSingleKeywordSearchUrl(keyword),
+        },
+      ];
     }
     return buildSearchCycleSegments(config, true);
   }
   if (sourceMode !== "both") {
-    return [{ sourceMode: sourceMode === "search" ? "search" : "recent", durationMs: totalScrollMs, cycleStart: true, label: sourceMode === "search" ? "Search" : "Recent" }];
+    return [
+      {
+        sourceMode: sourceMode === "search" ? "search" : "recent",
+        durationMs: totalScrollMs,
+        cycleStart: true,
+        label: sourceMode === "search" ? "Search" : "Recent",
+      },
+    ];
   }
 
   const firstHalf = Math.max(1000, Math.floor(totalScrollMs / 2));
   const secondHalf = Math.max(1000, totalScrollMs - firstHalf);
   const singleKeyword = cleanTextValue(config.singleSearchKeyword || "handyman") || "handyman";
-  const searchSegments = String(config.searchPlanMode || "rotation").toLowerCase() === "single"
-    ? [{
-        sourceMode: "search",
-        durationMs: secondHalf,
-        cycleStart: false,
-        label: `Search: ${singleKeyword}`,
-        searchUrl: buildSingleKeywordSearchUrl(singleKeyword),
-      }]
-    : buildSearchCycleSegments(config, false);
+  const searchSegments =
+    String(config.searchPlanMode || "rotation").toLowerCase() === "single"
+      ? [
+          {
+            sourceMode: "search",
+            durationMs: secondHalf,
+            cycleStart: false,
+            label: `Search: ${singleKeyword}`,
+            searchUrl: buildSingleKeywordSearchUrl(singleKeyword),
+          },
+        ]
+      : buildSearchCycleSegments(config, false);
   return [
     { sourceMode: "recent", durationMs: firstHalf, cycleStart: true, label: "Recent" },
     ...searchSegments,
@@ -284,9 +359,8 @@ function getSearchSequence() {
 function buildSearchCycleSegments(_config, cycleStart) {
   return getSearchSequence().map((entry, index) => {
     const baseDurationSeconds = Math.max(1, Number(entry.durationSeconds || 60));
-    const variationSeconds = index % 2 === 0
-      ? SEARCH_DURATION_VARIATION_SECONDS
-      : -SEARCH_DURATION_VARIATION_SECONDS;
+    const variationSeconds =
+      index % 2 === 0 ? SEARCH_DURATION_VARIATION_SECONDS : -SEARCH_DURATION_VARIATION_SECONDS;
     return {
       sourceMode: "search",
       durationMs: Math.max(1000, (baseDurationSeconds + variationSeconds) * 1000),
@@ -376,7 +450,8 @@ function normalizeNeighborhoodIdentity(value) {
 }
 
 function parseNeighborhoodTargets(config) {
-  const stateCode = cleanTextValue((config && config.neighborhoodStateCode) || "ca").toLowerCase() || "ca";
+  const stateCode =
+    cleanTextValue((config && config.neighborhoodStateCode) || "ca").toLowerCase() || "ca";
   const rawLines = Array.isArray(config && config.neighborhoodList)
     ? config.neighborhoodList
     : String((config && config.neighborhoodList) || "").split(/\r?\n/);
@@ -387,7 +462,9 @@ function parseNeighborhoodTargets(config) {
     const line = cleanTextValue(rawLine);
     if (!line) continue;
 
-    const directPathMatch = line.match(/^(https?:\/\/[^/]+)?(\/neighborhood\/[a-z0-9-]+\/?)(?:\?.*)?$/i);
+    const directPathMatch = line.match(
+      /^(https?:\/\/[^/]+)?(\/neighborhood\/[a-z0-9-]+\/?)(?:\?.*)?$/i,
+    );
     if (directPathMatch) {
       const path = cleanTextValue(directPathMatch[2] || "").replace(/\/+$/g, "");
       const url = `https://nextdoor.com${path}/`;
@@ -413,10 +490,7 @@ function parseNeighborhoodTargets(config) {
       city = cleanTextValue(line.slice(0, idx));
       const rest = cleanTextValue(line.slice(idx + 1));
       if (rest) {
-        neighborhoods = rest
-          .split(",")
-          .map(cleanTextValue)
-          .filter(Boolean);
+        neighborhoods = rest.split(",").map(cleanTextValue).filter(Boolean);
       } else {
         currentCity = city;
         continue;
@@ -478,7 +552,10 @@ async function getConfig() {
   // A download from the CRM carries its keyword lists. Apply them once per CRM
   // revision: edits made in the popup afterwards stay until the next download
   // with newer CRM settings replaces them.
-  if (JELLYJAR_CRM_REVISION && Number(effectiveConfig.crmConfigRevision || 0) !== JELLYJAR_CRM_REVISION) {
+  if (
+    JELLYJAR_CRM_REVISION &&
+    Number(effectiveConfig.crmConfigRevision || 0) !== JELLYJAR_CRM_REVISION
+  ) {
     effectiveConfig = {
       ...effectiveConfig,
       crmConfigRevision: JELLYJAR_CRM_REVISION,
@@ -512,7 +589,9 @@ async function getSeen() {
 }
 
 async function getStats() {
-  const { [STATS_KEY]: stats = getEmptyStats() } = await storageGet({ [STATS_KEY]: getEmptyStats() });
+  const { [STATS_KEY]: stats = getEmptyStats() } = await storageGet({
+    [STATS_KEY]: getEmptyStats(),
+  });
   return {
     ...getEmptyStats(),
     ...stats,
@@ -527,8 +606,14 @@ async function setStats(patch) {
   const next = {
     ...current,
     ...patch,
-    skippedReasons: { ...(current.skippedReasons || {}), ...((patch && patch.skippedReasons) || {}) },
-    preCaptureReasons: { ...(current.preCaptureReasons || {}), ...((patch && patch.preCaptureReasons) || {}) },
+    skippedReasons: {
+      ...(current.skippedReasons || {}),
+      ...((patch && patch.skippedReasons) || {}),
+    },
+    preCaptureReasons: {
+      ...(current.preCaptureReasons || {}),
+      ...((patch && patch.preCaptureReasons) || {}),
+    },
   };
   await storageSet({ [STATS_KEY]: next });
   emitMessage({ type: "STATS_UPDATED", stats: next });
@@ -573,11 +658,16 @@ function parseRetryAfterMs(value) {
 }
 
 function createWebhookError(reason, response) {
-  const message = cleanTextValue(reason || `Webhook responded ${response && response.status}`) || "webhook_failed";
+  const message =
+    cleanTextValue(reason || `Webhook responded ${response && response.status}`) ||
+    "webhook_failed";
   const error = new Error(message);
   error.httpStatus = Number(response && response.status) || 0;
-  error.rateLimited = error.httpStatus === 429 || /rate[\s_-]*limit|too many requests/i.test(message);
-  error.retryAfterMs = parseRetryAfterMs(response && response.headers && response.headers.get("Retry-After"));
+  error.rateLimited =
+    error.httpStatus === 429 || /rate[\s_-]*limit|too many requests/i.test(message);
+  error.retryAfterMs = parseRetryAfterMs(
+    response && response.headers && response.headers.get("Retry-After"),
+  );
   return error;
 }
 
@@ -624,7 +714,12 @@ async function postWebhookJson(webhookUrl, payload) {
   }
 
   if (!res.ok) {
-    const reason = cleanTextValue(data.message || data.reason || summarizeWebhookBodyForError(text) || `Webhook responded ${res.status}`);
+    const reason = cleanTextValue(
+      data.message ||
+        data.reason ||
+        summarizeWebhookBodyForError(text) ||
+        `Webhook responded ${res.status}`,
+    );
     derror("[CRM] request:http_error", {
       action: cleanTextValue(payload && payload.action),
       status: res.status,
@@ -709,7 +804,9 @@ function buildDedupKeys(post) {
 function normalizeLogEntry(raw) {
   if (!raw || typeof raw !== "object") return null;
   return {
-    logId: cleanTextValue(raw.logId || `log_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`),
+    logId: cleanTextValue(
+      raw.logId || `log_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`,
+    ),
     scanLogKey: cleanTextValue(raw.scanLogKey),
     queueItemId: cleanTextValue(raw.queueItemId),
     sessionId: cleanTextValue(raw.sessionId),
@@ -745,7 +842,8 @@ function normalizeLogEntry(raw) {
 }
 
 async function addScanLogs(entries) {
-  if (!Array.isArray(entries) || !entries.length) return { added: 0, count: (await getScanLogs()).length };
+  if (!Array.isArray(entries) || !entries.length)
+    return { added: 0, count: (await getScanLogs()).length };
 
   const logs = await getScanLogs();
   let added = 0;
@@ -773,37 +871,41 @@ async function addNeighborhoodRunLog(entry, options = {}) {
     cleanTextValue(options.notes || ""),
     total ? `Completed ${completed} of ${total}` : "",
     total ? `Remaining ${remaining}` : "",
-  ].filter(Boolean).join(" | ");
+  ]
+    .filter(Boolean)
+    .join(" | ");
 
-  return addScanLogs([{
-    logId: `hood_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
-    scanLogKey: `neighborhood:${cleanTextValue(entry.url || label)}:${reason}:${completed}`,
-    scannedAt: new Date().toISOString(),
-    decision: "skipped",
-    reason,
-    reasonSource: "neighborhood_run",
-    reasonDetail: cleanTextValue(options.reasonDetail || ""),
-    captureStatus: "not_captured",
-    saveReason: "",
-    syncStatus: "not_applicable",
-    syncReason: "",
-    accountName: `[Neighborhood] ${label}`,
-    subArea: city,
-    postDateTime: "",
-    postText: "",
-    finalLink: cleanTextValue(entry.url || ""),
-    profileLink: "",
-    postLink: "",
-    linkStatus: "",
-    linkAttempts: 0,
-    sourceMode: "neighborhood",
-    pageUrl: cleanTextValue(entry.url || ""),
-    accountArea: "",
-    incogAccount: "",
-    matchedReason: reason,
-    matchedKeywords: [],
-    notes,
-  }]);
+  return addScanLogs([
+    {
+      logId: `hood_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
+      scanLogKey: `neighborhood:${cleanTextValue(entry.url || label)}:${reason}:${completed}`,
+      scannedAt: new Date().toISOString(),
+      decision: "skipped",
+      reason,
+      reasonSource: "neighborhood_run",
+      reasonDetail: cleanTextValue(options.reasonDetail || ""),
+      captureStatus: "not_captured",
+      saveReason: "",
+      syncStatus: "not_applicable",
+      syncReason: "",
+      accountName: `[Neighborhood] ${label}`,
+      subArea: city,
+      postDateTime: "",
+      postText: "",
+      finalLink: cleanTextValue(entry.url || ""),
+      profileLink: "",
+      postLink: "",
+      linkStatus: "",
+      linkAttempts: 0,
+      sourceMode: "neighborhood",
+      pageUrl: cleanTextValue(entry.url || ""),
+      accountArea: "",
+      incogAccount: "",
+      matchedReason: reason,
+      matchedKeywords: [],
+      notes,
+    },
+  ]);
 }
 
 function pickTopReasonFromMap(reasonMap) {
@@ -822,7 +924,8 @@ function pickTopReasonFromMap(reasonMap) {
 }
 
 async function updateScanLogs(updates) {
-  if (!Array.isArray(updates) || !updates.length) return { updated: 0, count: (await getScanLogs()).length };
+  if (!Array.isArray(updates) || !updates.length)
+    return { updated: 0, count: (await getScanLogs()).length };
 
   const logs = await getScanLogs();
   let updated = 0;
@@ -886,7 +989,11 @@ async function queryNextdoorTabs() {
 async function queryPrimaryNextdoorTabs(preferredTabId = 0) {
   const tabs = await queryNextdoorTabs();
   const preferredId = Number(preferredTabId || 0);
-  const primary = tabs.find((tab) => Number(tab.id) === preferredId) || tabs.find((tab) => tab.active) || tabs[0] || null;
+  const primary =
+    tabs.find((tab) => Number(tab.id) === preferredId) ||
+    tabs.find((tab) => tab.active) ||
+    tabs[0] ||
+    null;
   return primary ? [primary] : [];
 }
 
@@ -952,7 +1059,9 @@ async function ensureTabAtSource(tab, config, assignedSourceMode) {
   if (assignedSourceMode === "neighborhood") {
     const targetUrl = cleanTextValue(config.neighborhoodUrl || "");
     const expectedNeighborhood = normalizeNeighborhoodIdentity(config.neighborhoodName || "");
-    const expectedCity = normalizeNeighborhoodIdentity(config.neighborhoodCity || config.city || "");
+    const expectedCity = normalizeNeighborhoodIdentity(
+      config.neighborhoodCity || config.city || "",
+    );
     if (!targetUrl) return false;
     if (currentUrl !== targetUrl) {
       dlog("[SOURCE] navigating tab to neighborhood url", { tabId, targetUrl });
@@ -964,7 +1073,9 @@ async function ensureTabAtSource(tab, config, assignedSourceMode) {
     await ensureContentScript(tabId);
     let context = await sendTabMessage(tabId, { type: "GET_NEIGHBORHOOD_CONTEXT" });
     let currentNeighborhood = normalizeNeighborhoodIdentity(context && context.title);
-    let currentCity = normalizeNeighborhoodIdentity((context && (context.cityName || context.city)) || "");
+    let currentCity = normalizeNeighborhoodIdentity(
+      (context && (context.cityName || context.city)) || "",
+    );
     if (
       expectedNeighborhood &&
       currentNeighborhood === expectedNeighborhood &&
@@ -1004,7 +1115,9 @@ async function ensureTabAtSource(tab, config, assignedSourceMode) {
     await ensureContentScript(tabId);
     context = await sendTabMessage(tabId, { type: "GET_NEIGHBORHOOD_CONTEXT" });
     currentNeighborhood = normalizeNeighborhoodIdentity(context && context.title);
-    currentCity = normalizeNeighborhoodIdentity((context && (context.cityName || context.city)) || "");
+    currentCity = normalizeNeighborhoodIdentity(
+      (context && (context.cityName || context.city)) || "",
+    );
     if (
       expectedNeighborhood &&
       currentNeighborhood === expectedNeighborhood &&
@@ -1044,7 +1157,10 @@ async function ensureTabAtSource(tab, config, assignedSourceMode) {
 
   if (assignedSourceMode === "search") {
     const targetUrl = getEffectiveSearchUrl(config.searchUrl);
-    if (!isValidNextdoorSearchUrl(currentUrl) || normalizeUrlForCompare(currentUrl) !== normalizeUrlForCompare(targetUrl)) {
+    if (
+      !isValidNextdoorSearchUrl(currentUrl) ||
+      normalizeUrlForCompare(currentUrl) !== normalizeUrlForCompare(targetUrl)
+    ) {
       dlog("[SOURCE] navigating tab to search url", { tabId, targetUrl });
       try {
         await chrome.tabs.update(tabId, { url: targetUrl });
@@ -1054,7 +1170,10 @@ async function ensureTabAtSource(tab, config, assignedSourceMode) {
       }
       await waitForTabComplete(tabId, 20000);
       const updatedTab = await chrome.tabs.get(tabId).catch(() => null);
-      if (!updatedTab || normalizeUrlForCompare(updatedTab.url) !== normalizeUrlForCompare(targetUrl)) {
+      if (
+        !updatedTab ||
+        normalizeUrlForCompare(updatedTab.url) !== normalizeUrlForCompare(targetUrl)
+      ) {
         return { ok: false, reason: "search_navigation_incomplete" };
       }
     }
@@ -1113,15 +1232,19 @@ async function savePostsBatch(posts) {
         : [],
       sourceMode: cleanTextValue(raw.sourceMode || ""),
       scrapedAt: cleanTextValue(raw.scrapedAt || raw.captureDateTime || new Date().toISOString()),
-      captureDateTime: cleanTextValue(raw.captureDateTime || raw.scrapedAt || new Date().toISOString()),
+      captureDateTime: cleanTextValue(
+        raw.captureDateTime || raw.scrapedAt || new Date().toISOString(),
+      ),
       capturedDate: deriveCapturedDate(raw.capturedDate, raw.captureDateTime || raw.scrapedAt),
       capturedTime: deriveCapturedTime(raw.capturedTime, raw.captureDateTime || raw.scrapedAt),
       scanLogKey: cleanTextValue(raw.scanLogKey),
       queueItemId: cleanTextValue(
-        raw.queueItemId || `q_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`
+        raw.queueItemId ||
+          `q_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`,
       ),
       linkStatus: cleanTextValue(
-        raw.linkStatus || ((raw.finalLink || raw.profileLink || raw.postLink) ? "resolved" : "missing")
+        raw.linkStatus ||
+          (raw.finalLink || raw.profileLink || raw.postLink ? "resolved" : "missing"),
       ),
       missingLink: raw.missingLink === true || !(raw.finalLink || raw.profileLink || raw.postLink),
       linkAttempts: Number(raw.linkAttempts || 0),
@@ -1235,9 +1358,7 @@ async function removeFromSheetsQueue(identifierToRemove) {
   // enqueueSheetsPosts while a flush is in progress are never clobbered.
   const { [SHEETS_QUEUE_KEY]: stored = [] } = await storageGet({ [SHEETS_QUEUE_KEY]: [] });
   const current = Array.isArray(stored) ? stored : [];
-  const idx = current.findIndex(
-    (row) => getQueueRowIdentifier(row) === identifierToRemove
-  );
+  const idx = current.findIndex((row) => getQueueRowIdentifier(row) === identifierToRemove);
   if (idx >= 0) current.splice(idx, 1);
   await storageSet({ [SHEETS_QUEUE_KEY]: current });
   emitMessage({ type: "SHEETS_QUEUE_UPDATED", queueCount: current.length });
@@ -1245,7 +1366,11 @@ async function removeFromSheetsQueue(identifierToRemove) {
 }
 
 async function removeManyFromSheetsQueue(identifiersToRemove) {
-  const ids = new Set((Array.isArray(identifiersToRemove) ? identifiersToRemove : []).map(cleanTextValue).filter(Boolean));
+  const ids = new Set(
+    (Array.isArray(identifiersToRemove) ? identifiersToRemove : [])
+      .map(cleanTextValue)
+      .filter(Boolean),
+  );
   if (!ids.size) return getSheetsQueue();
   const { [SHEETS_QUEUE_KEY]: stored = [] } = await storageGet({ [SHEETS_QUEUE_KEY]: [] });
   const current = Array.isArray(stored) ? stored : [];
@@ -1261,7 +1386,9 @@ function buildSheetsRowIdentifier(row) {
   const accountName = cleanTextValue(row && row.accountName);
   const postDateTime = cleanTextValue(row && row.postDateTime);
   const postText = cleanTextValue(row && (row.postText || row.text));
-  return postId || leadLink || `${accountName}|${postDateTime}|${normalizeDedupText(postText, 120)}`;
+  return (
+    postId || leadLink || `${accountName}|${postDateTime}|${normalizeDedupText(postText, 120)}`
+  );
 }
 
 function getBatchSyncDelayMs(config) {
@@ -1338,15 +1465,20 @@ async function flushSheetsQueue() {
       });
 
       if (invalidRows.length) {
-        await updateScanLogs(invalidRows.map((row) => ({
-          queueItemId: getQueueRowIdentifier(row),
-          syncStatus: "failed",
-          syncReason: "empty_text",
-          syncedAt: new Date().toISOString(),
-        })));
+        await updateScanLogs(
+          invalidRows.map((row) => ({
+            queueItemId: getQueueRowIdentifier(row),
+            syncStatus: "failed",
+            syncReason: "empty_text",
+            syncedAt: new Date().toISOString(),
+          })),
+        );
         skippedThisRun += invalidRows.length;
-        mergedSkippedReasons.empty_text = Number(mergedSkippedReasons.empty_text || 0) + invalidRows.length;
-        queue = await removeManyFromSheetsQueue(invalidRows.map((row) => getQueueRowIdentifier(row)));
+        mergedSkippedReasons.empty_text =
+          Number(mergedSkippedReasons.empty_text || 0) + invalidRows.length;
+        queue = await removeManyFromSheetsQueue(
+          invalidRows.map((row) => getQueueRowIdentifier(row)),
+        );
         dwarn("[CRM] flush:dropped_empty_text_rows", {
           dropped: invalidRows.length,
           remainingQueueLength: queue.length,
@@ -1366,10 +1498,17 @@ async function flushSheetsQueue() {
         throw new Error(cleanTextValue(data.reason || data.message || "append_failed"));
       }
 
-      const skippedReasons = data && typeof data.skippedReasons === "object" ? data.skippedReasons : {};
+      const skippedReasons =
+        data && typeof data.skippedReasons === "object" ? data.skippedReasons : {};
       const addedNow = Math.max(0, Number(data.added || 0));
-      const acceptedIds = new Set((Array.isArray(data.acceptedIds) ? data.acceptedIds : []).map(cleanTextValue).filter(Boolean));
-      const skippedIds = new Set((Array.isArray(data.skippedIds) ? data.skippedIds : []).map(cleanTextValue).filter(Boolean));
+      const acceptedIds = new Set(
+        (Array.isArray(data.acceptedIds) ? data.acceptedIds : [])
+          .map(cleanTextValue)
+          .filter(Boolean),
+      );
+      const skippedIds = new Set(
+        (Array.isArray(data.skippedIds) ? data.skippedIds : []).map(cleanTextValue).filter(Boolean),
+      );
       const sentQueueIds = validRows.map((row) => getQueueRowIdentifier(row));
 
       syncedThisRun += addedNow;
@@ -1382,17 +1521,21 @@ async function flushSheetsQueue() {
       }
 
       const topSkippedReason = pickTopReasonFromMap(skippedReasons) || "sync_skipped";
-      await updateScanLogs(validRows.map((row) => {
-        const rowQueueId = getQueueRowIdentifier(row);
-        const rowWebhookId = buildSheetsRowIdentifier(row);
-        const wasAccepted = acceptedIds.size ? acceptedIds.has(rowWebhookId) : !skippedIds.has(rowWebhookId) && addedNow > 0;
-        return {
-          queueItemId: rowQueueId,
-          syncStatus: wasAccepted ? "synced" : "failed",
-          syncReason: wasAccepted ? "synced_to_crm" : topSkippedReason,
-          syncedAt: new Date().toISOString(),
-        };
-      }));
+      await updateScanLogs(
+        validRows.map((row) => {
+          const rowQueueId = getQueueRowIdentifier(row);
+          const rowWebhookId = buildSheetsRowIdentifier(row);
+          const wasAccepted = acceptedIds.size
+            ? acceptedIds.has(rowWebhookId)
+            : !skippedIds.has(rowWebhookId) && addedNow > 0;
+          return {
+            queueItemId: rowQueueId,
+            syncStatus: wasAccepted ? "synced" : "failed",
+            syncReason: wasAccepted ? "synced_to_crm" : topSkippedReason,
+            syncedAt: new Date().toISOString(),
+          };
+        }),
+      );
 
       queue = await removeManyFromSheetsQueue(sentQueueIds);
       sheetsRetryAttempt = 0;
@@ -1433,15 +1576,16 @@ async function flushSheetsQueue() {
     });
   } catch (err) {
     derror("flushSheetsQueue failed", err);
-    const message = String(err && err.message || err);
-    const rateLimited = !!(err && err.rateLimited) || /rate[\s_-]*limit|too many requests/i.test(message);
+    const message = String((err && err.message) || err);
+    const rateLimited =
+      !!(err && err.rateLimited) || /rate[\s_-]*limit|too many requests/i.test(message);
     const requestedDelayMs = Math.max(0, Number(err && err.retryAfterMs) || 0);
     sheetsRetryAttempt += 1;
     const retryBaseMs = rateLimited ? SHEETS_RATE_LIMIT_RETRY_MS : SHEETS_RETRY_BASE_MS;
-    const exponentialDelayMs = retryBaseMs * (2 ** Math.min(4, sheetsRetryAttempt - 1));
+    const exponentialDelayMs = retryBaseMs * 2 ** Math.min(4, sheetsRetryAttempt - 1);
     const retryDelayMs = Math.min(
       SHEETS_RETRY_MAX_MS,
-      Math.max(retryBaseMs, requestedDelayMs, exponentialDelayMs)
+      Math.max(retryBaseMs, requestedDelayMs, exponentialDelayMs),
     );
     sheetsNextRetryAt = Date.now() + retryDelayMs;
     const stats = await getStats();
@@ -1501,10 +1645,14 @@ async function startScanOnTab(tabId, config, assignedSourceMode, scrollDurationM
     return { ok: false, error: "source_navigation_failed" };
   }
   if (!atSource || (typeof atSource === "object" && atSource.ok === false)) {
-    const sourceReason = typeof atSource === "object" ? cleanTextValue(atSource.reason) : "source_not_ready";
+    const sourceReason =
+      typeof atSource === "object" ? cleanTextValue(atSource.reason) : "source_not_ready";
     return {
       ok: false,
-      error: assignedSourceMode === "neighborhood" ? (sourceReason || "neighborhood_not_ready") : (sourceReason || "source_not_ready"),
+      error:
+        assignedSourceMode === "neighborhood"
+          ? sourceReason || "neighborhood_not_ready"
+          : sourceReason || "source_not_ready",
     };
   }
 
@@ -1622,7 +1770,8 @@ async function getScanProgressFromTab(tabId) {
 
 async function runNeighborhoodEntry(tabId, config, entry, index, total, runDeadlineAt = 0) {
   const startedAt = Date.now();
-  const neighborhoodBudgetMs = NEIGHBORHOOD_INITIAL_WAIT_MS + NEIGHBORHOOD_SECOND_WAIT_MS + NEIGHBORHOOD_SCAN_WINDOW_MS + 3000;
+  const neighborhoodBudgetMs =
+    NEIGHBORHOOD_INITIAL_WAIT_MS + NEIGHBORHOOD_SECOND_WAIT_MS + NEIGHBORHOOD_SCAN_WINDOW_MS + 3000;
   const boundedDurationMs = runDeadlineAt
     ? Math.max(1000, Math.min(neighborhoodBudgetMs, runDeadlineAt - startedAt))
     : neighborhoodBudgetMs;
@@ -1650,7 +1799,8 @@ async function runNeighborhoodEntry(tabId, config, entry, index, total, runDeadl
   };
 
   const startResult = await startScanOnTab(tabId, runConfig, "neighborhood", boundedDurationMs);
-  if (!startResult || startResult.ok !== true) return startResult || { ok: false, error: "start_failed" };
+  if (!startResult || startResult.ok !== true)
+    return startResult || { ok: false, error: "start_failed" };
 
   const scanStartedAt = Date.now();
   const scanWindowMs = runDeadlineAt
@@ -1671,7 +1821,10 @@ async function runNeighborhoodEntry(tabId, config, entry, index, total, runDeadl
     const loadedCount = Math.max(0, Number(progress && progress.loadedCount) || 0);
     const processedCount = Math.max(0, Number(progress && progress.processedCount) || 0);
     const acceptedCount = Math.max(0, Number(progress && progress.acceptedCount) || 0);
-    const targetCount = Math.max(1, Number(progress && progress.targetCount) || NEIGHBORHOOD_POST_LIMIT);
+    const targetCount = Math.max(
+      1,
+      Number(progress && progress.targetCount) || NEIGHBORHOOD_POST_LIMIT,
+    );
     const limitReached = !!(progress && progress.limitReached);
     const feedErrorVisible = !!(progress && progress.feedErrorVisible);
     const feedRetryAvailable = !!(progress && progress.feedRetryAvailable);
@@ -1764,18 +1917,30 @@ async function startNeighborhoodRun(resetSession = false, startIndex = 0) {
       return { ok: true, completed: false, reason: "run_deadline" };
     }
 
-    const result = await runNeighborhoodEntry(tab.id, config, targets[i], i, targets.length, runDeadlineAt);
+    const result = await runNeighborhoodEntry(
+      tab.id,
+      config,
+      targets[i],
+      i,
+      targets.length,
+      runDeadlineAt,
+    );
     await stopTabActivity(tab.id);
 
     if (!result || result.ok !== true) {
-      if (["neighborhood_not_ready", "neighborhood_empty"].includes(cleanTextValue(result && result.error))) {
+      if (
+        ["neighborhood_not_ready", "neighborhood_empty"].includes(
+          cleanTextValue(result && result.error),
+        )
+      ) {
         await addNeighborhoodRunLog(targets[i], {
           reason: cleanTextValue(result && result.error),
           completedNeighborhoodCount: i,
           totalNeighborhoodCount: targets.length,
-          notes: cleanTextValue(result && result.error) === "neighborhood_empty"
-            ? "Page shows 0 posts this week."
-            : "Neighborhood title/city did not match within 20 seconds.",
+          notes:
+            cleanTextValue(result && result.error) === "neighborhood_empty"
+              ? "Page shows 0 posts this week."
+              : "Neighborhood title/city did not match within 20 seconds.",
         });
         dwarn("[NEIGHBORHOOD] target did not finish loading in time, skipping", {
           index: i,
@@ -1786,7 +1951,8 @@ async function startNeighborhoodRun(resetSession = false, startIndex = 0) {
         });
         continue;
       }
-      if (cleanTextValue(result && result.error) === "stopped") return { ok: true, completed: false, reason: "stopped" };
+      if (cleanTextValue(result && result.error) === "stopped")
+        return { ok: true, completed: false, reason: "stopped" };
       if (cleanTextValue(result && result.error) === "neighborhood_feed_error") {
         await addNeighborhoodRunLog(targets[i], {
           reason: "neighborhood_feed_error",
@@ -1845,10 +2011,14 @@ async function startNeighborhoodRun(resetSession = false, startIndex = 0) {
 async function continueAutoCycle() {
   const config = await getConfig();
   if (String(config.sourceMode || "").toLowerCase() === "neighborhood") {
-    return startNeighborhoodRun(false, Number((await getAutoState()).currentNeighborhoodIndex || 0));
+    return startNeighborhoodRun(
+      false,
+      Number((await getAutoState()).currentNeighborhoodIndex || 0),
+    );
   }
   const autoState = await getAutoState();
-  if (!autoState || !autoState.running || autoState.paused) return { ok: false, error: "not_running" };
+  if (!autoState || !autoState.running || autoState.paused)
+    return { ok: false, error: "not_running" };
   const runDeadlineAt = Number(autoState.runDeadlineAt || 0);
   if (runDeadlineAt && runDeadlineAt <= Date.now()) {
     await stopAutoCycle();
@@ -1857,9 +2027,10 @@ async function continueAutoCycle() {
   const segments = getCycleSegments(config);
   const currentSource = String(autoState.currentSourceMode || "").toLowerCase();
   const savedIndex = Number(autoState.currentSegmentIndex);
-  const currentIndex = Number.isInteger(savedIndex) && savedIndex >= 0 && savedIndex < segments.length
-    ? savedIndex
-    : segments.findIndex((s) => s.sourceMode === currentSource);
+  const currentIndex =
+    Number.isInteger(savedIndex) && savedIndex >= 0 && savedIndex < segments.length
+      ? savedIndex
+      : segments.findIndex((s) => s.sourceMode === currentSource);
   const nextIndex = currentIndex + 1;
 
   if (nextIndex < segments.length) {
@@ -1967,11 +2138,17 @@ async function startManualRun(tabId) {
   const targetTabs = tab ? [tab] : await queryNextdoorTabs();
   if (!targetTabs.length) return { ok: false, error: "no_nextdoor_tabs" };
 
-  const assignedSourceMode = String(config.sourceMode || "recent").toLowerCase() === "search" ? "search" : "recent";
-  const isSingleSearch = assignedSourceMode === "search" && String(config.searchPlanMode || "rotation").toLowerCase() === "single";
-  const runDurationMs = (isSingleSearch
-    ? Math.max(1, Number(config.singleSearchMinutes || 15))
-    : Math.max(1, Number(config.scrollMinutes || 15))) * 60 * 1000;
+  const assignedSourceMode =
+    String(config.sourceMode || "recent").toLowerCase() === "search" ? "search" : "recent";
+  const isSingleSearch =
+    assignedSourceMode === "search" &&
+    String(config.searchPlanMode || "rotation").toLowerCase() === "single";
+  const runDurationMs =
+    (isSingleSearch
+      ? Math.max(1, Number(config.singleSearchMinutes || 15))
+      : Math.max(1, Number(config.scrollMinutes || 15))) *
+    60 *
+    1000;
   const runConfig = isSingleSearch
     ? {
         ...config,
@@ -1988,7 +2165,11 @@ async function startManualRun(tabId) {
     mode: "manual",
     phase: "scroll",
     currentSourceMode: assignedSourceMode,
-    currentSourceLabel: isSingleSearch ? `Search: ${cleanTextValue(config.singleSearchKeyword || "handyman")}` : assignedSourceMode === "search" ? "Search" : "Recent",
+    currentSourceLabel: isSingleSearch
+      ? `Search: ${cleanTextValue(config.singleSearchKeyword || "handyman")}`
+      : assignedSourceMode === "search"
+        ? "Search"
+        : "Recent",
     startedAt: Date.now(),
     nextRunAt: Date.now() + runDurationMs,
     runDeadlineAt: 0,
@@ -2051,7 +2232,9 @@ async function stopAllRunsNow() {
 async function pauseActiveRunNow() {
   const autoState = await getAutoState();
   if (!autoState || !autoState.running) {
-    return autoState && autoState.paused ? { ok: true, paused: true } : { ok: false, error: "not_running" };
+    return autoState && autoState.paused
+      ? { ok: true, paused: true }
+      : { ok: false, error: "not_running" };
   }
 
   const now = Date.now();
@@ -2109,7 +2292,10 @@ async function continuePausedRunNow() {
     return { ok: true, continued: true };
   }
 
-  if (autoState.mode === "neighborhood" || String(config.sourceMode || "").toLowerCase() === "neighborhood") {
+  if (
+    autoState.mode === "neighborhood" ||
+    String(config.sourceMode || "").toLowerCase() === "neighborhood"
+  ) {
     await setAutoState({ running: true, paused: false, runDeadlineAt, error: "" });
     return startNeighborhoodRun(false, Number(autoState.currentNeighborhoodIndex || 0));
   }
@@ -2124,7 +2310,7 @@ async function continuePausedRunNow() {
   return runCycleSegment(
     { ...segment, durationMs: Math.max(1000, remainingMs || segment.durationMs) },
     config,
-    segmentIndex
+    segmentIndex,
   );
 }
 
@@ -2149,21 +2335,30 @@ async function resumeSavedRun() {
     await stopAllRunsNow();
     return { ok: false, error: "no_filters_enabled" };
   }
-  if (autoState.mode === "neighborhood" || String(config.sourceMode || "").toLowerCase() === "neighborhood") {
+  if (
+    autoState.mode === "neighborhood" ||
+    String(config.sourceMode || "").toLowerCase() === "neighborhood"
+  ) {
     return startNeighborhoodRun(false, Number(autoState.currentNeighborhoodIndex || 0));
   }
 
   if (autoState.mode === "manual") {
     const targetTabs = await queryNextdoorTabs();
     if (!targetTabs.length) return { ok: false, error: "no_nextdoor_tabs" };
-    const assignedSourceMode = String(autoState.currentSourceMode || config.sourceMode || "recent").toLowerCase() === "search" ? "search" : "recent";
+    const assignedSourceMode =
+      String(autoState.currentSourceMode || config.sourceMode || "recent").toLowerCase() ===
+      "search"
+        ? "search"
+        : "recent";
     const remainingMs = Number(autoState.nextRunAt || 0) - Date.now();
     if (remainingMs <= 0) {
       await stopManualRun();
       return { ok: true };
     }
     const durationMs = Math.max(15000, remainingMs);
-    const isSingleSearch = assignedSourceMode === "search" && String(config.searchPlanMode || "rotation").toLowerCase() === "single";
+    const isSingleSearch =
+      assignedSourceMode === "search" &&
+      String(config.searchPlanMode || "rotation").toLowerCase() === "single";
     const runConfig = isSingleSearch
       ? {
           ...config,
@@ -2179,7 +2374,11 @@ async function resumeSavedRun() {
       mode: "manual",
       phase: "scroll",
       currentSourceMode: assignedSourceMode,
-      currentSourceLabel: isSingleSearch ? `Search: ${cleanTextValue(config.singleSearchKeyword || "handyman")}` : assignedSourceMode === "search" ? "Search" : "Recent",
+      currentSourceLabel: isSingleSearch
+        ? `Search: ${cleanTextValue(config.singleSearchKeyword || "handyman")}`
+        : assignedSourceMode === "search"
+          ? "Search"
+          : "Recent",
       startedAt: Number(autoState.startedAt || Date.now()),
       nextRunAt: Date.now() + durationMs,
       runDeadlineAt: 0,
@@ -2206,9 +2405,13 @@ async function resumeSavedRun() {
   const segments = getCycleSegments(config);
   const sourceMode = String(autoState.currentSourceMode || "").toLowerCase();
   const savedIndex = Number(autoState.currentSegmentIndex);
-  const segmentIndex = Number.isInteger(savedIndex) && savedIndex >= 0 && savedIndex < segments.length
-    ? savedIndex
-    : Math.max(0, segments.findIndex((entry) => entry.sourceMode === sourceMode));
+  const segmentIndex =
+    Number.isInteger(savedIndex) && savedIndex >= 0 && savedIndex < segments.length
+      ? savedIndex
+      : Math.max(
+          0,
+          segments.findIndex((entry) => entry.sourceMode === sourceMode),
+        );
   const segment = segments[segmentIndex] || segments[0];
   const rawRemainingMs = Number(autoState.nextRunAt || 0) - Date.now();
   if (rawRemainingMs <= 0) {
@@ -2274,9 +2477,10 @@ chrome.runtime.onInstalled.addListener(async () => {
       scrollDelayMs: Number(config.scrollDelayMs || 1000),
       timeRangeHours: Number(config.timeRangeHours || 24),
       keywords: DEFAULT_INCLUDE_KEYWORDS,
-      excludeKeywords: Array.isArray(config.excludeKeywords) && config.excludeKeywords.length
-        ? config.excludeKeywords
-        : DEFAULT_EXCLUDE_KEYWORDS,
+      excludeKeywords:
+        Array.isArray(config.excludeKeywords) && config.excludeKeywords.length
+          ? config.excludeKeywords
+          : DEFAULT_EXCLUDE_KEYWORDS,
       webhookUrl: cleanTextValue(config.webhookUrl || DEFAULT_WEBHOOK_URL),
       incogAccountName: cleanTextValue(config.incogAccountName || ""),
       accountArea: cleanTextValue(config.accountArea || ""),
@@ -2310,7 +2514,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (type === "SCAN_DIAGNOSTICS") {
       const stats = await getStats();
       const patch = message && message.diagnostics ? message.diagnostics : {};
-      const mergedReasons = { ...(stats.scanDiagnostics && stats.scanDiagnostics.reasons || {}) };
+      const mergedReasons = { ...((stats.scanDiagnostics && stats.scanDiagnostics.reasons) || {}) };
       for (const [k, v] of Object.entries((patch && patch.reasons) || {})) {
         mergedReasons[k] = (mergedReasons[k] || 0) + Number(v || 0);
       }
@@ -2363,7 +2567,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         [SHEETS_QUEUE_KEY]: [],
         [STATS_KEY]: getEmptyStats(),
       });
-      emitMessage({ type: "POSTS_UPDATED", added: 0, duplicate: 0, posts: [], stats: getEmptyStats() });
+      emitMessage({
+        type: "POSTS_UPDATED",
+        added: 0,
+        duplicate: 0,
+        posts: [],
+        stats: getEmptyStats(),
+      });
       emitMessage({ type: "SHEETS_QUEUE_UPDATED", queueCount: 0 });
       emitMessage({ type: "SCAN_LOGS_UPDATED", count: 0 });
       emitMessage({ type: "STATS_UPDATED", stats: getEmptyStats() });
@@ -2421,7 +2631,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         if (queue.length) createAlarm(ALARM_SHEETS_FLUSH, FLUSH_INTERVAL_MS);
         sendResponse({ ok: true, data });
       } else {
-        sendResponse({ ok: false, error: cleanTextValue((data && (data.reason || data.message)) || "test_connection_failed") });
+        sendResponse({
+          ok: false,
+          error: cleanTextValue(
+            (data && (data.reason || data.message)) || "test_connection_failed",
+          ),
+        });
       }
       return;
     }
@@ -2479,7 +2694,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
 
     if (type === "RESTART_ACTIVE_RUN") {
-      const result = await withRunControl(() => restartActiveRunNow(sender && sender.tab && sender.tab.id));
+      const result = await withRunControl(() =>
+        restartActiveRunNow(sender && sender.tab && sender.tab.id),
+      );
       sendResponse(result);
       return;
     }
@@ -2493,7 +2710,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     sendResponse({ ok: false, error: "unknown_message" });
   })().catch((err) => {
     derror("message failed", err);
-    sendResponse({ ok: false, error: String(err && err.message || err) });
+    sendResponse({ ok: false, error: String((err && err.message) || err) });
   });
 
   return true;

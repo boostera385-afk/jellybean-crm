@@ -67,7 +67,7 @@
   const loggedCardDecisions = new Map();
   const ND = {
     feedItem: [
-      '#main_content .js-media-post.clearfix.post',
+      "#main_content .js-media-post.clearfix.post",
       '[data-testid="feed-item-card"]',
       '[id^="feedItem_"]',
       '[data-testid^="dwell-tracker-feedItem"]',
@@ -96,7 +96,7 @@
       'span[class*="Hood"]',
     ],
     time: [
-      'time[datetime]',
+      "time[datetime]",
       "time",
       '[data-testid*="timestamp"]',
       '[data-testid*="time"]',
@@ -147,7 +147,9 @@
     });
   }
   async function removePendingStoredPostsByIds(queueItemIds) {
-    const ids = new Set((Array.isArray(queueItemIds) ? queueItemIds : []).map((id) => cleanText(id)).filter(Boolean));
+    const ids = new Set(
+      (Array.isArray(queueItemIds) ? queueItemIds : []).map((id) => cleanText(id)).filter(Boolean),
+    );
     if (!ids.size) return;
     await runPendingQueueStoreOp(async () => {
       const current = await getPendingStoredPosts();
@@ -160,7 +162,9 @@
     pendingQueueHydrated = true;
     const pendingPosts = await getPendingStoredPosts();
     if (!pendingPosts.length) return;
-    const queuedIds = new Set(writeQueue.map((post) => cleanText(post && post.queueItemId)).filter(Boolean));
+    const queuedIds = new Set(
+      writeQueue.map((post) => cleanText(post && post.queueItemId)).filter(Boolean),
+    );
     for (const post of pendingPosts) {
       const queueItemId = cleanText(post && post.queueItemId);
       if (queueItemId && queuedIds.has(queueItemId)) continue;
@@ -169,7 +173,9 @@
     }
   }
   function cleanText(v) {
-    return String(v || "").replace(/\s+/g, " ").trim();
+    return String(v || "")
+      .replace(/\s+/g, " ")
+      .trim();
   }
   function debounce(fn, ms) {
     let t;
@@ -195,11 +201,15 @@
     const directProfile = normalizeProfileUrl(base && (base.profileLink || base.finalLink || ""));
     if (directProfile) return `profile:${directProfile}`;
     const author = normalizeDedupText(base && (base.accountName || base.author || ""), 120);
-    const timeLabel = normalizeDedupText(base && (base.postDateTime || base.timestampLabel || ""), 120);
+    const timeLabel = normalizeDedupText(
+      base && (base.postDateTime || base.timestampLabel || ""),
+      120,
+    );
     const text = normalizeDedupText(base && (base.postText || base.text || ""), 240);
     const containerText = normalizeDedupText(
-      container && (container.getAttribute("data-testid") || container.id || textFromNode(container)),
-      140
+      container &&
+        (container.getAttribute("data-testid") || container.id || textFromNode(container)),
+      140,
     );
     return `scan:${author}|${timeLabel}|${text || containerText}`;
   }
@@ -210,7 +220,9 @@
       ? extras.matchedKeywords.map((item) => cleanText(item)).filter(Boolean)
       : [];
     return {
-      logId: cleanText(extras.logId || `log_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`),
+      logId: cleanText(
+        extras.logId || `log_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`,
+      ),
       scanLogKey: buildScanLogKey({ ...(base || {}), ...(extras || {}) }, container),
       sessionId: currentScanSessionId,
       scannedAt: new Date().toISOString(),
@@ -222,16 +234,39 @@
       saveReason: cleanText(extras.saveReason || ""),
       syncStatus: cleanText(extras.syncStatus || "not_applicable"),
       syncReason: cleanText(extras.syncReason || ""),
-      accountName: cleanText((extras.accountName != null ? extras.accountName : base && base.accountName) || ""),
-      subArea: cleanText((extras.subArea != null ? extras.subArea : base && (base.subArea || base.neighborhood)) || ""),
-      postDateTime: cleanText((extras.postDateTime != null ? extras.postDateTime : base && (base.postDateTime || base.timestampLabel)) || ""),
-      postText: cleanText((extras.postText != null ? extras.postText : base && (base.postText || base.text)) || "").slice(0, MAX_POST_TEXT),
-      finalLink: cleanText((extras.finalLink != null ? extras.finalLink : base && base.finalLink) || ""),
-      profileLink: cleanText((extras.profileLink != null ? extras.profileLink : base && base.profileLink) || ""),
-      postLink: cleanText((extras.postLink != null ? extras.postLink : base && base.postLink) || ""),
-      linkStatus: cleanText((extras.linkStatus != null ? extras.linkStatus : base && base.linkStatus) || ""),
-      linkAttempts: Number(extras.linkAttempts != null ? extras.linkAttempts : (base && base.linkAttempts) || 0),
-      sourceMode: cleanText((extras.sourceMode != null ? extras.sourceMode : base && base.sourceMode) || ""),
+      accountName: cleanText(
+        (extras.accountName != null ? extras.accountName : base && base.accountName) || "",
+      ),
+      subArea: cleanText(
+        (extras.subArea != null ? extras.subArea : base && (base.subArea || base.neighborhood)) ||
+          "",
+      ),
+      postDateTime: cleanText(
+        (extras.postDateTime != null
+          ? extras.postDateTime
+          : base && (base.postDateTime || base.timestampLabel)) || "",
+      ),
+      postText: cleanText(
+        (extras.postText != null ? extras.postText : base && (base.postText || base.text)) || "",
+      ).slice(0, MAX_POST_TEXT),
+      finalLink: cleanText(
+        (extras.finalLink != null ? extras.finalLink : base && base.finalLink) || "",
+      ),
+      profileLink: cleanText(
+        (extras.profileLink != null ? extras.profileLink : base && base.profileLink) || "",
+      ),
+      postLink: cleanText(
+        (extras.postLink != null ? extras.postLink : base && base.postLink) || "",
+      ),
+      linkStatus: cleanText(
+        (extras.linkStatus != null ? extras.linkStatus : base && base.linkStatus) || "",
+      ),
+      linkAttempts: Number(
+        extras.linkAttempts != null ? extras.linkAttempts : (base && base.linkAttempts) || 0,
+      ),
+      sourceMode: cleanText(
+        (extras.sourceMode != null ? extras.sourceMode : base && base.sourceMode) || "",
+      ),
       pageUrl: cleanText(window.location.href),
       accountArea: cleanText(manualAccountArea),
       incogAccount: cleanText(manualIncogAccountName),
@@ -270,18 +305,29 @@
   }
   function scoreSearchContainerCandidate(node) {
     if (!node) return -1000;
-    const rect = typeof node.getBoundingClientRect === "function" ? node.getBoundingClientRect() : { height: 0 };
+    const rect =
+      typeof node.getBoundingClientRect === "function"
+        ? node.getBoundingClientRect()
+        : { height: 0 };
     const linkCount = node.querySelectorAll ? node.querySelectorAll('a[href*="/p/"]').length : 0;
-    const profileCount = node.querySelectorAll ? node.querySelectorAll('a[href*="/profile/"]').length : 0;
-    const text = cleanText((node.innerText || node.textContent || "")).slice(0, 1200);
+    const profileCount = node.querySelectorAll
+      ? node.querySelectorAll('a[href*="/profile/"]').length
+      : 0;
+    const text = cleanText(node.innerText || node.textContent || "").slice(0, 1200);
     let score = 0;
     score += Math.min(400, Math.max(0, rect.height || 0));
     if (node.matches && node.matches('[data-testid*="searchFeedItem"]')) score += 1000;
-    if (node.tagName === "ARTICLE" || node.tagName === "LI" || node.tagName === "SECTION") score += 120;
+    if (node.tagName === "ARTICLE" || node.tagName === "LI" || node.tagName === "SECTION")
+      score += 120;
     if (linkCount === 1) score += 160;
     if (linkCount > 1) score -= 220 * (linkCount - 1);
     if (profileCount >= 1) score += 60;
-    if (/\b(hr|hrs|hour|hours|min|mins|minute|minutes|day|days|today|yesterday|just now)\b/i.test(text)) score += 60;
+    if (
+      /\b(hr|hrs|hour|hours|min|mins|minute|minutes|day|days|today|yesterday|just now)\b/i.test(
+        text,
+      )
+    )
+      score += 60;
     if (text.length > 40) score += 40;
     if (text.length > 2500) score -= 200;
     return score;
@@ -301,8 +347,9 @@
     return candidates[0] || null;
   }
   function getSearchContainers() {
-    const direct = Array.from(document.querySelectorAll('[data-testid*="searchFeedItem"]'))
-      .filter((node) => node && node.isConnected);
+    const direct = Array.from(document.querySelectorAll('[data-testid*="searchFeedItem"]')).filter(
+      (node) => node && node.isConnected,
+    );
     if (direct.length) return direct;
     const roots = Array.from(document.querySelectorAll('#main_content a[href*="/p/"]'));
     const seen = new Set();
@@ -327,9 +374,9 @@
     if (postLink) return `post:${postLink}`;
     return cleanText(
       container.getAttribute("data-testid") ||
-      container.id ||
-      container.innerText ||
-      `search-${fallbackIndex}`
+        container.id ||
+        container.innerText ||
+        `search-${fallbackIndex}`,
     ).slice(0, 180);
   }
   function getVisibleSearchContainers() {
@@ -345,10 +392,7 @@
   function getDocumentScrollHeight() {
     const doc = document.documentElement;
     const body = document.body;
-    return Math.max(
-      (doc && doc.scrollHeight) || 0,
-      (body && body.scrollHeight) || 0
-    );
+    return Math.max((doc && doc.scrollHeight) || 0, (body && body.scrollHeight) || 0);
   }
   function normalizeProfileUrl(url) {
     try {
@@ -389,17 +433,17 @@
     }
   }
   function pickSearchPostLink(container) {
-  const hrefs = Array.from(container.querySelectorAll('a[href]'))
-    .map((a) => normalizePostUrl(a.href || a.getAttribute('href') || ''))
-    .filter(Boolean);
+    const hrefs = Array.from(container.querySelectorAll("a[href]"))
+      .map((a) => normalizePostUrl(a.href || a.getAttribute("href") || ""))
+      .filter(Boolean);
 
-  const picked = hrefs[0] || "";
-  if (picked) dlog("[SEARCH] picked postLink:", picked);
-  return picked;
-}
+    const picked = hrefs[0] || "";
+    if (picked) dlog("[SEARCH] picked postLink:", picked);
+    return picked;
+  }
   function getPrimarySearchAnchor(container) {
     if (!container || !container.querySelectorAll) return null;
-    const anchors = Array.from(container.querySelectorAll('a[href]'));
+    const anchors = Array.from(container.querySelectorAll("a[href]"));
     for (const anchor of anchors) {
       const normalized = normalizePostUrl(anchor.href || anchor.getAttribute("href") || "");
       if (normalized) return anchor;
@@ -415,7 +459,7 @@
     return anchor;
   }
   function splitSearchMetaParts(text) {
-    return cleanText(text || '')
+    return cleanText(text || "")
       .split(/\s*(?:Â·|·|•)\s*/)
       .map((part) => cleanText(part))
       .filter(Boolean);
@@ -427,7 +471,12 @@
     if (t.length > 90) return false;
     if (/[.!?]/.test(t)) return false;
     if (/^\d+\s/.test(t)) return false;
-    if (/(comment|reply|share|like|fave|recommend|looking for|need|hello|hi neighbors|please|thanks)/i.test(t)) return false;
+    if (
+      /(comment|reply|share|like|fave|recommend|looking for|need|hello|hi neighbors|please|thanks)/i.test(
+        t,
+      )
+    )
+      return false;
     return true;
   }
   function normalizeSearchAreaText(txt) {
@@ -444,7 +493,10 @@
     const original = cleanText(authorText || "");
     let name = original.split(/\s*[·•]\s*/)[0] || "";
     name = name
-      .replace(/\s+(?:\d+\s*(?:s|sec|secs|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days|w|wk|wks|week|weeks|mo|mos|month|months|y|yr|yrs|year|years)\s+ago|just now|yesterday)\b.*$/i, "")
+      .replace(
+        /\s+(?:\d+\s*(?:s|sec|secs|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days|w|wk|wks|week|weeks|mo|mos|month|months|y|yr|yrs|year|years)\s+ago|just now|yesterday)\b.*$/i,
+        "",
+      )
       .trim();
     if (name !== original) {
       const withoutPlace = name
@@ -477,7 +529,9 @@
   function normalizeSearchTimeText(txt) {
     const t = cleanText(txt);
     if (!isSearchMetaText(t)) return "";
-    const m = t.match(/\b(?:just now|today|yesterday|\d+\s*(?:min|mins|minute|minutes|hr|hrs|hour|hours|day|days)\s*ago?)\b/i);
+    const m = t.match(
+      /\b(?:just now|today|yesterday|\d+\s*(?:min|mins|minute|minutes|hr|hrs|hour|hours|day|days)\s*ago?)\b/i,
+    );
     return cleanText((m && m[0]) || t);
   }
   function rememberDiscoveredPostUrls(urls) {
@@ -515,10 +569,16 @@
     rememberDiscoveredPostUrls(Array.isArray(data.urls) ? data.urls : []);
   });
   function isSearchMetaText(txt) {
-    return /\b(ago|today|yesterday|just now|min|mins|minute|minutes|hr|hrs|hour|hours|day|days)\b/i.test(cleanText(txt));
+    return /\b(ago|today|yesterday|just now|min|mins|minute|minutes|hr|hrs|hour|hours|day|days)\b/i.test(
+      cleanText(txt),
+    );
   }
   function getSearchHeaderCandidates(container) {
-    const preferred = Array.from(container.querySelectorAll('a[href*="/profile/"], a[href*="is=feed_author"], time, [data-testid*="timestamp"]'))
+    const preferred = Array.from(
+      container.querySelectorAll(
+        'a[href*="/profile/"], a[href*="is=feed_author"], time, [data-testid*="timestamp"]',
+      ),
+    )
       .map((el) => el && el.parentElement)
       .filter(Boolean);
     const unique = [];
@@ -541,7 +601,8 @@
   }
   function isSearchAuxiliaryNode(node, container) {
     if (!node || !container) return false;
-    if (node.closest('[data-testid="tagged-entity-list"], [data-testid="tagged-entity-card-link"]')) return true;
+    if (node.closest('[data-testid="tagged-entity-list"], [data-testid="tagged-entity-card-link"]'))
+      return true;
     if (node.closest('a[href*="/page/"], a[href*="/business/"]')) return true;
     const primaryAnchor = getPrimarySearchAnchor(container);
     const enclosingPostAnchor = node.closest('a[href*="/p/"]');
@@ -555,19 +616,30 @@
     return false;
   }
   function getSearchStructuredTextNodes(container) {
-    return Array.from(container.querySelectorAll('div[data-testid*="styled-text-wrapper"], span[data-testid="styled-text"], div[dir="auto"], span[dir="auto"], p[dir="auto"]'))
-      .filter((node) => !isSearchAuxiliaryNode(node, container));
+    return Array.from(
+      container.querySelectorAll(
+        'div[data-testid*="styled-text-wrapper"], span[data-testid="styled-text"], div[dir="auto"], span[dir="auto"], p[dir="auto"]',
+      ),
+    ).filter((node) => !isSearchAuxiliaryNode(node, container));
   }
   function extractSearchAuthor(container) {
-    const preferredLinks = Array.from(container.querySelectorAll('a[href*="/profile/"], a[href*="is=feed_author"], [aria-label^="Avatar for"]'));
+    const preferredLinks = Array.from(
+      container.querySelectorAll(
+        'a[href*="/profile/"], a[href*="is=feed_author"], [aria-label^="Avatar for"]',
+      ),
+    );
     for (const link of preferredLinks) {
-      let txt = cleanText(link.getAttribute("aria-label") || link.innerText || link.textContent || "");
+      let txt = cleanText(
+        link.getAttribute("aria-label") || link.innerText || link.textContent || "",
+      );
       txt = txt.replace(/^avatar for\s+/i, "");
       if (txt && isLikelyAuthorText(txt)) return txt;
     }
 
     for (const header of getSearchHeaderCandidates(container)) {
-      const spans = Array.from(header.querySelectorAll('span[data-testid="styled-text"], span, a[href*="/profile/"]'));
+      const spans = Array.from(
+        header.querySelectorAll('span[data-testid="styled-text"], span, a[href*="/profile/"]'),
+      );
       for (const span of spans) {
         const txt = cleanText(span.innerText || span.textContent || "");
         if (!txt || !isLikelyAuthorText(txt)) continue;
@@ -581,7 +653,9 @@
   }
   function extractSearchMeta(container) {
     for (const header of getSearchHeaderCandidates(container)) {
-      const nodes = Array.from(header.querySelectorAll('span[data-testid="styled-text"], span, time, a'));
+      const nodes = Array.from(
+        header.querySelectorAll('span[data-testid="styled-text"], span, time, a'),
+      );
       let bestArea = "";
       let bestTime = "";
       for (const node of nodes) {
@@ -602,7 +676,8 @@
         }
         if (!bestArea) {
           const normalizedArea = normalizeSearchAreaText(txt);
-          if (normalizedArea && normalizedArea !== extractSearchAuthor(container)) bestArea = normalizedArea;
+          if (normalizedArea && normalizedArea !== extractSearchAuthor(container))
+            bestArea = normalizedArea;
         }
       }
       if (bestArea || bestTime) {
@@ -614,7 +689,7 @@
     }
 
     const headerText = getSearchHeaderCandidates(container)
-      .map((node) => cleanText(node && node.innerText || ""))
+      .map((node) => cleanText((node && node.innerText) || ""))
       .filter(Boolean)
       .join(" · ");
     const fallbackParts = splitSearchMetaParts(headerText);
@@ -635,7 +710,8 @@
       let score = scorePostTextCandidate(txt);
       if (/\b(like|comment|share|reply|fave)\b/i.test(txt)) score -= 120;
       if (n.closest('a[href*="/profile/"]')) score -= 120;
-      if (n.closest('[data-testid="tagged-entity-list"], [data-testid="tagged-entity-card-link"]')) score -= 300;
+      if (n.closest('[data-testid="tagged-entity-list"], [data-testid="tagged-entity-card-link"]'))
+        score -= 300;
       if (n.closest('a[href*="/page/"], a[href*="/business/"]')) score -= 300;
       if (n.closest('button, [role="button"]')) score -= 140;
       if (txt.length > 180) score += 40;
@@ -665,10 +741,12 @@
   }
   function isCommentNode(node, container) {
     if (!node || !container) return false;
-    const actionBar = Array.from(container.querySelectorAll('button, a, [role="button"]')).some((el) => {
-      const txt = cleanText(el.innerText || el.textContent || "");
-      return /^(like|comment|share|reply)$/i.test(txt);
-    });
+    const actionBar = Array.from(container.querySelectorAll('button, a, [role="button"]')).some(
+      (el) => {
+        const txt = cleanText(el.innerText || el.textContent || "");
+        return /^(like|comment|share|reply)$/i.test(txt);
+      },
+    );
     if (!actionBar) return false;
 
     let current = node;
@@ -696,7 +774,7 @@
   async function forceRecentFeed(runId) {
     const MAX_TRIES = 20;
     function sleep(ms) {
-      return new Promise(resolve => setTimeout(resolve, ms));
+      return new Promise((resolve) => setTimeout(resolve, ms));
     }
     function fireMouseSequence(el) {
       if (!el) return false;
@@ -706,8 +784,8 @@
           new MouseEvent(type, {
             bubbles: true,
             cancelable: true,
-            view: window
-          })
+            view: window,
+          }),
         );
       }
       return true;
@@ -739,7 +817,9 @@
         continue;
       }
       const inputId = input.id;
-      const label = inputId ? document.querySelector(`label[for="${CSS.escape(inputId)}"]`) : input.closest("label");
+      const label = inputId
+        ? document.querySelector(`label[for="${CSS.escape(inputId)}"]`)
+        : input.closest("label");
       if (isRecentActive(input, label)) {
         console.log("[ND] Recent already active");
         return true;
@@ -789,12 +869,12 @@
   function getScanProgressSnapshot() {
     const targetCount = Math.max(1, Number(neighborhoodPostLimit || 20));
     const rawLoadedCount = getContainers().length;
-    const loadedCount = activeSourceMode === "neighborhood"
-      ? Math.min(rawLoadedCount, targetCount)
-      : rawLoadedCount;
-    const processedCount = activeSourceMode === "neighborhood"
-      ? Math.min(neighborhoodProcessedCount, targetCount)
-      : loggedCardDecisions.size;
+    const loadedCount =
+      activeSourceMode === "neighborhood" ? Math.min(rawLoadedCount, targetCount) : rawLoadedCount;
+    const processedCount =
+      activeSourceMode === "neighborhood"
+        ? Math.min(neighborhoodProcessedCount, targetCount)
+        : loggedCardDecisions.size;
     const feedError = getNeighborhoodFeedErrorState();
     return {
       sourceMode: activeSourceMode,
@@ -802,7 +882,10 @@
       loadedCount,
       processedCount,
       acceptedCount: activeSourceMode === "neighborhood" ? neighborhoodAcceptedCount : 0,
-      limitReached: activeSourceMode === "neighborhood" && rawLoadedCount >= targetCount && processedCount >= targetCount,
+      limitReached:
+        activeSourceMode === "neighborhood" &&
+        rawLoadedCount >= targetCount &&
+        processedCount >= targetCount,
       isSearch: isSearchPostsUrl(window.location.href),
       feedErrorVisible: !!feedError.visible,
       feedRetryAvailable: !!feedError.retryAvailable,
@@ -819,11 +902,11 @@
     const cityEl = cityEls.length > 1 ? cityEls[1] : null;
     const title = cleanText((titleEl && (titleEl.innerText || titleEl.textContent)) || "");
     const city = cleanText((cityEl && (cityEl.innerText || cityEl.textContent)) || "");
-    const cityName = cleanText((city.split(",")[0] || ""));
+    const cityName = cleanText(city.split(",")[0] || "");
     const statsText = cleanText(
       Array.from(document.querySelectorAll(".neighborhoodProfileStats [data-testid='styled-text']"))
         .map((node) => node.innerText || node.textContent || "")
-        .join(" ")
+        .join(" "),
     );
     const postsMatch = statsText.match(/(\d+)\s+posts?\s+this\s+week/i);
     const postsThisWeek = postsMatch ? Number(postsMatch[1]) : -1;
@@ -843,12 +926,15 @@
     };
   }
   function getNeighborhoodFeedErrorState() {
-    const bodyText = cleanText((document.body && (document.body.innerText || document.body.textContent)) || "");
+    const bodyText = cleanText(
+      (document.body && (document.body.innerText || document.body.textContent)) || "",
+    );
     const visible = /sorry,\s*there was an error loading your feed/i.test(bodyText);
     let retryButton = null;
     if (visible) {
-      retryButton = Array.from(document.querySelectorAll("button"))
-        .find((button) => /^try again$/i.test(cleanText(button.innerText || button.textContent || "")));
+      retryButton = Array.from(document.querySelectorAll("button")).find((button) =>
+        /^try again$/i.test(cleanText(button.innerText || button.textContent || "")),
+      );
     }
     return {
       visible,
@@ -859,7 +945,12 @@
   function tryRecoverNeighborhoodFeedError() {
     const state = getNeighborhoodFeedErrorState();
     if (!state.visible || !state.retryButton) {
-      return { ok: false, clicked: false, visible: state.visible, retryAvailable: state.retryAvailable };
+      return {
+        ok: false,
+        clicked: false,
+        visible: state.visible,
+        retryAvailable: state.retryAvailable,
+      };
     }
     try {
       state.retryButton.click();
@@ -869,29 +960,29 @@
     }
   }
   async function waitForSearchResultsReady(timeoutMs = 15000, runId = runGeneration) {
-  const started = Date.now();
-  let lastCount = 0;
-  let stableRounds = 0;
+    const started = Date.now();
+    let lastCount = 0;
+    let stableRounds = 0;
 
-  while (Date.now() - started < timeoutMs) {
-    if (!isScanning || !autoScrollActive || !isCurrentRun(runId)) return false;
-    const count = getSearchContainers().length;
+    while (Date.now() - started < timeoutMs) {
+      if (!isScanning || !autoScrollActive || !isCurrentRun(runId)) return false;
+      const count = getSearchContainers().length;
 
-    if (count > 0 && count === lastCount) {
-      stableRounds += 1;
-    } else {
-      stableRounds = count > 0 ? 1 : 0;
+      if (count > 0 && count === lastCount) {
+        stableRounds += 1;
+      } else {
+        stableRounds = count > 0 ? 1 : 0;
+      }
+
+      lastCount = count;
+
+      if (count >= 3 && stableRounds >= 3) return true;
+      await sleep(500);
+      if (!isScanning || !autoScrollActive || !isCurrentRun(runId)) return false;
     }
 
-    lastCount = count;
-
-    if (count >= 3 && stableRounds >= 3) return true;
-    await sleep(500);
-    if (!isScanning || !autoScrollActive || !isCurrentRun(runId)) return false;
+    return lastCount > 0;
   }
-
-  return lastCount > 0;
-}
   function uniqueNormalizedKeywords(raw) {
     const arr = Array.isArray(raw)
       ? raw
@@ -924,7 +1015,9 @@
       const esc = escapeRegex(kw);
       const rx = new RegExp(`(^|[^a-z0-9])${esc}(?=$|[^a-z0-9])`, "i");
       const words = kw.split(/\s+/).filter(Boolean);
-      const normalizedWords = Array.from(new Set(words.map((word) => normalizeMatchToken(word)).filter(Boolean)));
+      const normalizedWords = Array.from(
+        new Set(words.map((word) => normalizeMatchToken(word)).filter(Boolean)),
+      );
       exact.push({ kw, rx, words, normalizedWords });
       for (const token of words) {
         if (!tokenIndex.has(token)) tokenIndex.set(token, []);
@@ -941,7 +1034,7 @@
     const normalizedText = cleanText(text || "").toLowerCase();
     if (!normalizedText) return { hit: false, keyword: "" };
     if ((matcher && matcher.mode) === "exact") {
-      for (const item of (matcher.exact || [])) {
+      for (const item of matcher.exact || []) {
         if (item.rx.test(normalizedText)) {
           return { hit: true, keyword: item.kw };
         }
@@ -950,7 +1043,9 @@
     }
     const candidates = new Map();
     const tokens = Array.from(new Set(normalizedText.split(/[^a-z0-9]+/).filter(Boolean)));
-    const normalizedTokens = Array.from(new Set(tokens.map((token) => normalizeMatchToken(token)).filter(Boolean)));
+    const normalizedTokens = Array.from(
+      new Set(tokens.map((token) => normalizeMatchToken(token)).filter(Boolean)),
+    );
     for (const token of tokens) {
       const list = matcher.tokenIndex.get(token);
       if (!list) continue;
@@ -966,7 +1061,9 @@
         return { hit: true, keyword: item.kw };
       }
       if (Array.isArray(item.normalizedWords) && item.normalizedWords.length > 1) {
-        const allWordsPresent = item.normalizedWords.every((word) => normalizedTokens.includes(word));
+        const allWordsPresent = item.normalizedWords.every((word) =>
+          normalizedTokens.includes(word),
+        );
         if (allWordsPresent) {
           return { hit: true, keyword: item.kw };
         }
@@ -986,13 +1083,17 @@
   function makeFilterResult(ok, source, detail, fallbackReason = "") {
     const cleanDetail = cleanText(detail || "");
     const cleanSource = cleanText(source || "");
-    const diagnosticReason = cleanDetail ? `${cleanSource}:${cleanDetail}` : (cleanSource || cleanText(fallbackReason || ""));
+    const diagnosticReason = cleanDetail
+      ? `${cleanSource}:${cleanDetail}`
+      : cleanSource || cleanText(fallbackReason || "");
     return {
       ok: !!ok,
       source: cleanSource || cleanText(fallbackReason || ""),
       detail: cleanDetail,
       reason: diagnosticReason || cleanText(fallbackReason || "unknown"),
-      reasonText: cleanDetail ? `${cleanSource}:${cleanDetail}` : (cleanSource || cleanText(fallbackReason || "unknown")),
+      reasonText: cleanDetail
+        ? `${cleanSource}:${cleanDetail}`
+        : cleanSource || cleanText(fallbackReason || "unknown"),
     };
   }
   function passesFilters(postText) {
@@ -1051,16 +1152,28 @@
     m = raw.match(/^(\d{1,2})\s+([a-z]{3,9})(?:\s+(\d{4}))?$/i);
     if (m) {
       const day = Number(m[1]);
-      const monthToken = String(m[2] || "").slice(0, 3).toLowerCase();
+      const monthToken = String(m[2] || "")
+        .slice(0, 3)
+        .toLowerCase();
       const months = {
-        jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5,
-        jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11,
+        jan: 0,
+        feb: 1,
+        mar: 2,
+        apr: 3,
+        may: 4,
+        jun: 5,
+        jul: 6,
+        aug: 7,
+        sep: 8,
+        oct: 9,
+        nov: 10,
+        dec: 11,
       };
       if (Number.isFinite(day) && Object.prototype.hasOwnProperty.call(months, monthToken)) {
         const current = new Date();
         const year = Number(m[3]) || current.getFullYear();
         let candidate = new Date(year, months[monthToken], day, 12, 0, 0, 0);
-        if (!m[3] && candidate.getTime() > now + (24 * 60 * 60 * 1000)) {
+        if (!m[3] && candidate.getTime() > now + 24 * 60 * 60 * 1000) {
           candidate = new Date(year - 1, months[monthToken], day, 12, 0, 0, 0);
         }
         const parsed = candidate.getTime();
@@ -1080,7 +1193,8 @@
       if (customRangeEnd) {
         const isDateOnly = /^\d{4}-\d{2}-\d{2}$/.test(customRangeEnd);
         const end = Date.parse(customRangeEnd);
-        const inclusiveEnd = Number.isFinite(end) && isDateOnly ? end + (24 * 60 * 60 * 1000) - 1 : end;
+        const inclusiveEnd =
+          Number.isFinite(end) && isDateOnly ? end + 24 * 60 * 60 * 1000 - 1 : end;
         if (Number.isFinite(inclusiveEnd) && ts > inclusiveEnd) return false;
       }
       return true;
@@ -1092,7 +1206,9 @@
     return cleanText((el && (el.innerText || el.textContent)) || "");
   }
   function extractAuthor(container) {
-    const preferredLinks = Array.from(container.querySelectorAll('a[href*="/profile/"], a[href*="is=feed_author"]'));
+    const preferredLinks = Array.from(
+      container.querySelectorAll('a[href*="/profile/"], a[href*="is=feed_author"]'),
+    );
     for (const link of preferredLinks) {
       const txt = textFromNode(link).replace(/^avatar for\s+/i, "");
       if (txt && txt.length > 1) return txt;
@@ -1103,7 +1219,9 @@
       if (txt && txt.length > 1) return txt;
     }
     const text = textFromNode(container);
-    const firstLine = cleanText((text.split("\n").find(Boolean) || "").replace(/^avatar for\s+/i, ""));
+    const firstLine = cleanText(
+      (text.split("\n").find(Boolean) || "").replace(/^avatar for\s+/i, ""),
+    );
     return firstLine.slice(0, 120);
   }
   function extractNeighborhood(container) {
@@ -1151,7 +1269,8 @@
     const pushTextUrls = (value, source) => {
       const raw = String(value || "");
       if (!raw) return;
-      const matches = raw.match(/https?:\/\/(?:[\w-]+\.)?nextdoor\.com\/(?:p|profile)\/[^\s"'<>]+/gi) || [];
+      const matches =
+        raw.match(/https?:\/\/(?:[\w-]+\.)?nextdoor\.com\/(?:p|profile)\/[^\s"'<>]+/gi) || [];
       for (const match of matches) {
         pushLink(match, source);
       }
@@ -1170,24 +1289,34 @@
 
     if (container && container.querySelectorAll) {
       collectFromNode(container, "container_root");
-      Array.from(container.querySelectorAll('a[href]')).forEach((a) => {
+      Array.from(container.querySelectorAll("a[href]")).forEach((a) => {
         pushLink(a.href || a.getAttribute("href") || "", "container");
       });
-      Array.from(container.querySelectorAll("[data-url],[data-href],[data-post-url],[onclick],[aria-label]")).slice(0, 20).forEach((node) => {
-        collectFromNode(node, "container_meta");
-      });
+      Array.from(
+        container.querySelectorAll("[data-url],[data-href],[data-post-url],[onclick],[aria-label]"),
+      )
+        .slice(0, 20)
+        .forEach((node) => {
+          collectFromNode(node, "container_meta");
+        });
     }
 
     let current = container && container.parentElement;
     let depth = 0;
     while (current && current !== document.body && depth < 4) {
       collectFromNode(current, `ancestor_${depth + 1}_root`);
-      Array.from(current.querySelectorAll('a[href]')).slice(0, 12).forEach((a) => {
-        pushLink(a.href || a.getAttribute("href") || "", `ancestor_${depth + 1}`);
-      });
-      Array.from(current.querySelectorAll("[data-url],[data-href],[data-post-url],[onclick],[aria-label]")).slice(0, 12).forEach((node) => {
-        collectFromNode(node, `ancestor_${depth + 1}_meta`);
-      });
+      Array.from(current.querySelectorAll("a[href]"))
+        .slice(0, 12)
+        .forEach((a) => {
+          pushLink(a.href || a.getAttribute("href") || "", `ancestor_${depth + 1}`);
+        });
+      Array.from(
+        current.querySelectorAll("[data-url],[data-href],[data-post-url],[onclick],[aria-label]"),
+      )
+        .slice(0, 12)
+        .forEach((node) => {
+          collectFromNode(node, `ancestor_${depth + 1}_meta`);
+        });
       current = current.parentElement;
       depth += 1;
     }
@@ -1210,37 +1339,47 @@
     }
     return "";
   }
-function findDiscoveredPostUrlNearText(postText) {
-  const normalizedText = cleanText(postText).toLowerCase();
-  if (!normalizedText) return "";
+  function findDiscoveredPostUrlNearText(postText) {
+    const normalizedText = cleanText(postText).toLowerCase();
+    if (!normalizedText) return "";
 
-  const textTokens = normalizedText
-    .split(/[^a-z0-9]+/)
-    .filter((token) => token && token.length >= 4)
-    .slice(0, 12);
+    const textTokens = normalizedText
+      .split(/[^a-z0-9]+/)
+      .filter((token) => token && token.length >= 4)
+      .slice(0, 12);
 
-  if (!textTokens.length) return "";
+    if (!textTokens.length) return "";
 
-  for (const raw of discoveredPostUrls) {
-    const clean = normalizePostUrl(raw);
-    if (!clean) continue;
+    for (const raw of discoveredPostUrls) {
+      const clean = normalizePostUrl(raw);
+      if (!clean) continue;
 
-    const lower = clean.toLowerCase();
-    const tokenHits = textTokens.filter((token) => lower.includes(token)).length;
+      const lower = clean.toLowerCase();
+      const tokenHits = textTokens.filter((token) => lower.includes(token)).length;
 
-    if (tokenHits >= 2) {
-      return clean;
+      if (tokenHits >= 2) {
+        return clean;
+      }
     }
-  }
 
-  return "";
-}
+    return "";
+  }
   function buildDuplicateKeysForPost(postLike) {
-    const postLink = normalizePostUrl(postLike && (postLike.postLink || postLike.finalLink || postLike.id || ""));
-    const profileLink = normalizeProfileUrl(postLike && (postLike.profileLink || postLike.finalLink || ""));
-    const author = normalizeDedupText(postLike && (postLike.accountName || postLike.author || ""), 120);
+    const postLink = normalizePostUrl(
+      postLike && (postLike.postLink || postLike.finalLink || postLike.id || ""),
+    );
+    const profileLink = normalizeProfileUrl(
+      postLike && (postLike.profileLink || postLike.finalLink || ""),
+    );
+    const author = normalizeDedupText(
+      postLike && (postLike.accountName || postLike.author || ""),
+      120,
+    );
     const text = normalizeDedupText(postLike && (postLike.postText || postLike.text || ""), 700);
-    const timeLabel = normalizeDedupText(postLike && (postLike.postDateTime || postLike.timestampLabel || ""), 120);
+    const timeLabel = normalizeDedupText(
+      postLike && (postLike.postDateTime || postLike.timestampLabel || ""),
+      120,
+    );
     const keys = [];
 
     if (postLink) keys.push(`post:${postLink}`);
@@ -1250,56 +1389,56 @@ function findDiscoveredPostUrlNearText(postText) {
 
     return Array.from(new Set(keys));
   }
-async function tryResolveBestLeadLink(container, postText, attempts = 6, waitMs = 900) {
-  let best = {
-    ok: false,
-    profileLink: "",
-    postLink: "",
-    finalLink: "",
-    attempts: 0,
-    usedHookFallback: false,
-  };
-
-  for (let i = 0; i < attempts; i++) {
-    const profile = extractProfileLink(container);
-
-    const domPostLink = isSearchPostsUrl(window.location.href)
-      ? (pickSearchPostLink(container) || extractPostLink(container))
-      : extractPostLink(container);
-
-    const hookPostLink = findDiscoveredPostUrlNearText(postText);
-    const postLink = normalizePostUrl(profile ? "" : (domPostLink || hookPostLink || ""));
-    const finalLink = normalizeAnyLeadLink(profile || domPostLink || hookPostLink || "");
-
-    dlog("[LINK_RESOLVE]", {
-      attempt: i + 1,
-      profileLink: profile,
-      domPostLink,
-      hookPostLink,
-      finalLink,
-      text: cleanText(postText).slice(0, 140),
-    });
-
-    best = {
-      ok: !!finalLink,
-      profileLink: profile || "",
-      postLink: postLink || "",
-      finalLink: finalLink || "",
-      attempts: i + 1,
-      usedHookFallback: !!(!profile && !!hookPostLink && !domPostLink),
+  async function tryResolveBestLeadLink(container, postText, attempts = 6, waitMs = 900) {
+    let best = {
+      ok: false,
+      profileLink: "",
+      postLink: "",
+      finalLink: "",
+      attempts: 0,
+      usedHookFallback: false,
     };
 
-    if (finalLink) {
-      return best;
+    for (let i = 0; i < attempts; i++) {
+      const profile = extractProfileLink(container);
+
+      const domPostLink = isSearchPostsUrl(window.location.href)
+        ? pickSearchPostLink(container) || extractPostLink(container)
+        : extractPostLink(container);
+
+      const hookPostLink = findDiscoveredPostUrlNearText(postText);
+      const postLink = normalizePostUrl(profile ? "" : domPostLink || hookPostLink || "");
+      const finalLink = normalizeAnyLeadLink(profile || domPostLink || hookPostLink || "");
+
+      dlog("[LINK_RESOLVE]", {
+        attempt: i + 1,
+        profileLink: profile,
+        domPostLink,
+        hookPostLink,
+        finalLink,
+        text: cleanText(postText).slice(0, 140),
+      });
+
+      best = {
+        ok: !!finalLink,
+        profileLink: profile || "",
+        postLink: postLink || "",
+        finalLink: finalLink || "",
+        attempts: i + 1,
+        usedHookFallback: !!(!profile && !!hookPostLink && !domPostLink),
+      };
+
+      if (finalLink) {
+        return best;
+      }
+
+      if (i < attempts - 1) {
+        await sleep(waitMs);
+      }
     }
 
-    if (i < attempts - 1) {
-      await sleep(waitMs);
-    }
+    return best;
   }
-
-  return best;
-}
   function buildPayloadFromContainer(container) {
     const isSearch = isSearchPostsUrl(window.location.href);
     const searchScope = isSearch ? getPrimarySearchScope(container) : container;
@@ -1317,7 +1456,11 @@ async function tryResolveBestLeadLink(container, postText, attempts = 6, waitMs 
       postDateTime: cleanText(timeInfo.label),
       timestampIso: cleanText(timeInfo.iso),
       postText: cleanText(postText),
-      sourceMode: isSearch ? "search" : (activeSourceMode === "neighborhood" ? "neighborhood" : "recent"),
+      sourceMode: isSearch
+        ? "search"
+        : activeSourceMode === "neighborhood"
+          ? "neighborhood"
+          : "recent",
     };
   }
   function notifyBackground(posts) {
@@ -1389,181 +1532,184 @@ async function tryResolveBestLeadLink(container, postText, attempts = 6, waitMs 
     }
   }
   async function processContainer(container, runId) {
-  if (!isCurrentRun(runId) || !isScanning) return { accepted: false, reason: "stopped" };
-  if (!container || !container.isConnected) return null;
+    if (!isCurrentRun(runId) || !isScanning) return { accepted: false, reason: "stopped" };
+    if (!container || !container.isConnected) return null;
 
-  const base = buildPayloadFromContainer(container);
-  if (!isCurrentRun(runId) || !isScanning) return { accepted: false, reason: "stopped" };
-
-  if (!base.postText) {
-    dwarn("[SCAN_SKIP] empty_text");
-    return {
-      accepted: false,
-      reason: "empty_text",
-      logEntry: buildScanLogEntry(base, container, {
-        decision: "skipped",
-        reason: "empty_text",
-        reasonSource: "empty_text",
-        captureStatus: "not_captured",
-        syncStatus: "not_applicable",
-      }),
-    };
-  }
-
-  // A sponsored post is a business ad, not a neighbor asking for help.
-  if (isSponsoredArea(base.subArea)) {
-    dwarn("[SCAN_SKIP] sponsored_post");
-    return {
-      accepted: false,
-      reason: "sponsored_post",
-      logEntry: buildScanLogEntry(base, container, {
-        decision: "skipped",
-        reason: "sponsored_post",
-        reasonSource: "sponsored_post",
-        captureStatus: "not_captured",
-        syncStatus: "not_applicable",
-      }),
-    };
-  }
-
-  const filter = passesFilters(base.postText);
-  if (!filter.ok) {
-    dlog("[SCAN_SKIP] filter_rejected", {
-      reason: filter.reason,
-      source: filter.source,
-      detail: filter.detail,
-      text: base.postText.slice(0, 160),
-    });
-    return {
-      accepted: false,
-      reason: filter.reason,
-      logEntry: buildScanLogEntry(base, container, {
-        decision: "skipped",
-        reason: filter.reason,
-        reasonSource: filter.source,
-        reasonDetail: filter.detail,
-        captureStatus: "not_captured",
-        syncStatus: "not_applicable",
-        matchedReason: filter.reason,
-      }),
-    };
-  }
-
-  if (!withinTimeRange(base.postDateTime, base.timestampIso)) {
-    dlog("[SCAN_SKIP] out_of_range", {
-      postDateTime: base.postDateTime,
-      timestampIso: base.timestampIso,
-    });
-    return {
-      accepted: false,
-      reason: "out_of_range",
-      logEntry: buildScanLogEntry(base, container, {
-        decision: "skipped",
-        reason: "out_of_range",
-        reasonSource: "out_of_range",
-        captureStatus: "not_captured",
-        syncStatus: "not_applicable",
-      }),
-    };
-  }
-
-  const linkResult = await tryResolveBestLeadLink(container, base.postText, 6, 800);
-  if (!isCurrentRun(runId) || !isScanning) return { accepted: false, reason: "stopped" };
-
-  if (!linkResult.ok) {
-    dwarn("[SCAN_ACCEPT_WITHOUT_LINK]", {
-      attempts: linkResult.attempts,
-      text: base.postText.slice(0, 180),
-    });
-  }
-
-  const post = {
-    id: linkResult.postLink || linkResult.finalLink || `text:${normalizeDedupText(base.postText, 180)}`,
-    accountName: base.accountName,
-    author: base.accountName,
-    profileLink: linkResult.profileLink,
-    postLink: linkResult.postLink,
-    finalLink: linkResult.finalLink,
-    linkStatus: linkResult.ok ? "resolved" : "missing",
-    missingLink: !linkResult.ok,
-    linkAttempts: Number(linkResult.attempts || 0),
-    subArea: base.subArea,
-    neighborhood: base.subArea,
-    postDateTime: base.postDateTime,
-    timestampLabel: base.postDateTime,
-    timestampIso: base.timestampIso,
-    timestampUnix: parsePostTimeToUnix(base.postDateTime, base.timestampIso),
-    postText: base.postText,
-    text: base.postText,
-    url: window.location.href,
-    capturedFromUrl: window.location.href,
-    incogAccount: manualIncogAccountName,
-    accountArea: manualAccountArea,
-    matchedReason: filter.reason,
-    matchedKeywords: [],
-    sourceMode: base.sourceMode,
-    scrapedAt: new Date().toISOString(),
-    captureDateTime: new Date().toISOString(),
-    queueItemId: nextQueueItemId(),
-  };
-  post.scanLogKey = buildScanLogKey(post, container);
-
-  const duplicateKeys = buildDuplicateKeysForPost(post);
-  if (duplicateKeys.some((key) => seenInPage.has(key) || processingInPage.has(key))) {
-    dlog("[SCAN_SKIP] duplicate_in_page", {
-      duplicateKeys,
-      postLink: post.postLink,
-      profileLink: post.profileLink,
-      text: post.postText.slice(0, 160),
-    });
-    return {
-      accepted: false,
-      reason: "duplicate_in_page",
-      logEntry: buildScanLogEntry(post, container, {
-        decision: "skipped",
-        reason: "duplicate_in_page",
-        reasonSource: "duplicate_in_page",
-        captureStatus: "not_captured",
-        syncStatus: "not_applicable",
-        matchedReason: filter.reason,
-      }),
-    };
-  }
-
-  duplicateKeys.forEach((key) => processingInPage.add(key));
-
-  try {
-    dlog("[SCAN_ACCEPT]", {
-      profileLink: post.profileLink,
-      postLink: post.postLink,
-      finalLink: post.finalLink,
-      linkStatus: post.linkStatus,
-      usedHookFallback: !!linkResult.usedHookFallback,
-      text: post.postText.slice(0, 160),
-    });
-
+    const base = buildPayloadFromContainer(container);
     if (!isCurrentRun(runId) || !isScanning) return { accepted: false, reason: "stopped" };
 
-    await pushToWriteQueue(post);
-    duplicateKeys.forEach((key) => seenInPage.add(key));
+    if (!base.postText) {
+      dwarn("[SCAN_SKIP] empty_text");
+      return {
+        accepted: false,
+        reason: "empty_text",
+        logEntry: buildScanLogEntry(base, container, {
+          decision: "skipped",
+          reason: "empty_text",
+          reasonSource: "empty_text",
+          captureStatus: "not_captured",
+          syncStatus: "not_applicable",
+        }),
+      };
+    }
 
-    return {
-      accepted: true,
-      reason: filter.reason,
-      logEntry: buildScanLogEntry(post, container, {
-        decision: "picked",
+    // A sponsored post is a business ad, not a neighbor asking for help.
+    if (isSponsoredArea(base.subArea)) {
+      dwarn("[SCAN_SKIP] sponsored_post");
+      return {
+        accepted: false,
+        reason: "sponsored_post",
+        logEntry: buildScanLogEntry(base, container, {
+          decision: "skipped",
+          reason: "sponsored_post",
+          reasonSource: "sponsored_post",
+          captureStatus: "not_captured",
+          syncStatus: "not_applicable",
+        }),
+      };
+    }
+
+    const filter = passesFilters(base.postText);
+    if (!filter.ok) {
+      dlog("[SCAN_SKIP] filter_rejected", {
         reason: filter.reason,
-        reasonSource: filter.source,
-        reasonDetail: filter.detail,
-        captureStatus: "pending_save",
-        syncStatus: "pending_queue",
-        matchedReason: filter.reason,
-      }),
+        source: filter.source,
+        detail: filter.detail,
+        text: base.postText.slice(0, 160),
+      });
+      return {
+        accepted: false,
+        reason: filter.reason,
+        logEntry: buildScanLogEntry(base, container, {
+          decision: "skipped",
+          reason: filter.reason,
+          reasonSource: filter.source,
+          reasonDetail: filter.detail,
+          captureStatus: "not_captured",
+          syncStatus: "not_applicable",
+          matchedReason: filter.reason,
+        }),
+      };
+    }
+
+    if (!withinTimeRange(base.postDateTime, base.timestampIso)) {
+      dlog("[SCAN_SKIP] out_of_range", {
+        postDateTime: base.postDateTime,
+        timestampIso: base.timestampIso,
+      });
+      return {
+        accepted: false,
+        reason: "out_of_range",
+        logEntry: buildScanLogEntry(base, container, {
+          decision: "skipped",
+          reason: "out_of_range",
+          reasonSource: "out_of_range",
+          captureStatus: "not_captured",
+          syncStatus: "not_applicable",
+        }),
+      };
+    }
+
+    const linkResult = await tryResolveBestLeadLink(container, base.postText, 6, 800);
+    if (!isCurrentRun(runId) || !isScanning) return { accepted: false, reason: "stopped" };
+
+    if (!linkResult.ok) {
+      dwarn("[SCAN_ACCEPT_WITHOUT_LINK]", {
+        attempts: linkResult.attempts,
+        text: base.postText.slice(0, 180),
+      });
+    }
+
+    const post = {
+      id:
+        linkResult.postLink ||
+        linkResult.finalLink ||
+        `text:${normalizeDedupText(base.postText, 180)}`,
+      accountName: base.accountName,
+      author: base.accountName,
+      profileLink: linkResult.profileLink,
+      postLink: linkResult.postLink,
+      finalLink: linkResult.finalLink,
+      linkStatus: linkResult.ok ? "resolved" : "missing",
+      missingLink: !linkResult.ok,
+      linkAttempts: Number(linkResult.attempts || 0),
+      subArea: base.subArea,
+      neighborhood: base.subArea,
+      postDateTime: base.postDateTime,
+      timestampLabel: base.postDateTime,
+      timestampIso: base.timestampIso,
+      timestampUnix: parsePostTimeToUnix(base.postDateTime, base.timestampIso),
+      postText: base.postText,
+      text: base.postText,
+      url: window.location.href,
+      capturedFromUrl: window.location.href,
+      incogAccount: manualIncogAccountName,
+      accountArea: manualAccountArea,
+      matchedReason: filter.reason,
+      matchedKeywords: [],
+      sourceMode: base.sourceMode,
+      scrapedAt: new Date().toISOString(),
+      captureDateTime: new Date().toISOString(),
+      queueItemId: nextQueueItemId(),
     };
-  } finally {
-    duplicateKeys.forEach((key) => processingInPage.delete(key));
+    post.scanLogKey = buildScanLogKey(post, container);
+
+    const duplicateKeys = buildDuplicateKeysForPost(post);
+    if (duplicateKeys.some((key) => seenInPage.has(key) || processingInPage.has(key))) {
+      dlog("[SCAN_SKIP] duplicate_in_page", {
+        duplicateKeys,
+        postLink: post.postLink,
+        profileLink: post.profileLink,
+        text: post.postText.slice(0, 160),
+      });
+      return {
+        accepted: false,
+        reason: "duplicate_in_page",
+        logEntry: buildScanLogEntry(post, container, {
+          decision: "skipped",
+          reason: "duplicate_in_page",
+          reasonSource: "duplicate_in_page",
+          captureStatus: "not_captured",
+          syncStatus: "not_applicable",
+          matchedReason: filter.reason,
+        }),
+      };
+    }
+
+    duplicateKeys.forEach((key) => processingInPage.add(key));
+
+    try {
+      dlog("[SCAN_ACCEPT]", {
+        profileLink: post.profileLink,
+        postLink: post.postLink,
+        finalLink: post.finalLink,
+        linkStatus: post.linkStatus,
+        usedHookFallback: !!linkResult.usedHookFallback,
+        text: post.postText.slice(0, 160),
+      });
+
+      if (!isCurrentRun(runId) || !isScanning) return { accepted: false, reason: "stopped" };
+
+      await pushToWriteQueue(post);
+      duplicateKeys.forEach((key) => seenInPage.add(key));
+
+      return {
+        accepted: true,
+        reason: filter.reason,
+        logEntry: buildScanLogEntry(post, container, {
+          decision: "picked",
+          reason: filter.reason,
+          reasonSource: filter.source,
+          reasonDetail: filter.detail,
+          captureStatus: "pending_save",
+          syncStatus: "pending_queue",
+          matchedReason: filter.reason,
+        }),
+      };
+    } finally {
+      duplicateKeys.forEach((key) => processingInPage.delete(key));
+    }
   }
-}
   async function scanVisibleNow() {
     if (scanBusy) return;
     if (
@@ -1577,9 +1723,10 @@ async function tryResolveBestLeadLink(container, postText, attempts = 6, waitMs 
     const runId = runGeneration;
     try {
       const allContainers = getContainers();
-      const containers = activeSourceMode === "neighborhood"
-        ? allContainers.slice(0, Math.max(1, Number(neighborhoodPostLimit || 20)))
-        : allContainers;
+      const containers =
+        activeSourceMode === "neighborhood"
+          ? allContainers.slice(0, Math.max(1, Number(neighborhoodPostLimit || 20)))
+          : allContainers;
       let scanned = 0;
       let accepted = 0;
       let rejected = 0;
@@ -1605,19 +1752,27 @@ async function tryResolveBestLeadLink(container, postText, attempts = 6, waitMs 
         neighborhoodAcceptedCount += accepted;
       }
       if (!isCurrentRun(runId) || !isScanning) return;
-      chrome.runtime.sendMessage({
-        type: "SCAN_DIAGNOSTICS",
-        diagnostics: { scanned, accepted, rejected, reasons },
-      }, () => {
-        if (chrome.runtime.lastError) {}
-      });
+      chrome.runtime.sendMessage(
+        {
+          type: "SCAN_DIAGNOSTICS",
+          diagnostics: { scanned, accepted, rejected, reasons },
+        },
+        () => {
+          if (chrome.runtime.lastError) {
+          }
+        },
+      );
       if (logs.length) {
-        chrome.runtime.sendMessage({
-          type: "ADD_SCAN_LOGS",
-          logs,
-        }, () => {
-          if (chrome.runtime.lastError) {}
-        });
+        chrome.runtime.sendMessage(
+          {
+            type: "ADD_SCAN_LOGS",
+            logs,
+          },
+          () => {
+            if (chrome.runtime.lastError) {
+            }
+          },
+        );
       }
     } catch (err) {
       derror("[SCAN] failed", err);
@@ -1630,7 +1785,7 @@ async function tryResolveBestLeadLink(container, postText, attempts = 6, waitMs 
     observer = new MutationObserver(
       debounce(() => {
         if (isScanning) scanVisibleNow();
-      }, getObserverDebounceMs())
+      }, getObserverDebounceMs()),
     );
     observer.observe(document.documentElement || document.body, {
       childList: true,
@@ -1670,9 +1825,9 @@ async function tryResolveBestLeadLink(container, postText, attempts = 6, waitMs 
     if (isSearch) return getSearchContainerKey(last, containers.length - 1);
     return cleanText(
       last.getAttribute("data-testid") ||
-      last.id ||
-      extractPostLink(last) ||
-      textFromNode(last).slice(0, 140)
+        last.id ||
+        extractPostLink(last) ||
+        textFromNode(last).slice(0, 140),
     ).slice(0, 200);
   }
   function getScrollProgressSnapshot(isSearch) {
@@ -1685,18 +1840,27 @@ async function tryResolveBestLeadLink(container, postText, attempts = 6, waitMs 
     };
   }
   function hasScrollContentChanged(previousSnapshot, nextSnapshot) {
-    return nextSnapshot.height > previousSnapshot.height ||
+    return (
+      nextSnapshot.height > previousSnapshot.height ||
       nextSnapshot.count > previousSnapshot.count ||
-      (!!nextSnapshot.lastSignature && nextSnapshot.lastSignature !== previousSnapshot.lastSignature);
+      (!!nextSnapshot.lastSignature &&
+        nextSnapshot.lastSignature !== previousSnapshot.lastSignature)
+    );
   }
   function hasPostListChanged(previousSnapshot, nextSnapshot) {
-    return nextSnapshot.count > previousSnapshot.count ||
-      (!!nextSnapshot.lastSignature && nextSnapshot.lastSignature !== previousSnapshot.lastSignature);
+    return (
+      nextSnapshot.count > previousSnapshot.count ||
+      (!!nextSnapshot.lastSignature &&
+        nextSnapshot.lastSignature !== previousSnapshot.lastSignature)
+    );
   }
   function isAtLoadedPageBoundary(previousSnapshot, nextSnapshot, expectedStepPx) {
     const viewportHeight = window.innerHeight || document.documentElement.clientHeight || 0;
     const remainingPx = nextSnapshot.height - (nextSnapshot.scrollY + viewportHeight);
-    const bottomTolerancePx = Math.max(100, Math.min(220, Math.floor((window.innerHeight || 600) * 0.18)));
+    const bottomTolerancePx = Math.max(
+      100,
+      Math.min(220, Math.floor((window.innerHeight || 600) * 0.18)),
+    );
     const actualMovementPx = Math.max(0, nextSnapshot.scrollY - previousSnapshot.scrollY);
     const minimumExpectedMovementPx = Math.max(80, Math.floor(Number(expectedStepPx || 0) * 0.35));
     return remainingPx <= bottomTolerancePx || actualMovementPx < minimumExpectedMovementPx;
@@ -1716,12 +1880,22 @@ async function tryResolveBestLeadLink(container, postText, attempts = 6, waitMs 
       const viewportHeight = window.innerHeight || document.documentElement.clientHeight || 0;
       if (rect.bottom <= 0 || rect.top >= viewportHeight) return false;
       if (rect.bottom < viewportHeight * 0.45) return false;
-      if (node.getAttribute("aria-busy") === "true" && rect.height > viewportHeight * 0.75) return false;
+      if (node.getAttribute("aria-busy") === "true" && rect.height > viewportHeight * 0.75)
+        return false;
       const style = window.getComputedStyle(node);
-      return style.display !== "none" && style.visibility !== "hidden" && Number(style.opacity || 1) > 0;
+      return (
+        style.display !== "none" && style.visibility !== "hidden" && Number(style.opacity || 1) > 0
+      );
     });
   }
-  async function waitForScrollProgress(isSearch, previousSnapshot, baseWaitMs, _stalledRounds, runId, expectedStepPx) {
+  async function waitForScrollProgress(
+    isSearch,
+    previousSnapshot,
+    baseWaitMs,
+    _stalledRounds,
+    runId,
+    expectedStepPx,
+  ) {
     const startedAt = Date.now();
     const minimumWaitMs = Math.max(450, Math.min(1800, Number(baseWaitMs) || 1000));
     const maxWaitMs = Math.max(POST_LOAD_MAX_WAIT_MS, minimumWaitMs * 4);
@@ -1732,11 +1906,19 @@ async function tryResolveBestLeadLink(container, postText, attempts = 6, waitMs 
 
     while (Date.now() - startedAt < maxWaitMs) {
       if (!autoScrollActive || !isCurrentRun(runId)) {
-        return { progressed: false, snapshot: getScrollProgressSnapshot(isSearch), cancelled: true };
+        return {
+          progressed: false,
+          snapshot: getScrollProgressSnapshot(isSearch),
+          cancelled: true,
+        };
       }
       await sleep(POST_LOAD_POLL_MS);
       if (!autoScrollActive || !isCurrentRun(runId)) {
-        return { progressed: false, snapshot: getScrollProgressSnapshot(isSearch), cancelled: true };
+        return {
+          progressed: false,
+          snapshot: getScrollProgressSnapshot(isSearch),
+          cancelled: true,
+        };
       }
 
       const now = Date.now();
@@ -1750,8 +1932,8 @@ async function tryResolveBestLeadLink(container, postText, attempts = 6, waitMs 
       const loaderVisible = isPostLoaderVisible();
       const elapsedMs = now - startedAt;
       const boundaryCheckReady = elapsedMs >= Math.min(600, minimumWaitMs);
-      const atLoadedBoundary = boundaryCheckReady &&
-        isAtLoadedPageBoundary(previousSnapshot, next, expectedStepPx);
+      const atLoadedBoundary =
+        boundaryCheckReady && isAtLoadedPageBoundary(previousSnapshot, next, expectedStepPx);
       if (!waitingForPostLoadSince && (loaderVisible || atLoadedBoundary)) {
         waitingForPostLoadSince = now;
         dlog("[SCROLL] waiting for posts to load", {
@@ -1791,12 +1973,16 @@ async function tryResolveBestLeadLink(container, postText, attempts = 6, waitMs 
   }
   async function runAdaptiveAutoScroll(isSearch, runId) {
     const baseStepPx = isSearch
-      ? (scrollSpeed === "fast" ? Math.max(760, Math.floor(window.innerHeight * 0.9))
-        : scrollSpeed === "slow" ? Math.max(260, Math.floor(window.innerHeight * 0.42))
-        : Math.max(420, Math.floor(window.innerHeight * 0.62)))
-      : (scrollSpeed === "fast" ? Math.max(900, Math.floor(window.innerHeight * 1.05))
-        : scrollSpeed === "slow" ? Math.max(320, Math.floor(window.innerHeight * 0.5))
-        : Math.max(560, Math.floor(window.innerHeight * 0.8)));
+      ? scrollSpeed === "fast"
+        ? Math.max(760, Math.floor(window.innerHeight * 0.9))
+        : scrollSpeed === "slow"
+          ? Math.max(260, Math.floor(window.innerHeight * 0.42))
+          : Math.max(420, Math.floor(window.innerHeight * 0.62))
+      : scrollSpeed === "fast"
+        ? Math.max(900, Math.floor(window.innerHeight * 1.05))
+        : scrollSpeed === "slow"
+          ? Math.max(320, Math.floor(window.innerHeight * 0.5))
+          : Math.max(560, Math.floor(window.innerHeight * 0.8));
     let stalledRounds = 0;
     while (autoScrollActive && isCurrentRun(runId)) {
       if (!isScanning) return;
@@ -1819,7 +2005,14 @@ async function tryResolveBestLeadLink(container, postText, attempts = 6, waitMs 
       const stepPx = Math.max(220, Math.floor(baseStepPx * jitter));
       window.scrollBy(0, stepPx);
 
-      const progress = await waitForScrollProgress(isSearch, before, scrollDelayMs, stalledRounds, runId, stepPx);
+      const progress = await waitForScrollProgress(
+        isSearch,
+        before,
+        scrollDelayMs,
+        stalledRounds,
+        runId,
+        stepPx,
+      );
       if (progress.cancelled) return;
       if (progress.progressed) {
         stalledRounds = 0;
@@ -1890,9 +2083,11 @@ async function tryResolveBestLeadLink(container, postText, attempts = 6, waitMs 
     }
     lastScrollActionAt = Date.now();
     startObserver();
-    hydratePendingWriteQueue().then(() => {
-      if (writeQueue.length) scheduleWriteFlush();
-    }).catch((err) => derror("[WRITE] hydrate failed", err));
+    hydratePendingWriteQueue()
+      .then(() => {
+        if (writeQueue.length) scheduleWriteFlush();
+      })
+      .catch((err) => derror("[WRITE] hydrate failed", err));
     scanVisibleNow();
     scanInterval = setInterval(() => {
       if (isScanning) scanVisibleNow();
@@ -1979,5 +2174,4 @@ async function tryResolveBestLeadLink(container, postText, attempts = 6, waitMs 
       return;
     }
   });
-
 })();

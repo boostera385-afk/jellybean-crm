@@ -20,7 +20,7 @@
 
     if (typeof obj === "string") {
       const matches = obj.match(
-        /https?:\/\/(?:www\.)?(?:[\w-]+\.)?nextdoor\.com\/p\/[A-Za-z0-9_-]+(?:\?[^"'\\s<>]*)?/gi
+        /https?:\/\/(?:www\.)?(?:[\w-]+\.)?nextdoor\.com\/p\/[A-Za-z0-9_-]+(?:\?[^"'\\s<>]*)?/gi,
       );
       if (matches) found.push(...matches);
       return found;
@@ -61,7 +61,7 @@
         type: "ND_POST_URLS_FOUND",
         urls: cleanUrls,
       },
-      "*"
+      "*",
     );
   }
 
@@ -81,9 +81,15 @@
       const ct = clone.headers.get("content-type") || "";
 
       if (ct.includes("application/json")) {
-        clone.json().then(inspectPayload).catch(() => {});
+        clone
+          .json()
+          .then(inspectPayload)
+          .catch(() => {});
       } else {
-        clone.text().then(inspectPayload).catch(() => {});
+        clone
+          .text()
+          .then(inspectPayload)
+          .catch(() => {});
       }
     } catch {}
 
