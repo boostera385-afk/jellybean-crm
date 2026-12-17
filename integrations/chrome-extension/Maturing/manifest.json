@@ -1,0 +1,45 @@
+{
+  "manifest_version": 3,
+  "name": "Maturing",
+  "version": "0.2.0",
+  "description": "Human-reviewed Nextdoor and TruePeopleSearch lookup companion for JellyBean CRM.",
+  "permissions": ["tabs", "storage", "sidePanel"],
+  "host_permissions": [
+    "https://jellybean-crm.lovable.app/*",
+    "http://localhost/*",
+    "http://127.0.0.1/*",
+    "https://*.nextdoor.com/*",
+    "https://www.truepeoplesearch.com/*"
+  ],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://jellybean-crm.lovable.app/*",
+        "http://localhost/*",
+        "http://127.0.0.1/*"
+      ],
+      "js": ["crm.js"]
+    },
+    {
+      "matches": ["https://*.nextdoor.com/*", "https://www.truepeoplesearch.com/*"],
+      "js": ["lookup.js"]
+    }
+  ],
+  "action": {
+    "default_title": "Maturing",
+    "default_icon": {
+      "16": "maturing-icon-16.png",
+      "32": "maturing-icon-32.png",
+      "48": "maturing-icon-48.png",
+      "128": "maturing-icon-128.png"
+    }
+  },
+  "side_panel": { "default_path": "sidepanel.html" },
+  "icons": {
+    "16": "maturing-icon-16.png",
+    "32": "maturing-icon-32.png",
+    "48": "maturing-icon-48.png",
+    "128": "maturing-icon-128.png"
+  }
+}
