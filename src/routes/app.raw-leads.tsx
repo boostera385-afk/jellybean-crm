@@ -2334,7 +2334,7 @@ function PeopleLookupLink({
       href={href}
       target="_blank"
       rel="noreferrer noopener"
-      title="Opens a TruePeopleSearch search prefilled with this name and the poster's city"
+      title="Opens a TruePeopleSearch search prefilled with the first and last name and the poster's city (or state when the city is unsure)"
       className={cn("flex items-center gap-1 text-primary hover:underline", className)}
     >
       <Search className={iconClassName} /> {label}
