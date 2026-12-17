@@ -56,6 +56,22 @@ likely in service. About 33% of Yes leads end forwarded, 62% end not found and
 - Leads that show only a first name and last initial ("Jane D.") are claimed
   last and carry a **Last initial only** badge. About 96% of them end not
   found, so work them after full-name leads.
+- Leads that have a phone already are claimed first.
+
+### Set aside (automatic)
+
+Yes leads with no phone that the CRM can't work are moved to the **Set aside**
+tab instead of the queue, with the reason on the lead:
+
+- **Sponsored:** the "neighborhood" is a sponsor line ("Sponsored by …"), so it
+  is an ad, not a neighbor.
+- **Business:** the name is a business or public body (LLC, Roofing, City of,
+  Police and similar words, or digits).
+- **Initial only:** first name and last initial only ("Jane D.").
+
+In the 30 days checked, 2,177 Yes leads matched and only 19 of them were ever
+forwarded. A set-aside lead is never deleted: open it and press **Back to
+queue** to work it anyway. Leads that already have a phone are never set aside.
 
 ### 1. Read the post (manual, assisted)
 
@@ -87,12 +103,19 @@ The CRM now does most of this before you open the lead:
   every night at 03:35 UTC and only keeps a city when at least 80% of that
   neighborhood's leads were in it.
 - **Name quality.** First name + last initial gets the badge (see Claim).
+- **Numbers on file for the same name.** When the lead has no phone, the dialog
+  lists up to 3 numbers forwarded before for the same name in the same state,
+  with the earlier lead's area and date. Nothing is filled in by itself: press a
+  number to use it, then check it. When more than 3 different numbers match, the
+  name is too common and nothing is shown.
 
 ### 4. Search TruePeopleSearch (manual, assisted)
 
 - Press **Search** next to the name. It opens TruePeopleSearch with the name and
   the poster's city filled in: the neighborhood when it is "City, ST", then
   Poster City, then the extension's Account Area.
+- **Open post and lookup** (Alt+O) opens the Nextdoor post and the search
+  together.
 - **Kept manual on purpose.** TruePeopleSearch does not allow automated
   searching and uses bot checks. Do not use macro or auto-click extensions
   (UI.Vision, iMacros, Tampermonkey and similar) on it.
@@ -110,6 +133,13 @@ When the search shows several people, check in this order:
 5. **Still two or more equally good matches:** mark **Not found** rather than
    guess. A wrong number costs CS a call and the customer a bad first contact.
 
+**Paste helper.** Select the search results page (Ctrl+A, Ctrl+C) and paste it
+into **Paste results** in the dialog. The CRM reads the people, their ages,
+places and phones, and ranks them against the lead's name and city as
+**Strong**, **Possible** or **Weak**, with the reasons (same last name, same
+city and so on). Press a phone to put it in the phone box. Nothing is sent
+anywhere and nothing is filled by itself; the pick is still yours.
+
 ### 6. Check the number (manual, assisted)
 
 - The Forward dialog now warns when a number **cannot be a real US number**:
@@ -123,9 +153,13 @@ When the search shows several people, check in this order:
   Google Voice". VoIP, landline and invalid results show in amber. Each number
   is checked once and remembered for 180 days, so checking it again costs
   nothing.
-- Veriphone **cannot tell whether a phone is switched on or in service**; no
-  free service can. Treat the result as a hint about the kind of line. Keep
-  using the site you use today if you need more.
+- The same button also asks **IPQualityScore** whether the line is **active**,
+  for example "Active · high confidence" or "Not active". The confidence shown
+  is the one IPQualityScore returns; the CRM never makes one up. When it can't
+  tell, the dialog says so. Each number is checked once and remembered for 30
+  days.
+- Veriphone **cannot tell whether a phone is switched on or in service**; the
+  IPQualityScore part of the check covers that. Treat both as hints, not proof.
 - The check only runs when someone presses the button, because the free plan
   allows about 1,000 checks a month and the team forwards about 1,000 leads a
   week. When the month's checks are used up the button says so and the rest of
@@ -143,9 +177,42 @@ When the search shows several people, check in this order:
    repository. Without it, Check line says the check isn't set up and nothing
    else changes.
 
+#### Setting up the IPQualityScore key (admin, once)
+
+1. Create a free account at ipqualityscore.com and copy the API key from its
+   account settings.
+2. In the same **Edge Functions → Secrets** page, add a secret named
+   `IPQS_API_KEY` with that key. Optional: add `IPQS_MONTHLY_LIMIT` with your
+   plan's monthly lookups (default 1000).
+3. The key stays on the server and is never logged. Without it, the active-line
+   part of Check line says it isn't set up and the Veriphone part still works.
+
 ### Forward
 
 - Press **Forward**. The lead moves to CS with the number.
+
+### Keyboard shortcuts and next lead
+
+| Keys  | Action                       |
+| ----- | ---------------------------- |
+| Alt+F | Forward                      |
+| Alt+N | Not found                    |
+| Alt+D | Duplicate                    |
+| Alt+W | Wrong                        |
+| Alt+O | Open the post and the search |
+
+Tick **Open next lead** in the dialog to open the next lead in the list after
+Not found, Wrong or Duplicate. The choice is remembered in the browser.
+
+### JellyJar 7.4.0 (capture clean-up)
+
+- Names are cleaned before they are sent: "Jane Doe · 2h ago" or a name glued
+  to a "City, ST" becomes "Jane Doe". The server does the same clean-up, and
+  keeps the original under "Account Name (as captured)".
+- Sponsored posts are skipped and logged as "sponsored_post".
+- A run can't start without the **Account area** (the city the profile
+  searches). About 57% of captures in the last 14 days had none, which left the
+  lookup without a city. Reload the extension after updating.
 
 ---
 
@@ -180,11 +247,15 @@ found.
 | TruePeopleSearch lookup         | manual, prefilled link                   | site forbids automated searching, uses bot checks |
 | Picking the person              | manual                                   | needs judgment; checklist above                   |
 | Line type and carrier           | on demand (Check line)                   | Veriphone free plan, cached, capped per month     |
-| Number in service               | manual                                   | no free service can tell this                     |
+| Number in service               | on demand (Check line)                   | IPQualityScore free plan, cached, capped          |
+| Ads, businesses, initial-only   | set aside automatically                  | this change; Back to queue undoes it              |
+| Numbers for the same name       | suggested, never auto-filled             | this change                                       |
+| Picking from search results     | ranked from pasted results               | paste helper, this change                         |
 
 ## Next improvements
 
-Ranked by expected time saved; none built yet.
+Ranked by expected time saved; none built yet. Smaller claim batches and a
+"next lead" option are partly covered by Open next lead.
 
 1. **Profile links from JellyJar search cards.** Turns on phone reuse by
    profile, which exists in the webhook but never fires because search-mode
@@ -216,3 +287,17 @@ Ranked by expected time saved; none built yet.
   `supabase/migrations/20261217113114_phone_line_checks.sql` (service role
   only). Monthly cap counts this table's rows checked since the start of the
   UTC month.
+- Set aside, suggestions and claim order:
+  `supabase/migrations/20261217140000_maturing_set_aside_and_number_suggestions.sql`
+  - New category `set_aside` on `raw_lead_cache` (check constraint, counts,
+    reports). Reason from `private.raw_lead_set_aside_reason`, set by
+    `private.tg_raw_lead_cache_set_aside` (BEFORE INSERT OR UPDATE OF lead),
+    saved as data "Set Aside Reason".
+  - `public.raw_lead_phone_suggestions(p_raw_id)`: up to 3 numbers forwarded for
+    the same name key and state, bad CS outcomes excluded.
+  - `public.phone_active_checks`: IPQualityScore cache (service role only).
+- Active-line check: Edge Function `supabase/functions/ipqs-check`, helpers in
+  `supabase/functions/_shared/ipqs.ts`. The key is part of the request URL, so
+  the URL is never logged.
+- Paste helper: `src/lib/people-match.ts`. Capture clean-up:
+  `src/lib/capture-cleanup.ts`, used by `src/lib/nextdoor-leads-webhook.ts`.

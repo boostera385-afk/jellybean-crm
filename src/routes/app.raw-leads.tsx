@@ -67,6 +67,8 @@ import {
   UserPlus,
   Layers,
   ChevronDown,
+  ClipboardPaste,
+  Undo2,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
@@ -104,6 +106,7 @@ const DraftsDialog = lazy(() =>
 
 import { canonicalizeLeadLink, extractNextdoorPostId } from "@/lib/lead-link-canonicalizer";
 import { buildPeopleLookupUrl, isInitialOnlyName } from "@/lib/people-lookup";
+import { parsePastedPeople, rankPeople } from "@/lib/people-match";
 import { usPhoneProblem } from "@/lib/phone-validity";
 import { formatCsPipelineShortDate } from "@/lib/cs-pipeline-time";
 import { type RawLeadCursor } from "@/lib/raw-leads-keyset";
@@ -145,7 +148,7 @@ type Row = Record<string, string> & {
   "Incog Account"?: string;
 };
 
-type Category = "forwarded" | "not_found" | "wrong" | "duplicate";
+type Category = "forwarded" | "not_found" | "wrong" | "duplicate" | "set_aside";
 type LeadDecision = "yes" | "no";
 type Action = { category?: Category | null; lead?: LeadDecision | null; phone?: string | null };
 type CacheEntry = {
@@ -653,7 +656,7 @@ function Inner() {
     typeof window === "undefined" ? "" : `${window.location.origin}/api/public/nextdoor-leads`;
 
   const [tab, setTab] = useState<
-    "new" | "forwarded" | "not_found" | "wrong" | "duplicate" | "assigned_myself"
+    "new" | "forwarded" | "not_found" | "wrong" | "duplicate" | "set_aside" | "assigned_myself"
   >("new");
   const [queryInput, setQueryInput] = useState("");
   const [query, setQuery] = useState("");
@@ -821,6 +824,7 @@ function Inner() {
         not_found: number;
         wrong: number;
         duplicate: number;
+        set_aside?: number;
         assigned_myself: number;
       },
     staleTime: 20_000,
@@ -1121,6 +1125,7 @@ function Inner() {
     not_found: 0,
     wrong: 0,
     duplicate: 0,
+    set_aside: 0,
     assigned_myself: 0,
   };
   // Removed totalCount and totalPages since keyset pagination does not use exact counts
@@ -1152,6 +1157,33 @@ function Inner() {
   }, [actions, currentUserId, entries, rawLeadSort]);
 
   const shownRows = visible;
+
+  // "Open the next lead" after Not found / Duplicate / Wrong post, so an
+  // operator can work through a page without going back to the list.
+  const [autoNext, setAutoNext] = useState(false);
+  useEffect(() => {
+    try {
+      setAutoNext(window.localStorage.getItem("raw-leads.auto-next") === "1");
+    } catch {
+      // storage unavailable; keep the default
+    }
+  }, []);
+  const changeAutoNext = useCallback((value: boolean) => {
+    setAutoNext(value);
+    try {
+      window.localStorage.setItem("raw-leads.auto-next", value ? "1" : "0");
+    } catch {
+      // storage unavailable; the choice lasts until reload
+    }
+  }, []);
+  const leadAfter = useCallback(
+    (current: CacheEntry): CacheEntry | null => {
+      if (!autoNext) return null;
+      const index = shownRows.findIndex((row) => row.row_key === current.row_key);
+      return index >= 0 ? (shownRows[index + 1] ?? null) : null;
+    },
+    [autoNext, shownRows],
+  );
 
   // Only feed AI rows that haven't been classified yet (no sheet Lead value
   // AND no user/AI override), so each click marches through the next 50.
@@ -1405,6 +1437,7 @@ function Inner() {
                 ["not_found", "Number not found", tabCounts.not_found],
                 ["duplicate", "Duplicate", tabCounts.duplicate],
                 ["wrong", "Wrong posts", tabCounts.wrong],
+                ["set_aside", "Set aside", tabCounts.set_aside ?? 0],
                 ["assigned_myself", "Assigned Myself", tabCounts.assigned_myself],
               ] as const
             ).map(([k, label, n]) => (
@@ -1430,6 +1463,7 @@ function Inner() {
                     (k === "wrong" || k === "duplicate") && "bg-destructive",
                     k === "assigned_myself" && "bg-primary",
                     k === "new" && "bg-primary-glow",
+                    k === "set_aside" && "bg-muted-foreground",
                   )}
                 />
                 {label}
@@ -2196,26 +2230,37 @@ function Inner() {
       {/* Lead detail dialog */}
       {detailFor && (
         <LeadDetailDialog
+          key={detailFor.row_key}
           entry={detailFor}
           onClose={() => setDetailFor(null)}
           onLeadChange={async (lead) => {
             await updateAction(detailFor.row_key, { lead });
             toast.success(`Marked as ${lead === "yes" ? "Yes" : "No"}`);
           }}
+          autoNext={autoNext}
+          onAutoNextChange={changeAutoNext}
           onNotFound={async () => {
+            const next = leadAfter(detailFor);
             await updateAction(detailFor.row_key, { category: "not_found" });
-            setDetailFor(null);
+            setDetailFor(next);
             toast.success("Moved to Number not found");
           }}
           onWrong={async () => {
+            const next = leadAfter(detailFor);
             await updateAction(detailFor.row_key, { category: "wrong" });
-            setDetailFor(null);
+            setDetailFor(next);
             toast.success("Marked as wrong post");
           }}
           onDuplicate={async () => {
+            const next = leadAfter(detailFor);
             await updateAction(detailFor.row_key, { category: "duplicate" });
-            setDetailFor(null);
+            setDetailFor(next);
             toast.success("Moved to Duplicate");
+          }}
+          onBackToQueue={async () => {
+            await updateAction(detailFor.row_key, { category: null });
+            setDetailFor(null);
+            toast.success("Back in the queue");
           }}
           onForward={async (phone, secondPhone) => {
             await updateAction(detailFor.row_key, { phone });
@@ -2342,6 +2387,42 @@ function PeopleLookupLink({
   );
 }
 
+const SET_ASIDE_REASONS: Record<string, string> = {
+  initial_only: "the name has only a last initial",
+  business: "the poster looks like a business or public office",
+  sponsored: "it is a sponsored post",
+};
+
+type PhoneSuggestion = {
+  phone: string;
+  customer_name: string | null;
+  main_area: string | null;
+  forwarded_at: string | null;
+  cs_status: string | null;
+};
+
+type LineCheckView = { label: string; warn: boolean };
+
+function lineCheckMessage(
+  provider: "Veriphone" | "IPQualityScore",
+  data: unknown,
+  failed: boolean,
+): LineCheckView {
+  const answer = (data ?? {}) as { status?: string; label?: string; warn?: boolean };
+  if (failed) return { label: `${provider} isn't available right now`, warn: true };
+  if (answer.status === "checked" && answer.label)
+    return { label: answer.label, warn: Boolean(answer.warn) };
+  if (answer.status === "not_configured")
+    return { label: `${provider} isn't set up yet (no key)`, warn: true };
+  if (answer.status === "limit_reached")
+    return { label: `This month's free ${provider} checks are used up`, warn: true };
+  if (answer.status === "key_rejected")
+    return { label: `${provider} didn't accept the saved key`, warn: true };
+  if (answer.status === "invalid_format")
+    return { label: "This isn't a full US number", warn: true };
+  return { label: `${provider} isn't available right now`, warn: true };
+}
+
 function LeadDetailDialog({
   entry,
   onClose,
@@ -2350,6 +2431,9 @@ function LeadDetailDialog({
   onDuplicate,
   onForward,
   onLeadChange,
+  onBackToQueue,
+  autoNext,
+  onAutoNextChange,
 }: {
   entry: CacheEntry;
   onClose: () => void;
@@ -2358,6 +2442,9 @@ function LeadDetailDialog({
   onDuplicate: () => void | Promise<void>;
   onForward: (phone: string, secondPhone: string) => void | Promise<void>;
   onLeadChange: (lead: "yes" | "no") => void | Promise<void>;
+  onBackToQueue: () => void | Promise<void>;
+  autoNext: boolean;
+  onAutoNextChange: (value: boolean) => void;
 }) {
   const r = entry.data;
   const capturedAtPkt = formatCapturedDateTimePkt(entry);
@@ -2392,37 +2479,77 @@ function LeadDetailDialog({
 
   const [lineCheck, setLineCheck] = useState<{
     digits: string;
-    label: string;
-    warn: boolean;
+    line: LineCheckView;
+    active: LineCheckView;
   } | null>(null);
   const [lineCheckBusy, setLineCheckBusy] = useState(false);
   const canCheckLine = phoneDigits.length === 10 && !usPhoneProblem(phone);
   const shownLineCheck = lineCheck && lineCheck.digits === phoneDigits ? lineCheck : null;
 
+  // Line type and carrier from Veriphone, and whether the line is active from
+  // IPQualityScore. Both are cached server-side, so a repeat check is free.
   async function handleCheckLine() {
     setLineCheckBusy(true);
     try {
-      const { data, error } = await supabase.functions.invoke("veriphone-check", {
-        body: { phone },
+      const [line, active] = await Promise.all([
+        supabase.functions.invoke("veriphone-check", { body: { phone } }),
+        supabase.functions.invoke("ipqs-check", { body: { phone } }),
+      ]);
+      setLineCheck({
+        digits: phoneDigits,
+        line: lineCheckMessage("Veriphone", line.data, Boolean(line.error)),
+        active: lineCheckMessage("IPQualityScore", active.data, Boolean(active.error)),
       });
-      const answer = (data ?? {}) as { status?: string; label?: string; warn?: boolean };
-      let label: string;
-      let warn = true;
-      if (error) label = "The line check isn't available right now";
-      else if (answer.status === "checked" && answer.label) {
-        label = answer.label;
-        warn = Boolean(answer.warn);
-      } else if (answer.status === "not_configured")
-        label = "The line check isn't set up yet (no Veriphone key)";
-      else if (answer.status === "limit_reached")
-        label = "This month's free Veriphone checks are used up";
-      else if (answer.status === "key_rejected") label = "Veriphone didn't accept the saved key";
-      else if (answer.status === "invalid_format") label = "This isn't a full US number";
-      else label = "The line check isn't available right now";
-      setLineCheck({ digits: phoneDigits, label, warn });
     } finally {
       setLineCheckBusy(false);
     }
+  }
+
+  // Numbers on earlier forwarded leads with the same full name in the same
+  // state. Names repeat, so these are only offered, never filled in.
+  const suggestionsQuery = useQuery({
+    queryKey: ["raw-lead-phone-suggestions", entry.id],
+    enabled: Boolean(entry.id) && !entry.phone,
+    staleTime: 5 * 60_000,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc(
+        "raw_lead_phone_suggestions" as never,
+        { p_raw_id: entry.id } as never,
+      );
+      if (error) throw error;
+      return ((data ?? []) as PhoneSuggestion[]).filter((s) => s.phone);
+    },
+  });
+  const suggestions = suggestionsQuery.data ?? [];
+
+  // Paste-in helper for TruePeopleSearch results.
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const [pasted, setPasted] = useState("");
+  const ranked = useMemo(
+    () =>
+      rankPeople(parsePastedPeople(pasted), {
+        name: r["Account Name"],
+        neighborhood: r["Sub Area / Neighborhood"],
+        posterCity: r["Poster City"],
+        accountArea: r["Account Area"],
+      }).slice(0, 5),
+    [pasted, r],
+  );
+
+  const lookupHref = buildPeopleLookupUrl({
+    name: r["Account Name"],
+    neighborhood: r["Sub Area / Neighborhood"],
+    posterCity: r["Poster City"],
+    accountArea: r["Account Area"],
+  });
+  function openPostAndLookup() {
+    // Two tabs from one click. The browser may ask once to allow pop-ups.
+    if (r["Lead Link"]) window.open(r["Lead Link"], "_blank", "noopener,noreferrer");
+    if (lookupHref) window.open(lookupHref, "_blank", "noopener,noreferrer");
+  }
+
+  function takePhone(value: string) {
+    setPhone(formatPhoneInput(value));
   }
 
   async function handleNotFound() {
@@ -2501,6 +2628,21 @@ function LeadDetailDialog({
         className="max-w-2xl max-h-[90vh] overflow-y-auto"
         aria-describedby={undefined}
         onInteractOutside={(e) => e.preventDefault()}
+        onKeyDown={(e) => {
+          // Alt + letter, so typing in the phone box never triggers one.
+          if (!e.altKey || e.ctrlKey || e.metaKey || busy) return;
+          const action: Record<string, () => void> = {
+            KeyN: () => void handleNotFound(),
+            KeyF: () => void handleForward(),
+            KeyD: () => void handleDuplicate(),
+            KeyW: () => void handleWrong(),
+            KeyO: openPostAndLookup,
+          };
+          const run = action[e.code];
+          if (!run) return;
+          e.preventDefault();
+          run();
+        }}
       >
         <DialogHeader>
           <DialogTitle>Lead Details</DialogTitle>
@@ -2513,6 +2655,30 @@ function LeadDetailDialog({
               <div className="text-destructive/90">
                 {entry.duplicate_reason || "This post ID already exists in the system."}
               </div>
+            </div>
+          )}
+
+          {entry.category === "set_aside" && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/40 px-3 py-2 text-[12px]">
+              <div>
+                <div className="font-semibold">Set aside automatically</div>
+                <div className="text-muted-foreground">
+                  The number is rarely found because{" "}
+                  {SET_ASIDE_REASONS[r["Set Aside Reason"] ?? ""] ?? "of how the post looks"}.
+                  Forward it if you find one.
+                </div>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-7 px-2 text-[11px]"
+                disabled={busy}
+                onClick={() => void onBackToQueue()}
+              >
+                <Undo2 className="mr-1 h-3.5 w-3.5" />
+                Back to queue
+              </Button>
             </div>
           )}
 
@@ -2608,12 +2774,137 @@ function LeadDetailDialog({
             className="text-[12px]"
             iconClassName="h-3.5 w-3.5"
           />
+          {r["Lead Link"] && lookupHref && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-7 px-2 text-[11px]"
+              onClick={openPostAndLookup}
+              title="Opens the post and the TruePeopleSearch search in two tabs (Alt+O)"
+            >
+              <ExternalLink className="mr-1 h-3.5 w-3.5" />
+              Open post and lookup
+            </Button>
+          )}
           {entry.phone && r["Phone Source"] && (
             <div className="rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-[12px]">
               Phone <span className="font-medium">{formatPhone(entry.phone)}</span> filled in from{" "}
               {r["Phone Source"].toLowerCase()} — check it before forwarding.
             </div>
           )}
+          {suggestions.length > 0 && (
+            <div className="rounded-md border px-3 py-2 text-[12px]">
+              <div className="mb-1 font-medium">
+                Earlier leads with the same name in the same state
+              </div>
+              <div className="space-y-1">
+                {suggestions.map((s) => (
+                  <div key={s.phone} className="flex flex-wrap items-center gap-2">
+                    <span className="font-medium tabular-nums">{s.phone}</span>
+                    <span className="text-muted-foreground">
+                      {[s.customer_name, s.main_area].filter(Boolean).join(", ")}
+                      {s.forwarded_at ? ` · ${formatCsPipelineShortDate(s.forwarded_at)}` : ""}
+                    </span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-6 px-2 text-[11px]"
+                      onClick={() => takePhone(s.phone)}
+                    >
+                      Use
+                    </Button>
+                  </div>
+                ))}
+              </div>
+              <div className="mt-1 text-[11px] text-muted-foreground">
+                Could be a different person with the same name. Check before forwarding.
+              </div>
+            </div>
+          )}
+
+          <div className="rounded-md border px-3 py-2 text-[12px]">
+            <button
+              type="button"
+              className="inline-flex items-center gap-1.5 font-medium text-primary hover:underline"
+              onClick={() => setPasteOpen((open) => !open)}
+            >
+              <ClipboardPaste className="h-3.5 w-3.5" />
+              {pasteOpen ? "Hide" : "Paste"} TruePeopleSearch results to rank them
+            </button>
+            {pasteOpen && (
+              <div className="mt-2 space-y-2">
+                <Textarea
+                  value={pasted}
+                  onChange={(e) => setPasted(e.target.value)}
+                  placeholder="On the TruePeopleSearch tab press Ctrl+A, then Ctrl+C, and paste here"
+                  className="min-h-[72px] text-[12px]"
+                />
+                {pasted.trim() && ranked.length === 0 && (
+                  <div className="text-muted-foreground">
+                    No people or numbers found in that text.
+                  </div>
+                )}
+                {ranked.map((person, index) => (
+                  <div
+                    key={`${person.name}-${index}`}
+                    className="rounded border bg-muted/30 px-2 py-1.5"
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={cn(
+                          "rounded-full px-1.5 py-0.5 text-[10.5px] font-medium",
+                          person.label === "Strong" && "bg-success/15 text-success",
+                          person.label === "Possible" &&
+                            "bg-warning/15 text-amber-700 dark:text-amber-300",
+                          person.label === "Weak" && "bg-muted text-muted-foreground",
+                        )}
+                      >
+                        {person.label} match
+                      </span>
+                      <span className="font-medium">{person.name || "Numbers on the page"}</span>
+                      {person.age && (
+                        <span className="text-muted-foreground">Age {person.age}</span>
+                      )}
+                      {person.places[0] && (
+                        <span className="text-muted-foreground">{person.places[0]}</span>
+                      )}
+                    </div>
+                    {person.reasons.length > 0 && (
+                      <div className="text-[11px] text-muted-foreground">
+                        {person.reasons.join(" · ")}
+                      </div>
+                    )}
+                    {person.phones.length > 0 ? (
+                      <div className="mt-1 flex flex-wrap gap-1.5">
+                        {person.phones.map((p) => (
+                          <Button
+                            key={p.digits}
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-6 px-2 text-[11px]"
+                            onClick={() => takePhone(p.formatted)}
+                            title={
+                              usPhoneProblem(p.formatted) ?? "Put this number in the phone box"
+                            }
+                          >
+                            {p.formatted}
+                            {p.kind ? ` · ${p.kind}` : ""}
+                          </Button>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="text-[11px] text-muted-foreground">
+                        No numbers in what you pasted; open this person's details and paste again.
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
 
           <div className="pt-2 border-t grid grid-cols-2 gap-3 min-w-0">
             <div>
@@ -2657,22 +2948,24 @@ function LeadDetailDialog({
                     className="h-7 px-2 text-[11px]"
                     disabled={lineCheckBusy}
                     onClick={handleCheckLine}
-                    title="Line type and carrier from Veriphone. It can't tell whether the phone is switched on."
+                    title="Line type and carrier from Veriphone, and whether the line is active from IPQualityScore"
                   >
                     {lineCheckBusy && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}
                     Check line
                   </Button>
-                  {shownLineCheck && (
-                    <span
-                      className={
-                        shownLineCheck.warn
-                          ? "text-[11.5px] text-amber-700 dark:text-amber-300"
-                          : "text-[11.5px] text-muted-foreground"
-                      }
-                    >
-                      {shownLineCheck.label}
-                    </span>
-                  )}
+                  {shownLineCheck &&
+                    [shownLineCheck.line, shownLineCheck.active].map((view, i) => (
+                      <span
+                        key={i}
+                        className={
+                          view.warn
+                            ? "text-[11.5px] text-amber-700 dark:text-amber-300"
+                            : "text-[11.5px] text-muted-foreground"
+                        }
+                      >
+                        {view.label}
+                      </span>
+                    ))}
                 </div>
               )}
               {duplicateQuery.isFetching && (
@@ -2748,17 +3041,24 @@ function LeadDetailDialog({
 
         <DialogFooter className="flex-col-reverse sm:flex-row sm:justify-between gap-2">
           <div className="flex gap-2">
-            <Button variant="outline" onClick={handleNotFound} disabled={busy}>
+            <Button variant="outline" onClick={handleNotFound} disabled={busy} title="Alt+N">
               <PhoneOff className="h-4 w-4 mr-2" />
               Number not found
             </Button>
-            <Button variant="outline" onClick={handleDuplicate} disabled={busy}>
+            <Button variant="outline" onClick={handleDuplicate} disabled={busy} title="Alt+D">
               <Copy className="h-4 w-4 mr-2" />
               Duplicate
             </Button>
-            <Button variant="ghost" onClick={handleWrong} disabled={busy}>
+            <Button variant="ghost" onClick={handleWrong} disabled={busy} title="Alt+W">
               Wrong post
             </Button>
+            <label
+              className="flex items-center gap-1.5 text-[11.5px] text-muted-foreground"
+              title="After Not found, Duplicate or Wrong post, open the next lead in the list"
+            >
+              <Checkbox checked={autoNext} onCheckedChange={(v) => onAutoNextChange(v === true)} />
+              Open next lead
+            </label>
           </div>
           <div className="flex gap-2">
             <Button
@@ -2772,7 +3072,7 @@ function LeadDetailDialog({
             >
               Close
             </Button>
-            <Button onClick={handleForward} disabled={busy}>
+            <Button onClick={handleForward} disabled={busy} title="Alt+F">
               {busy ? (
                 <Loader2 className="h-4 w-4 animate-spin mr-2" />
               ) : (

@@ -1074,6 +1074,13 @@ async function startStopRun() {
     const running = !!(state.autoState && state.autoState.running);
     const paused = !!(state.autoState && state.autoState.paused);
     const action = running ? "stop" : paused ? "continue" : "start";
+    // Every capture is saved with this profile's Account area, and the CRM
+    // uses it to find the poster's city. Ask for it before a new run.
+    if (action === "start" && !cleanText(state.config && state.config.accountArea)) {
+      setStatus("Add the Account area (the city this profile searches, like Austin, TX) before starting.", "error");
+      if (els.accountArea) els.accountArea.focus();
+      return;
+    }
     setStatus(`${action === "continue" ? "Continuing" : action === "stop" ? "Stopping" : "Starting"} run...`, "info");
 
     const response = await sendMessage({

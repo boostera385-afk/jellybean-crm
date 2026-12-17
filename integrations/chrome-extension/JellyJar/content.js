@@ -438,6 +438,26 @@
       .replace(/^(avatar for\s+)/i, "")
       .trim();
   }
+  // Some search cards glue the place, the time and the post onto the name
+  // ("Jane D. Austin, TX · 2 hr ago Need a…"). Keep only the name part.
+  function cleanAuthorName(authorText) {
+    const original = cleanText(authorText || "");
+    let name = original.split(/\s*[·•]\s*/)[0] || "";
+    name = name
+      .replace(/\s+(?:\d+\s*(?:s|sec|secs|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days|w|wk|wks|week|weeks|mo|mos|month|months|y|yr|yrs|year|years)\s+ago|just now|yesterday)\b.*$/i, "")
+      .trim();
+    if (name !== original) {
+      const withoutPlace = name
+        .replace(/\s+[A-Z][a-z][A-Za-z.'’-]*(?:\s+[A-Z][a-z][A-Za-z.'’-]*){0,3},\s*[A-Z]{2}$/, "")
+        .trim();
+      if (withoutPlace) name = withoutPlace;
+    }
+    return name || original;
+  }
+  // Paid ads show "Sponsored by …" where the neighborhood goes.
+  function isSponsoredArea(areaText) {
+    return /^sponsored\b/i.test(cleanText(areaText || ""));
+  }
   function sanitizeSubArea(areaText, authorText) {
     const area = cleanText(areaText || "");
     const author = cleanText(authorText || "");
@@ -1292,7 +1312,7 @@ async function tryResolveBestLeadLink(container, postText, attempts = 6, waitMs 
       : extractTimeInfo(container);
     const postText = isSearch ? extractSearchPostText(searchScope) : extractPostText(container);
     return {
-      accountName: author,
+      accountName: cleanAuthorName(author),
       subArea: subArea,
       postDateTime: cleanText(timeInfo.label),
       timestampIso: cleanText(timeInfo.iso),
@@ -1384,6 +1404,22 @@ async function tryResolveBestLeadLink(container, postText, attempts = 6, waitMs 
         decision: "skipped",
         reason: "empty_text",
         reasonSource: "empty_text",
+        captureStatus: "not_captured",
+        syncStatus: "not_applicable",
+      }),
+    };
+  }
+
+  // A sponsored post is a business ad, not a neighbor asking for help.
+  if (isSponsoredArea(base.subArea)) {
+    dwarn("[SCAN_SKIP] sponsored_post");
+    return {
+      accepted: false,
+      reason: "sponsored_post",
+      logEntry: buildScanLogEntry(base, container, {
+        decision: "skipped",
+        reason: "sponsored_post",
+        reasonSource: "sponsored_post",
         captureStatus: "not_captured",
         syncStatus: "not_applicable",
       }),

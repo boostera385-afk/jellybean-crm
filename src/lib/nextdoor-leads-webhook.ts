@@ -9,6 +9,7 @@ const CORS_HEADERS: Record<string, string> = {
 import { extractNextdoorPostId, canonicalizeLeadLink } from "./lead-link-canonicalizer";
 import { formatPhone } from "./crm-lite";
 import { extractPostPhone } from "./post-phone";
+import { cleanCapture } from "./capture-cleanup";
 
 const SCHEMA_VERSION = "2026-04-08.nd.v1";
 
@@ -79,8 +80,10 @@ function toSheetRow(row: ExtRow): Record<string, string> {
   return {
     ...captureSource(row),
     ...(profileLink ? { "Profile Link": profileLink } : {}),
-    "Account Name": row.accountName || (row["Account Name"] as string) || "",
-    "Sub Area / Neighborhood": row.subArea || (row["Sub Area / Neighborhood"] as string) || "",
+    ...cleanCapture({
+      name: row.accountName || (row["Account Name"] as string) || "",
+      neighborhood: row.subArea || (row["Sub Area / Neighborhood"] as string) || "",
+    }),
     "Posted Date & Time": row.postDateTime || (row["Posted Date & Time"] as string) || "",
     "Post Text": row.postText || (row["Post Text"] as string) || "",
     "Lead Link":

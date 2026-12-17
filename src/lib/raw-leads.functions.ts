@@ -20,7 +20,7 @@ export type RawLeadCacheRow = {
   data: Record<string, string>;
   lead: "yes" | "no" | "review" | null;
   phone: string | null;
-  category: "forwarded" | "not_found" | "wrong" | "duplicate" | null;
+  category: "forwarded" | "not_found" | "wrong" | "duplicate" | "set_aside" | null;
   captured_at: string | null;
   lead_link: string | null;
   sheet_row: number | null;
@@ -46,7 +46,8 @@ function normalizeCategory(value: string | null): RawLeadCacheRow["category"] {
   return value === "forwarded" ||
     value === "not_found" ||
     value === "wrong" ||
-    value === "duplicate"
+    value === "duplicate" ||
+    value === "set_aside"
     ? value
     : null;
 }
@@ -66,6 +67,7 @@ const CATEGORY_FILTERS = [
   "not_found",
   "wrong",
   "duplicate",
+  "set_aside",
   "assigned_myself",
 ] as const;
 type CategoryFilter = (typeof CATEGORY_FILTERS)[number];
@@ -182,7 +184,8 @@ export const fetchRawLeadCache = createServerFn({ method: "GET" })
         category === "forwarded" ||
         category === "not_found" ||
         category === "wrong" ||
-        category === "duplicate"
+        category === "duplicate" ||
+        category === "set_aside"
       )
         return query.eq("category" as never, category as never);
       return query;
@@ -408,7 +411,8 @@ export const fetchRawLeadKeyset = createServerFn({ method: "GET" })
         category === "forwarded" ||
         category === "not_found" ||
         category === "wrong" ||
-        category === "duplicate"
+        category === "duplicate" ||
+        category === "set_aside"
       )
         return query.eq("category" as never, category as never);
       return query;
@@ -593,7 +597,8 @@ export const fetchRawLeadKeysetCount = createServerFn({ method: "GET" })
         category === "forwarded" ||
         category === "not_found" ||
         category === "wrong" ||
-        category === "duplicate"
+        category === "duplicate" ||
+        category === "set_aside"
       )
         return query.eq("category" as never, category as never);
       return query;
@@ -709,6 +714,7 @@ export const fetchRawLeadCounts = createServerFn({ method: "GET" })
       not_found: num("not_found"),
       wrong: num("wrong"),
       duplicate: num("duplicate"),
+      set_aside: num("set_aside"),
       assigned_myself: Math.max(0, num("assigned_myself") - draftedAssignedMyself),
     };
   });

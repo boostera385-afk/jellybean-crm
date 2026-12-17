@@ -55,3 +55,6 @@ verify_jwt = false
 # VERIPHONE_API_KEY is an Edge Function secret; never sent to the browser.
 [functions.veriphone-check]
 verify_jwt = true
+
+[functions.ipqs-check]
+verify_jwt = true
