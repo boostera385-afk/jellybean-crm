@@ -50,3 +50,8 @@ verify_jwt = true
 # metadata only.
 [functions.marshmallow-lead-lookup]
 verify_jwt = false
+
+# Raw Leads line check: gateway JWT plus a Raw Leads role inside the handler.
+# VERIPHONE_API_KEY is an Edge Function secret; never sent to the browser.
+[functions.veriphone-check]
+verify_jwt = true
