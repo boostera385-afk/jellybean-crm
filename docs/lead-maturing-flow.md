@@ -258,23 +258,23 @@ found.
 
 ## What is automated, and what is not
 
-| Step                            | Status                                   | Why                                               |
-| ------------------------------- | ---------------------------------------- | ------------------------------------------------- |
-| Capture                         | automatic                                | JellyJar                                          |
-| Yes/No                          | automatic                                | AI check every minute                             |
-| Number in post text             | automatic                                | already in the webhook                            |
-| Known number from earlier leads | automatic                                | database trigger, this change                     |
-| Poster's city                   | automatic                                | learned map, this change                          |
-| Initial-only names              | flagged, claimed last                    | this change                                       |
-| Impossible numbers              | flagged in the dialog, never auto-filled | offline rule, this change                         |
-| Nextdoor lookup                 | manual; Maturing opens the post          | Nextdoor's terms forbid automated collection      |
+| Step                            | Status                                    | Why                                               |
+| ------------------------------- | ----------------------------------------- | ------------------------------------------------- |
+| Capture                         | automatic                                 | JellyJar                                          |
+| Yes/No                          | automatic                                 | AI check every minute                             |
+| Number in post text             | automatic                                 | already in the webhook                            |
+| Known number from earlier leads | automatic                                 | database trigger, this change                     |
+| Poster's city                   | automatic                                 | learned map, this change                          |
+| Initial-only names              | flagged, claimed last                     | this change                                       |
+| Impossible numbers              | flagged in the dialog, never auto-filled  | offline rule, this change                         |
+| Nextdoor lookup                 | manual; Maturing opens the post           | Nextdoor's terms forbid automated collection      |
 | TruePeopleSearch lookup         | manual; Maturing opens the prefilled link | site forbids automated searching, uses bot checks |
-| Picking the person              | manual                                   | needs judgment; checklist above                   |
-| Line type and carrier           | on demand (Check line)                   | Veriphone free plan, cached, capped per month     |
-| Number in service               | on demand (Check line)                   | IPQualityScore free plan, cached, capped          |
-| Ads, businesses, initial-only   | set aside automatically                  | this change; Back to queue undoes it              |
-| Numbers for the same name       | suggested, never auto-filled             | this change                                       |
-| Picking from search results     | ranked from pasted results               | paste helper, this change                         |
+| Picking the person              | manual                                    | needs judgment; checklist above                   |
+| Line type and carrier           | on demand (Check line)                    | Veriphone free plan, cached, capped per month     |
+| Number in service               | on demand (Check line)                    | IPQualityScore free plan, cached, capped          |
+| Ads, businesses, initial-only   | set aside automatically                   | this change; Back to queue undoes it              |
+| Numbers for the same name       | suggested, never auto-filled              | this change                                       |
+| Picking from search results     | ranked from pasted results                | paste helper, this change                         |
 
 ## Next improvements
 

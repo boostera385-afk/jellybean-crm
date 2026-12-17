@@ -25,7 +25,8 @@
     button.disabled = true;
     chrome.runtime.sendMessage({ type: "USE_SELECTED_PHONE", selection }, (response) => {
       button.disabled = false;
-      status.textContent = response?.message || chrome.runtime.lastError?.message || "Could not send number.";
+      status.textContent =
+        response?.message || chrome.runtime.lastError?.message || "Could not send number.";
     });
   });
   panel.append(title, hint, button, status);
