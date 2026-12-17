@@ -104,6 +104,7 @@ const DraftsDialog = lazy(() =>
 
 import { canonicalizeLeadLink, extractNextdoorPostId } from "@/lib/lead-link-canonicalizer";
 import { buildPeopleLookupUrl, isInitialOnlyName } from "@/lib/people-lookup";
+import { usPhoneProblem } from "@/lib/phone-validity";
 import { formatCsPipelineShortDate } from "@/lib/cs-pipeline-time";
 import { type RawLeadCursor } from "@/lib/raw-leads-keyset";
 import { normalizeSearchQuery } from "@/lib/search-query";
@@ -2607,6 +2608,11 @@ function LeadDetailDialog({
                 placeholder="Phone from post / comments"
                 autoFocus
               />
+              {usPhoneProblem(phone) && (
+                <p className="mt-1 text-[11.5px] text-amber-700 dark:text-amber-300">
+                  {usPhoneProblem(phone)}. Check it before forwarding.
+                </p>
+              )}
               {duplicateQuery.isFetching && (
                 <p className="mt-1 text-[11px] text-muted-foreground">Checking duplicates...</p>
               )}
@@ -2646,6 +2652,11 @@ function LeadDetailDialog({
                   onChange={(e) => setSecondPhone(formatPhoneInput(e.target.value))}
                   placeholder="Optional extra phone"
                 />
+                {usPhoneProblem(secondPhone) && (
+                  <p className="mt-1 text-[11.5px] text-amber-700 dark:text-amber-300">
+                    {usPhoneProblem(secondPhone)}. Check it before forwarding.
+                  </p>
+                )}
                 {secondDuplicateQuery.isFetching && (
                   <p className="mt-1 text-[11px] text-muted-foreground">Checking duplicates...</p>
                 )}

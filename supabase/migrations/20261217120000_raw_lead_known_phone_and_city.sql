@@ -53,7 +53,15 @@ IMMUTABLE
 PARALLEL SAFE
 SET search_path = ''
 AS $$
-  SELECT CASE WHEN length(d) = 10
+  -- Only numbers that can exist under the North American numbering plan:
+  -- area code and exchange start with 2-9, are not N11 service codes, the
+  -- area code's middle digit is not 9, and 555-01xx is reserved for fiction.
+  SELECT CASE
+    WHEN d ~ '^[2-9][0-8][0-9][2-9][0-9]{6}$'
+      AND substr(d, 2, 2) <> '11'
+      AND substr(d, 5, 2) <> '11'
+      AND NOT (substr(d, 4, 3) = '555' AND substr(d, 7, 2) = '01')
+      AND d !~ '^(\d)\1{9}$'
     THEN '(' || substr(d, 1, 3) || ') ' || substr(d, 4, 3) || '-' || substr(d, 7, 4)
   END
   FROM (
