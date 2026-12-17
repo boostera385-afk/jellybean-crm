@@ -85,7 +85,13 @@ import {
 import { cn } from "@/lib/utils";
 
 type SettingsTab =
-  "general" | "updates" | "users" | "feature-access" | "docs" | "crm-updates" | "crisp";
+  | "general"
+  | "updates"
+  | "users"
+  | "feature-access"
+  | "docs"
+  | "crm-updates"
+  | "crisp";
 
 const SETTINGS_TABS = new Set<SettingsTab>([
   "general",

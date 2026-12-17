@@ -17,22 +17,34 @@ const row = {
 
 function setup(options: { secret?: string | null; rows?: unknown[] | null; fail?: boolean } = {}) {
   const lookup = vi.fn(async () =>
-    options.fail ? { data: null, error: new Error("db down") } : { data: (options.rows ?? [row]) as never, error: null },
+    options.fail
+      ? { data: null, error: new Error("db down") }
+      : { data: (options.rows ?? [row]) as never, error: null },
   );
   const handler = createMarshmallowLookupHandler({
-    env: (name) => (name === "MARSHMALLOW_LOOKUP_SECRET" ? (options.secret === null ? undefined : options.secret ?? SECRET) : undefined),
+    env: (name) =>
+      name === "MARSHMALLOW_LOOKUP_SECRET"
+        ? options.secret === null
+          ? undefined
+          : (options.secret ?? SECRET)
+        : undefined,
     lookup,
   });
   const call = (body: unknown, secret: string | null = SECRET, method = "POST") =>
-    handler(new Request("https://jb.test/functions/v1/marshmallow-lead-lookup", {
-      method,
-      headers: secret === null ? {} : { "x-marshmallow-secret": secret },
-      body: method === "POST" ? (typeof body === "string" ? body : JSON.stringify(body)) : undefined,
-    }));
+    handler(
+      new Request("https://jb.test/functions/v1/marshmallow-lead-lookup", {
+        method,
+        headers: secret === null ? {} : { "x-marshmallow-secret": secret },
+        body:
+          method === "POST" ? (typeof body === "string" ? body : JSON.stringify(body)) : undefined,
+      }),
+    );
   return { lookup, call };
 }
 
-const good = { requests: [{ key: "lead-1", phones: ["(404) 555-0101"], before: "2026-11-02T00:00:00Z" }] };
+const good = {
+  requests: [{ key: "lead-1", phones: ["(404) 555-0101"], before: "2026-11-02T00:00:00Z" }],
+};
 
 describe("marshmallow-lead-lookup handler", () => {
   it("returns the department for a matched lead and passes normalised requests to the lookup", async () => {
@@ -40,16 +52,20 @@ describe("marshmallow-lead-lookup handler", () => {
     const res = await call(good);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
-      matches: [{
-        key: "lead-1",
-        jellybean_lead_id: row.jellybean_lead_id,
-        jellybean_created_at: row.jellybean_created_at,
-        source_role: "maturing",
-        department: "ND",
-        matched_phone: "+14045550101",
-      }],
+      matches: [
+        {
+          key: "lead-1",
+          jellybean_lead_id: row.jellybean_lead_id,
+          jellybean_created_at: row.jellybean_created_at,
+          source_role: "maturing",
+          department: "ND",
+          matched_phone: "+14045550101",
+        },
+      ],
     });
-    expect(lookup).toHaveBeenCalledWith([{ key: "lead-1", phones: ["(404) 555-0101"], before: "2026-11-02T00:00:00.000Z" }]);
+    expect(lookup).toHaveBeenCalledWith([
+      { key: "lead-1", phones: ["(404) 555-0101"], before: "2026-11-02T00:00:00.000Z" },
+    ]);
   });
 
   it("returns an empty match list when JellyBean has no lead for the phone", async () => {
@@ -81,7 +97,13 @@ describe("marshmallow-lead-lookup handler", () => {
     const { lookup, call } = setup();
     expect((await call(undefined, SECRET, "GET")).status).toBe(405);
     expect((await call("{not json")).status).toBe(400);
-    const many = { requests: Array.from({ length: MAX_LOOKUPS + 1 }, (_, i) => ({ key: `k${i}`, phones: [], before: "2026-11-02T00:00:00Z" })) };
+    const many = {
+      requests: Array.from({ length: MAX_LOOKUPS + 1 }, (_, i) => ({
+        key: `k${i}`,
+        phones: [],
+        before: "2026-11-02T00:00:00Z",
+      })),
+    };
     expect((await call(many)).status).toBe(400);
     expect(lookup).not.toHaveBeenCalled();
   });
@@ -89,9 +111,17 @@ describe("marshmallow-lead-lookup handler", () => {
 
 describe("parseLookupBody", () => {
   it("rejects malformed keys, timestamps and phone lists", () => {
-    expect(parseLookupBody({ requests: [{ key: "bad key!", phones: [], before: "2026-11-02" }] })).toMatch(/key/);
-    expect(parseLookupBody({ requests: [{ key: "a", phones: [], before: "not a date" }] })).toMatch(/before/);
-    expect(parseLookupBody({ requests: [{ key: "a", phones: ["1", "2", "3", "4", "5"], before: "2026-11-02" }] })).toMatch(/phone/);
+    expect(
+      parseLookupBody({ requests: [{ key: "bad key!", phones: [], before: "2026-11-02" }] }),
+    ).toMatch(/key/);
+    expect(parseLookupBody({ requests: [{ key: "a", phones: [], before: "not a date" }] })).toMatch(
+      /before/,
+    );
+    expect(
+      parseLookupBody({
+        requests: [{ key: "a", phones: ["1", "2", "3", "4", "5"], before: "2026-11-02" }],
+      }),
+    ).toMatch(/phone/);
     expect(parseLookupBody({})).toMatch(/array/);
   });
 });

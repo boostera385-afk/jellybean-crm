@@ -16,7 +16,9 @@ var JELLYJAR_CRM_REVISION = 0;
   var MAX_SEARCH_SECONDS = 3600;
 
   function clean(value) {
-    return String(value == null ? "" : value).replace(/\s+/g, " ").trim();
+    return String(value == null ? "" : value)
+      .replace(/\s+/g, " ")
+      .trim();
   }
 
   function keywordList(value) {

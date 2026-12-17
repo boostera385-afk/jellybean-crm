@@ -89,7 +89,7 @@ export const Route = createFileRoute("/app/reports")({
   pendingMs: 200,
 });
 
-const RAW_STATUSES = ["new", "forwarded", "not_found", "wrong", "duplicate"] as const;
+const RAW_STATUSES = ["new", "forwarded", "not_found", "wrong", "duplicate", "set_aside"] as const;
 export const CS_STATUSES = [
   "new",
   "old_lead",
@@ -115,6 +115,7 @@ const RAW_LABELS: Record<string, string> = {
   not_found: "Number not found",
   wrong: "Wrong posts",
   duplicate: "Duplicate",
+  set_aside: "Set aside",
 };
 
 const CS_LABELS: Record<string, string> = {
@@ -140,6 +141,7 @@ const RAW_COLORS: Record<string, string> = {
   not_found: "var(--color-warning, #f59e0b)",
   wrong: "var(--color-destructive, #ef4444)",
   duplicate: "#a855f7",
+  set_aside: "#94a3b8",
 };
 
 const CS_STATUS_COLORS: Record<string, string> = {

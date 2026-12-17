@@ -1,7 +1,8 @@
 // JellyJar - Popup Controller
 
 const DEFAULT_WEBHOOK_URL = "https://jellybean-crm.lovable.app/api/public/nextdoor-leads";
-const SINGLE_SEARCH_TEMPLATE_URL = "https://nextdoor.com/search/posts/?ccid=48929a0f-a231-49bc-ad47-6932dec901b8&navigationScreen=FEED&ssid=b71b3118-bde1-4804-a7ac-fdcc4769ca5e&query=handyman&postDateFilter=TODAY&postDistance=50&postDistanceUnit=MILES";
+const SINGLE_SEARCH_TEMPLATE_URL =
+  "https://nextdoor.com/search/posts/?ccid=48929a0f-a231-49bc-ad47-6932dec901b8&navigationScreen=FEED&ssid=b71b3118-bde1-4804-a7ac-fdcc4769ca5e&query=handyman&postDateFilter=TODAY&postDistance=50&postDistanceUnit=MILES";
 
 const DEFAULT_CONFIG = {
   webhookUrl: DEFAULT_WEBHOOK_URL,
@@ -63,7 +64,7 @@ function applyTheme(theme, persist = false) {
   if (els.themeToggle) {
     els.themeToggle.setAttribute(
       "aria-label",
-      next === "dark" ? "Switch to light theme" : "Switch to dark theme"
+      next === "dark" ? "Switch to light theme" : "Switch to dark theme",
     );
   }
   if (els.themeIcon) {
@@ -77,7 +78,9 @@ function toggleTheme() {
 }
 
 function cleanText(value) {
-  return String(value || "").replace(/\s+/g, " ").trim();
+  return String(value || "")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 function normalizeKeywordText(value) {
@@ -131,7 +134,7 @@ function crc32(bytes) {
   for (let i = 0; i < bytes.length; i++) {
     crc ^= bytes[i];
     for (let j = 0; j < 8; j++) {
-      crc = (crc >>> 1) ^ (0xEDB88320 & -(crc & 1));
+      crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
     }
   }
   return (crc ^ -1) >>> 0;
@@ -142,11 +145,9 @@ function dosDateTime(date = new Date()) {
   const dosTime =
     ((date.getHours() & 31) << 11) |
     ((date.getMinutes() & 63) << 5) |
-    ((Math.floor(date.getSeconds() / 2)) & 31);
+    (Math.floor(date.getSeconds() / 2) & 31);
   const dosDate =
-    (((year - 1980) & 127) << 9) |
-    (((date.getMonth() + 1) & 15) << 5) |
-    (date.getDate() & 31);
+    (((year - 1980) & 127) << 9) | (((date.getMonth() + 1) & 15) << 5) | (date.getDate() & 31);
   return { dosTime, dosDate };
 }
 
@@ -326,10 +327,13 @@ function buildXlsxBlob(rows) {
 function setStatus(text, tone = "info") {
   els.status.textContent = text;
   els.status.style.color =
-    tone === "error" ? "#b91c1c" :
-    tone === "success" ? "#166534" :
-    tone === "warn" ? "#92400e" :
-    "#1d4ed8";
+    tone === "error"
+      ? "#b91c1c"
+      : tone === "success"
+        ? "#166534"
+        : tone === "warn"
+          ? "#92400e"
+          : "#1d4ed8";
 }
 
 function setPill(el, text, className) {
@@ -350,17 +354,21 @@ function formatReason(value) {
   const parts = raw.split(":");
   const source = cleanText(parts[0] || "");
   const detail = cleanText(parts.slice(1).join(":") || "");
-  const title = source
-    .replace(/_/g, " ")
-    .replace(/\b\w/g, (m) => m.toUpperCase());
-  if (source === "exclude_keyword") return detail ? `Excluded keyword: ${detail}` : "Excluded keyword";
-  if (source === "include_keyword") return detail ? `Included keyword: ${detail}` : "Included keyword";
+  const title = source.replace(/_/g, " ").replace(/\b\w/g, (m) => m.toUpperCase());
+  if (source === "exclude_keyword")
+    return detail ? `Excluded keyword: ${detail}` : "Excluded keyword";
+  if (source === "include_keyword")
+    return detail ? `Included keyword: ${detail}` : "Included keyword";
   if (source === "smart_match") return detail ? `Smart match: ${detail}` : "Smart match";
   if (source === "crm_non_json_response") {
-    return detail ? `CRM returned non-JSON response: ${formatReason(detail)}` : "CRM returned non-JSON response";
+    return detail
+      ? `CRM returned non-JSON response: ${formatReason(detail)}`
+      : "CRM returned non-JSON response";
   }
   if (source === "crm_returned_html_page") {
-    return detail ? `CRM returned an HTML page: ${detail}` : "CRM returned an HTML page instead of JSON";
+    return detail
+      ? `CRM returned an HTML page: ${detail}`
+      : "CRM returned an HTML page instead of JSON";
   }
   return detail ? `${title}: ${detail}` : title;
 }
@@ -439,7 +447,11 @@ function buildQueueReasonHint(stats) {
   const syncReasons = getTopReasonText(stats?.skippedReasons || {}, 3);
   const preCaptureReasons = getTopReasonText(stats?.preCaptureReasons || {}, 3);
 
-  if (queueCount > 0 && cleanText(stats?.lastSyncStatus) && cleanText(stats?.lastSyncStatus) !== "ok") {
+  if (
+    queueCount > 0 &&
+    cleanText(stats?.lastSyncStatus) &&
+    cleanText(stats?.lastSyncStatus) !== "ok"
+  ) {
     return `Queue pending: ${queueCount}. Last sync error: ${formatReason(stats.lastSyncStatus)}.`;
   }
 
@@ -492,8 +504,12 @@ function getRunStateText() {
 function getFiltersSummary() {
   const cfg = state.config || DEFAULT_CONFIG;
   const includeCount = Array.isArray(cfg.keywords) ? cfg.keywords.filter(Boolean).length : 0;
-  const excludeCount = Array.isArray(cfg.excludeKeywords) ? cfg.excludeKeywords.filter(Boolean).length : 0;
-  const neighborhoodCount = Array.isArray(cfg.neighborhoodList) ? cfg.neighborhoodList.filter(Boolean).length : 0;
+  const excludeCount = Array.isArray(cfg.excludeKeywords)
+    ? cfg.excludeKeywords.filter(Boolean).length
+    : 0;
+  const neighborhoodCount = Array.isArray(cfg.neighborhoodList)
+    ? cfg.neighborhoodList.filter(Boolean).length
+    : 0;
 
   if (!includeCount && !cfg.useSmartMatch) {
     return "No exact keywords and Smart Match is OFF. Scanning will not start.";
@@ -502,7 +518,8 @@ function getFiltersSummary() {
   const parts = [];
   if (includeCount) parts.push(`${includeCount} include keyword(s)`);
   if (excludeCount) parts.push(`${excludeCount} exclude keyword(s)`);
-  if (cleanText(cfg.sourceMode) === "neighborhood") parts.push(`${neighborhoodCount} neighborhood line(s)`);
+  if (cleanText(cfg.sourceMode) === "neighborhood")
+    parts.push(`${neighborhoodCount} neighborhood line(s)`);
   parts.push(cfg.useSmartMatch ? "Smart Match ON" : "Smart Match OFF");
   return parts.join(" | ");
 }
@@ -515,8 +532,8 @@ function getOperationDetails() {
   const activeFor = startedAt ? Math.max(0, Date.now() - startedAt) : 0;
   const source = formatReason(
     autoState.currentSourceLabel ||
-    autoState.currentSourceMode ||
-    (autoState.mode === "manual" ? state.config.sourceMode : "")
+      autoState.currentSourceMode ||
+      (autoState.mode === "manual" ? state.config.sourceMode : ""),
   );
 
   if (autoState.paused) {
@@ -580,9 +597,9 @@ function getOperationDetails() {
       activeFor: formatDuration(activeFor),
       nextAction:
         state.config.sourceMode === "both"
-          ? (String(autoState.currentSourceMode || "").toLowerCase() === "recent"
-              ? "Switch to Search"
-              : "Start rest period")
+          ? String(autoState.currentSourceMode || "").toLowerCase() === "recent"
+            ? "Switch to Search"
+            : "Start rest period"
           : "Move to the next search",
       nextIn: formatDuration(remaining),
       stopState: "Stop will end scrolling and scanning on all tabs.",
@@ -609,7 +626,7 @@ function getSheetsStateText() {
   if (!cleanText(cfg.webhookUrl)) {
     return {
       pill: ["CRM Missing", "sheets-pill sheets-warn"],
-      detail: "Add your CRM webhook URL to enable direct syncing."
+      detail: "Add your CRM webhook URL to enable direct syncing.",
     };
   }
 
@@ -629,7 +646,7 @@ function getSheetsStateText() {
 
   return {
     pill: ["CRM ready", "sheets-pill sheets-ok"],
-    detail: "CRM is connected and no leads are waiting to sync."
+    detail: "CRM is connected and no leads are waiting to sync.",
   };
 }
 
@@ -660,7 +677,8 @@ function renderStats() {
   };
 
   const queueCount = Array.isArray(state.queue) ? state.queue.length : 0;
-  const failedCount = Number(stats.sessionSkipped || 0) + Number(stats.sessionPreCaptureSkipped || 0);
+  const failedCount =
+    Number(stats.sessionSkipped || 0) + Number(stats.sessionPreCaptureSkipped || 0);
 
   els.statTotal.textContent = String(stats.sessionCaptured || 0);
   els.statSynced.textContent = String(stats.sessionSynced || 0);
@@ -692,7 +710,8 @@ function renderQueue() {
   }
 
   els.queueBadge.textContent = String(queue.length);
-  els.queueBadge.className = `queue-badge ${queue.length ? (queue.length > 20 ? "hot" : "") : "empty"}`.trim();
+  els.queueBadge.className =
+    `queue-badge ${queue.length ? (queue.length > 20 ? "hot" : "") : "empty"}`.trim();
 
   const stats = state.stats || {};
   els.queueHint.textContent = buildQueueReasonHint(stats);
@@ -708,12 +727,14 @@ function renderQueue() {
   const items = Array.from(grouped.entries())
     .sort((a, b) => b[1] - a[1])
     .slice(0, 6)
-    .map(([name, count]) => `
+    .map(
+      ([name, count]) => `
       <div class="queue-row">
         <div class="queue-row-name">${escapeHtml(name)}</div>
         <div class="queue-row-count">${count}</div>
       </div>
-    `)
+    `,
+    )
     .join("");
 
   els.queueRows.innerHTML = items;
@@ -736,21 +757,25 @@ function renderLogs() {
     return;
   }
 
-  const preview = logs.slice(0, 5).map((entry) => {
-    const name = cleanText(entry.accountName || "Unknown");
-    const reason = formatReason(entry.reason || entry.syncReason || "unknown");
-    const decision = cleanText(entry.decision || "unknown");
-    const syncStatus = cleanText(entry.syncStatus || "not_applicable");
-    const label = decision === "picked"
-      ? `Picked | ${syncStatus === "synced" ? "Synced" : syncStatus === "failed" ? "Sync failed" : "Queued"}`
-      : "Skipped";
-    return `
+  const preview = logs
+    .slice(0, 5)
+    .map((entry) => {
+      const name = cleanText(entry.accountName || "Unknown");
+      const reason = formatReason(entry.reason || entry.syncReason || "unknown");
+      const decision = cleanText(entry.decision || "unknown");
+      const syncStatus = cleanText(entry.syncStatus || "not_applicable");
+      const label =
+        decision === "picked"
+          ? `Picked | ${syncStatus === "synced" ? "Synced" : syncStatus === "failed" ? "Sync failed" : "Queued"}`
+          : "Skipped";
+      return `
       <div class="queue-row">
         <div class="queue-row-name">${escapeHtml(name)} - ${escapeHtml(reason)}</div>
         <div class="queue-row-count">${escapeHtml(label)}</div>
       </div>
     `;
-  }).join("");
+    })
+    .join("");
 
   els.logsPreview.innerHTML = preview;
 }
@@ -777,7 +802,9 @@ function renderConnectionStatus() {
       setPill(els.connPill, "Manual Run", "pill pill-live");
       return;
     }
-    const sourceLabel = formatReason(autoState.currentSourceLabel || autoState.currentSourceMode || "auto");
+    const sourceLabel = formatReason(
+      autoState.currentSourceLabel || autoState.currentSourceMode || "auto",
+    );
     setPill(els.connPill, sourceLabel, "pill pill-live");
     return;
   }
@@ -794,12 +821,18 @@ function renderAutoButton() {
   const running = !!(state.autoState && state.autoState.running);
   const paused = !!(state.autoState && state.autoState.paused);
   els.startStopBtn.textContent = actionBusy
-    ? (running ? "Stopping..." : paused ? "Continuing..." : "Starting...")
-    : running ? "Stop capture" : paused ? "Continue capture" : "Start capture";
+    ? running
+      ? "Stopping..."
+      : paused
+        ? "Continuing..."
+        : "Starting..."
+    : running
+      ? "Stop capture"
+      : paused
+        ? "Continue capture"
+        : "Start capture";
   els.startStopBtn.disabled = actionBusy;
-  els.startStopBtn.className = running
-    ? "primary-action btn-d"
-    : "primary-action btn-p";
+  els.startStopBtn.className = running ? "primary-action btn-d" : "primary-action btn-p";
 }
 
 function renderKeywordSummary() {
@@ -872,7 +905,7 @@ function setActiveByData(container, attrName, value) {
   container.querySelectorAll("[data-" + attrName + "]").forEach((node) => {
     node.classList.toggle(
       "active",
-      String(node.getAttribute("data-" + attrName)) === String(value)
+      String(node.getAttribute("data-" + attrName)) === String(value),
     );
   });
 }
@@ -900,7 +933,9 @@ function renderStatusSummary() {
     runState,
     `Session: captured ${sessionCaptured}, queued ${queueCount}, synced ${sessionSynced}, duplicates ${sessionDuplicates}, failed ${failedCount}.`,
     sheetsState.detail,
-  ].filter(Boolean).join(" ");
+  ]
+    .filter(Boolean)
+    .join(" ");
   els.status.style.color = "#1d4ed8";
 }
 
@@ -931,10 +966,12 @@ function collectConfigFromForm() {
     keywords: normalizeKeywordText(els.keywords.value),
     excludeKeywords: normalizeKeywordText(els.excludeKeywords.value),
     sourceMode: cleanText(els.sourceMode.value).toLowerCase() || "search",
-    searchUrl: cleanText(els.searchPlanMode.value).toLowerCase() === "single"
-      ? cleanText(state.config.searchUrl)
-      : cleanText(els.searchUrl.value),
-    searchPlanMode: cleanText(els.searchPlanMode.value).toLowerCase() === "single" ? "single" : "rotation",
+    searchUrl:
+      cleanText(els.searchPlanMode.value).toLowerCase() === "single"
+        ? cleanText(state.config.searchUrl)
+        : cleanText(els.searchUrl.value),
+    searchPlanMode:
+      cleanText(els.searchPlanMode.value).toLowerCase() === "single" ? "single" : "rotation",
     singleSearchKeyword: cleanText(els.singleSearchKeyword.value) || "handyman",
     singleSearchMinutes: Math.max(1, Number(els.singleSearchMinutes.value || 15)),
     neighborhoodStateCode: cleanText(els.neighborhoodStateCode.value).toLowerCase() || "ca",
@@ -961,15 +998,22 @@ function fillForm(config) {
   els.incogAccountName.value = cleanText(cfg.incogAccountName);
   els.accountArea.value = cleanText(cfg.accountArea);
   els.smartMatch.checked = !!cfg.useSmartMatch;
-  els.keywords.value = Array.isArray(cfg.keywords) ? cfg.keywords.join(", ") : cleanText(cfg.keywords);
-  els.excludeKeywords.value = Array.isArray(cfg.excludeKeywords) ? cfg.excludeKeywords.join(", ") : cleanText(cfg.excludeKeywords);
+  els.keywords.value = Array.isArray(cfg.keywords)
+    ? cfg.keywords.join(", ")
+    : cleanText(cfg.keywords);
+  els.excludeKeywords.value = Array.isArray(cfg.excludeKeywords)
+    ? cfg.excludeKeywords.join(", ")
+    : cleanText(cfg.excludeKeywords);
   els.sourceMode.value = cleanText(cfg.sourceMode || "search");
   els.searchUrl.value = cleanText(cfg.searchUrl);
-  els.searchPlanMode.value = cleanText(cfg.searchPlanMode || "rotation") === "single" ? "single" : "rotation";
+  els.searchPlanMode.value =
+    cleanText(cfg.searchPlanMode || "rotation") === "single" ? "single" : "rotation";
   els.singleSearchKeyword.value = cleanText(cfg.singleSearchKeyword || "handyman");
   els.singleSearchMinutes.value = String(Math.max(1, Number(cfg.singleSearchMinutes || 15)));
   els.neighborhoodStateCode.value = cleanText(cfg.neighborhoodStateCode || "ca");
-  els.neighborhoodList.value = Array.isArray(cfg.neighborhoodList) ? cfg.neighborhoodList.join("\n") : cleanText(cfg.neighborhoodList);
+  els.neighborhoodList.value = Array.isArray(cfg.neighborhoodList)
+    ? cfg.neighborhoodList.join("\n")
+    : cleanText(cfg.neighborhoodList);
   els.rangeStart.value = cleanText(cfg.customRangeStart);
   els.rangeEnd.value = cleanText(cfg.customRangeEnd);
   els.scrollMinutes.value = String(cfg.scrollMinutes || 15);
@@ -1074,17 +1118,40 @@ async function startStopRun() {
     const running = !!(state.autoState && state.autoState.running);
     const paused = !!(state.autoState && state.autoState.paused);
     const action = running ? "stop" : paused ? "continue" : "start";
-    setStatus(`${action === "continue" ? "Continuing" : action === "stop" ? "Stopping" : "Starting"} run...`, "info");
+    // Every capture is saved with this profile's Account area, and the CRM
+    // uses it to find the poster's city. Ask for it before a new run.
+    if (action === "start" && !cleanText(state.config && state.config.accountArea)) {
+      setStatus(
+        "Add the Account area (the city this profile searches, like Austin, TX) before starting.",
+        "error",
+      );
+      if (els.accountArea) els.accountArea.focus();
+      return;
+    }
+    setStatus(
+      `${action === "continue" ? "Continuing" : action === "stop" ? "Stopping" : "Starting"} run...`,
+      "info",
+    );
 
     const response = await sendMessage({
-      type: running ? "PAUSE_ACTIVE_RUN" : paused ? "CONTINUE_ACTIVE_RUN" : "START_AUTO_CYCLE"
+      type: running ? "PAUSE_ACTIVE_RUN" : paused ? "CONTINUE_ACTIVE_RUN" : "START_AUTO_CYCLE",
     });
 
     if (response.ok) {
       state.lastStopAt = running ? Date.now() : 0;
-      setStatus(action === "stop" ? "Run stopped." : action === "continue" ? "Run continued." : "Run started.", "success");
+      setStatus(
+        action === "stop"
+          ? "Run stopped."
+          : action === "continue"
+            ? "Run continued."
+            : "Run started.",
+        "success",
+      );
     } else {
-      setStatus(`Could not ${action} run: ${formatReason(response.error || `${action}_failed`)}`, "error");
+      setStatus(
+        `Could not ${action} run: ${formatReason(response.error || `${action}_failed`)}`,
+        "error",
+      );
     }
   } finally {
     await refreshState();
@@ -1104,7 +1171,7 @@ async function restartRun() {
   } else {
     setStatus(
       `Could not restart run: ${formatReason(restartResponse.error || "restart_failed")}`,
-      "error"
+      "error",
     );
   }
 

@@ -9,8 +9,7 @@ function isCrmUrl(url) {
     const parsed = new URL(url);
     return (
       (parsed.protocol === "https:" && parsed.hostname === "jellybean-crm.lovable.app") ||
-      (parsed.protocol === "http:" &&
-        ["localhost", "127.0.0.1"].includes(parsed.hostname))
+      (parsed.protocol === "http:" && ["localhost", "127.0.0.1"].includes(parsed.hostname))
     );
   } catch {
     return false;
@@ -42,7 +41,8 @@ function phoneNumber(value) {
     digits.slice(4, 6) === "11" ||
     digits[1] === "9" ||
     (digits.slice(3, 6) === "555" && digits.slice(6, 8) === "01")
-  ) return null;
+  )
+    return null;
   return digits;
 }
 
@@ -73,7 +73,9 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
       if (!sender.tab?.id || !isCrmUrl(sender.tab.url)) {
         throw new Error("Start from the signed-in JellyBean CRM tab.");
       }
-      const name = String(message.name || "").trim().slice(0, 120);
+      const name = String(message.name || "")
+        .trim()
+        .slice(0, 120);
       const peopleUrl = String(message.peopleUrl || "");
       const postUrl = String(message.postUrl || "");
       if (!name || lookupKind(peopleUrl) !== "people") {
@@ -92,15 +94,19 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
       // A content-script message sent by a button click can retain the user
       // gesture. If Chrome declines to open it, the toolbar icon still does.
       if (sender.tab.windowId != null) {
-        try { await chrome.sidePanel.open({ windowId: sender.tab.windowId }); }
-        catch { /* The user can open it from the Maturing toolbar icon. */ }
+        try {
+          await chrome.sidePanel.open({ windowId: sender.tab.windowId });
+        } catch {
+          /* The user can open it from the Maturing toolbar icon. */
+        }
       }
       await chrome.storage.session.set({ [SESSION_KEY]: session });
       await chrome.tabs.create({ url: peopleUrl, active: true });
       if (postUrl) await chrome.tabs.create({ url: postUrl, active: false });
       return "Search opened. Choose a number yourself on either site.";
-    })().then((message) => respond({ ok: true, message }), (error) =>
-      respond({ ok: false, message: error.message }),
+    })().then(
+      (message) => respond({ ok: true, message }),
+      (error) => respond({ ok: false, message: error.message }),
     );
     return true;
   }
@@ -111,8 +117,9 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
         throw new Error("Choose a number on Nextdoor or TruePeopleSearch.");
       }
       return fillCrmPhone(message.selection);
-    })().then((message) => respond({ ok: true, message }), (error) =>
-      respond({ ok: false, message: error.message }),
+    })().then(
+      (message) => respond({ ok: true, message }),
+      (error) => respond({ ok: false, message: error.message }),
     );
     return true;
   }
@@ -123,8 +130,9 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
         throw new Error("Enter a number from the Maturing side panel.");
       }
       return fillCrmPhone(message.number);
-    })().then((message) => respond({ ok: true, message }), (error) =>
-      respond({ ok: false, message: error.message }),
+    })().then(
+      (message) => respond({ ok: true, message }),
+      (error) => respond({ ok: false, message: error.message }),
     );
     return true;
   }

@@ -79,6 +79,7 @@ function rawCategoryLocation(row: RawMatch["data"]): string {
   if (c === "wrong") return "Wrong Post";
   if (c === "not_found") return "Number Not Found";
   if (c === "duplicate") return "Duplicate";
+  if (c === "set_aside") return "Set aside";
   if (!c) return row.assigned_myself_at ? "Assigned Myself" : "New";
   return c;
 }
@@ -89,6 +90,7 @@ function currentLeadLocation(row: CacheEntry): string {
   if (c === "wrong") return "Wrong Post";
   if (c === "not_found") return "Number Not Found";
   if (c === "duplicate") return "Duplicate";
+  if (c === "set_aside") return "Set aside";
   if (!c) return row.assigned_myself_at ? "Assigned Myself" : "New";
   return c;
 }

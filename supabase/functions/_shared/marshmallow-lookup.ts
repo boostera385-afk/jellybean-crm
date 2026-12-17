@@ -57,8 +57,13 @@ export function parseLookupBody(body: unknown): LookupRequest[] | string {
   for (const item of list) {
     const { key, phones, before } = (item ?? {}) as Record<string, unknown>;
     if (typeof key !== "string" || !KEY.test(key)) return "Each lookup needs a short key";
-    if (typeof before !== "string" || Number.isNaN(Date.parse(before))) return "Each lookup needs a valid before timestamp";
-    if (!Array.isArray(phones) || phones.length > MAX_PHONES || phones.some((p) => typeof p !== "string" || p.length > 32)) {
+    if (typeof before !== "string" || Number.isNaN(Date.parse(before)))
+      return "Each lookup needs a valid before timestamp";
+    if (
+      !Array.isArray(phones) ||
+      phones.length > MAX_PHONES ||
+      phones.some((p) => typeof p !== "string" || p.length > 32)
+    ) {
       return "Each lookup needs up to 4 phone numbers";
     }
     out.push({ key, phones: phones as string[], before: new Date(before).toISOString() });

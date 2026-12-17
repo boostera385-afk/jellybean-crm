@@ -53,8 +53,8 @@ vi.mock("@/integrations/supabase/client.server", () => ({
   supabaseAdmin: { from: (table: string) => query(table) },
 }));
 
-const { captureSource, extractPostPhone, handleNextdoorLeadsPost } =
-  await import("./nextdoor-leads-webhook");
+const { captureSource, handleNextdoorLeadsPost } = await import("./nextdoor-leads-webhook");
+const { extractPostPhone } = await import("./post-phone");
 
 function post(rows: Array<Record<string, unknown>>) {
   return handleNextdoorLeadsPost(

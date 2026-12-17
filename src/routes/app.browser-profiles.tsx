@@ -85,7 +85,13 @@ export const Route = createFileRoute("/app/browser-profiles")({
 type LaunchHistoryEntry = { at: string; by: string | null };
 type ProfilePriority = "none" | "first" | "second";
 type ProfileView =
-  "all" | "first" | "second" | "other" | "launched_today" | "groups" | "performance";
+  | "all"
+  | "first"
+  | "second"
+  | "other"
+  | "launched_today"
+  | "groups"
+  | "performance";
 type PerformancePreset = "today" | "week" | "month" | "custom";
 type ProfilePerformanceRow = {
   profile_id: string;
@@ -131,7 +137,13 @@ type Profile = {
 
 type SortDirection = "asc" | "desc";
 type ProfileSortKey =
-  "profile_name" | "profile_id" | "group" | "account_area" | "geo" | "added_date" | "last_launched";
+  | "profile_name"
+  | "profile_id"
+  | "group"
+  | "account_area"
+  | "geo"
+  | "added_date"
+  | "last_launched";
 type ProfileSort = { key: ProfileSortKey; direction: SortDirection };
 
 function compareText(a: string, b: string) {

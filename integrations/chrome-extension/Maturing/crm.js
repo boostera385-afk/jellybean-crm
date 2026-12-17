@@ -34,8 +34,11 @@
     const root = dialog();
     if (!root || root.querySelector(`#${BUTTON_ID}`)) return;
     const people = [...root.querySelectorAll("a[href]")].find((link) => {
-      try { return new URL(link.href).hostname === "www.truepeoplesearch.com"; }
-      catch { return false; }
+      try {
+        return new URL(link.href).hostname === "www.truepeoplesearch.com";
+      } catch {
+        return false;
+      }
     });
     if (!people) return;
     const button = document.createElement("button");
@@ -48,8 +51,8 @@
       const current = dialog();
       if (!current) return;
       const name = field(current, "Account Name");
-      const post = [...current.querySelectorAll("a[href]")].find(
-        (link) => link.textContent?.includes("Open original post"),
+      const post = [...current.querySelectorAll("a[href]")].find((link) =>
+        link.textContent?.includes("Open original post"),
       );
       chrome.runtime.sendMessage(
         {
@@ -58,7 +61,11 @@
           peopleUrl: people.href,
           postUrl: post?.href || "",
         },
-        (response) => notice(current, response?.message || chrome.runtime.lastError?.message || "Could not open lookup."),
+        (response) =>
+          notice(
+            current,
+            response?.message || chrome.runtime.lastError?.message || "Could not open lookup.",
+          ),
       );
     });
     people.after(button);
