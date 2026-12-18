@@ -7,6 +7,10 @@
 // response carries department metadata only: no names, notes or phone numbers
 // beyond the normalised number Marshmallow already sent.
 
+import { sameSecret } from "./secret.ts";
+
+export { sameSecret };
+
 export const MAX_LOOKUPS = 500;
 const MAX_PHONES = 4;
 const MAX_BODY_BYTES = 256 * 1024;
@@ -39,14 +43,6 @@ const json = (body: unknown, status = 200) =>
     status,
     headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
   });
-
-export function sameSecret(provided: string, expected: string): boolean {
-  const a = new TextEncoder().encode(provided);
-  const b = new TextEncoder().encode(expected);
-  let diff = a.length ^ b.length;
-  for (let i = 0; i < Math.max(a.length, b.length); i++) diff |= (a[i] ?? 0) ^ (b[i] ?? 0);
-  return diff === 0;
-}
 
 /** Validates the body; returns the clean requests or a user-facing error. */
 export function parseLookupBody(body: unknown): LookupRequest[] | string {
