@@ -288,7 +288,7 @@ found.
 1. When a lead is marked **Yes** and has no phone, no category and is not a
    duplicate, the database queues it (`lead_enrichments`, status _queued_).
    No leads are never looked up.
-2. Every 2 minutes up to 20 queued leads are searched through an Apify run as
+2. Every 2 minutes up to 5 queued leads (secret `ENRICHMENT_BATCH_SIZE`) are searched through an Apify run as
    "First Last, City, ST" (the same name and place as the Search button).
    Leads that cannot be searched are marked **Not searched**: one-word names,
    last initial only, business names, or no city or state.
@@ -316,6 +316,11 @@ Rules:
   lookup found people.
 - Limits: 10,000 lookups a month and at most $1 per run. Results older than
   90 days are deleted.
+- **On/off switch:** Settings > General > **Automatic lookup** (admin;
+  sub*admin sees it on their Settings page). Off stops new automatic lookups
+  at once, so nothing is spent; operators can still use **Look up** on one
+  lead. Turning it back on skips leads that waited more than 48 hours (they
+  show \_Not searched*). Every change is in the activity log.
 - Setup and secrets: `CLAUDE_BUILD_PLAN.md`, Phases 2 and 3.
 
 ## Next improvements

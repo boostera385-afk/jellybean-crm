@@ -4,7 +4,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { lookupReplyMessage, type EnrichmentRow } from "@/lib/lead-enrichment-ui";
+import {
+  LOOKUP_SETTINGS_KEY,
+  lookupAutoEnabled,
+  lookupReplyMessage,
+  lookupSwitchMessage,
+  utcMonthStartIso,
+  type EnrichmentRow,
+} from "@/lib/lead-enrichment-ui";
 
 const COLUMNS =
   "raw_lead_cache_id, status, retry_count, candidates, last_error, enriched_at, updated_at";
@@ -83,5 +90,91 @@ export function useEnrichLeads() {
       qc.invalidateQueries({ queryKey: ["lead-enrichment"] });
     },
     onError: () => toast.error("Could not start the lookup."),
+  });
+}
+
+export type LookupSettings = {
+  autoEnabled: boolean;
+  updatedAt: string | null;
+  updatedByName: string | null;
+};
+
+/** The admin switch (shared_state). Realtime invalidates ["lead-lookup-settings"]. */
+export function useLeadLookupSettings(enabled = true) {
+  return useQuery({
+    queryKey: ["lead-lookup-settings"],
+    enabled,
+    staleTime: 60_000,
+    queryFn: async (): Promise<LookupSettings> => {
+      const { data, error } = await supabase
+        .from("shared_state")
+        .select("value, updated_at, updated_by")
+        .eq("key", LOOKUP_SETTINGS_KEY)
+        .maybeSingle();
+      if (error) throw error;
+      let updatedByName: string | null = null;
+      if (data?.updated_by) {
+        const profile = await supabase
+          .from("profiles")
+          .select("full_name")
+          .eq("user_id", data.updated_by)
+          .maybeSingle();
+        updatedByName = profile.data?.full_name ?? null;
+      }
+      return {
+        autoEnabled: lookupAutoEnabled(data?.value),
+        updatedAt: data?.updated_at ?? null,
+        updatedByName,
+      };
+    },
+  });
+}
+
+/** This month's lookups (UTC month, as batch-enricher counts them) and the last run. */
+export function useLeadLookupUsage(enabled = true) {
+  return useQuery({
+    queryKey: ["lead-enrichment", "usage"],
+    enabled,
+    staleTime: 60_000,
+    queryFn: async () => {
+      const since = utcMonthStartIso(new Date());
+      const [used, last] = await Promise.all([
+        supabase
+          .from("lead_enrichments")
+          .select("raw_lead_cache_id", { count: "exact", head: true })
+          .gte("claimed_at", since),
+        supabase
+          .from("lead_enrichments")
+          .select("claimed_at")
+          .not("claimed_at", "is", null)
+          .order("claimed_at", { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+      ]);
+      if (used.error) throw used.error;
+      if (last.error) throw last.error;
+      return { used: used.count ?? 0, lastRunAt: last.data?.claimed_at ?? null };
+    },
+  });
+}
+
+/** Admin / sub-admin: turn automatic lookup on or off. */
+export function useSetLeadLookupAuto() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (enabled: boolean) => {
+      const { data, error } = await supabase.rpc("set_lead_enrichment_auto", {
+        p_enabled: enabled,
+      });
+      if (error) throw error;
+      const reply = (data ?? {}) as { autoEnabled?: boolean; staleSkipped?: number };
+      return { enabled: reply.autoEnabled ?? enabled, staleSkipped: reply.staleSkipped ?? 0 };
+    },
+    onSuccess: ({ enabled, staleSkipped }) => {
+      toast.success(lookupSwitchMessage(enabled, staleSkipped));
+      void qc.invalidateQueries({ queryKey: ["lead-lookup-settings"] });
+      void qc.invalidateQueries({ queryKey: ["lead-enrichment"] });
+    },
+    onError: (error: Error) => toast.error(error.message || "Could not change automatic lookup."),
   });
 }

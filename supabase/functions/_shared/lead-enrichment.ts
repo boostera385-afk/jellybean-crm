@@ -21,7 +21,8 @@ import { isBusinessName, isInitialOnlyName, lookupLocation, lookupName } from ".
 import { usPhoneProblem } from "./phone-validity.ts";
 
 export const APIFY_API = "https://api.apify.com/v2";
-export const BATCH_SIZE = 20;
+/** Leads per cron run. Small batches: the store Actor was blocked on 16 of 19 searches in a batch of 20. */
+export const DEFAULT_BATCH_SIZE = 5;
 export const MAX_MANUAL_LEADS = 50;
 export const DEFAULT_MONTHLY_LIMIT = 10_000;
 export const STALE_AFTER_MINUTES = 15;
@@ -92,6 +93,11 @@ export function scraperMode(raw: string | undefined | null): ScraperMode {
 function wholeNumber(raw: string | undefined | null, fallback: number, min: number, max: number) {
   const n = Number.parseInt(raw ?? "", 10);
   return Number.isFinite(n) && n >= min && n <= max ? n : fallback;
+}
+
+/** ENRICHMENT_BATCH_SIZE: leads per cron run (1-50, default 5). */
+export function batchSize(raw: string | undefined | null): number {
+  return wholeNumber(raw, DEFAULT_BATCH_SIZE, 1, 50);
 }
 
 /** LEAD_ENRICHMENT_MONTHLY_LIMIT, default 10,000 lookups per UTC month. */

@@ -36,6 +36,7 @@ function setup(
     batch?: ClaimedLead[];
     used?: number;
     apify?: { status: number; body?: unknown } | "throw";
+    auto?: boolean | "throw";
   } = {},
 ) {
   const store = {
@@ -46,6 +47,10 @@ function setup(
       running: [],
       unknown: [],
     })),
+    autoEnabled: vi.fn(async () => {
+      if (options.auto === "throw") throw new Error("db");
+      return options.auto ?? true;
+    }),
     claimedSince: vi.fn(async () => options.used ?? 0),
     skip: vi.fn(async () => {}),
     started: vi.fn(async () => {}),
@@ -91,7 +96,7 @@ describe("batch-enricher: cron", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ status: "started", runId: "Run1", leads: 1 });
     expect(store.userRoles).not.toHaveBeenCalled();
-    expect(store.claimBatch).toHaveBeenCalledWith(20);
+    expect(store.claimBatch).toHaveBeenCalledWith(5);
     const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toContain("/acts/jellybean~lead-enricher/runs?");
     expect(url).not.toContain("apify-token");
@@ -197,5 +202,36 @@ describe("batch-enricher: user Look up", () => {
     const { call } = setup();
     expect((await call(null, undefined, "OPTIONS")).status).toBe(200);
     expect((await call(CRON_KEY, undefined, "GET")).status).toBe(405);
+  });
+});
+
+describe("batch-enricher: admin switch and batch size", () => {
+  it("pauses the cron without claiming when an admin turned it off", async () => {
+    const { store, fetch, call } = setup({ auto: false });
+    expect(await (await call(CRON_KEY)).json()).toEqual({ status: "paused" });
+    expect(store.claimBatch).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("pauses (fails closed) when the setting cannot be read", async () => {
+    const { store, call } = setup({ auto: "throw" });
+    expect((await call(CRON_KEY)).status).toBe(503);
+    expect(store.claimBatch).not.toHaveBeenCalled();
+  });
+
+  it("still runs a manual Look up while paused", async () => {
+    const { store, call } = setup({ auto: false });
+    const res = await call("user-jwt", { leadIds: [ID1] });
+    expect(await res.json()).toMatchObject({ status: "started" });
+    expect(store.autoEnabled).not.toHaveBeenCalled();
+  });
+
+  it("uses ENRICHMENT_BATCH_SIZE within 1 to 50", async () => {
+    const ten = setup({ env: { ENRICHMENT_BATCH_SIZE: "10" } });
+    await ten.call(CRON_KEY);
+    expect(ten.store.claimBatch).toHaveBeenCalledWith(10);
+    const bad = setup({ env: { ENRICHMENT_BATCH_SIZE: "500" } });
+    await bad.call(CRON_KEY);
+    expect(bad.store.claimBatch).toHaveBeenCalledWith(5);
   });
 });
