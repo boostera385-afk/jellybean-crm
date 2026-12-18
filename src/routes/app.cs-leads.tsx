@@ -1,3 +1,5 @@
+import { AutoLookupChip } from "@/components/lead-enrichment-panel";
+import { numberSourceText } from "@/lib/lead-enrichment-ui";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { RouteSkeleton } from "@/components/route-skeleton";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -265,6 +267,9 @@ type Lead = {
   assigned_by: string | null;
   reference: string | null;
   is_landline: boolean;
+  /** Where the number came from (set by the database); null for older leads. */
+  number_source?: string | null;
+  lookup_match?: string | null;
   out_of_base: boolean;
   // Reach-out tally from the Quo webhook: outbound tries before the customer's
   // first reply. Zero for leads contacted before this was switched on.
@@ -705,7 +710,7 @@ function Inner() {
         supabase
           .from("qualified_leads")
           .select(
-            "id, customer_name, customer_number, customer_number_2, context, post_text, pass_it_to, main_area, sub_area, marketing_notes, requirement_1, requirement_2, number_name, original_lead_link, cs_status, ai_status_automation_started_at, cs_status_updated_by_ai, cs_status_ai_updated_at, cs_status_updated_by, cs_status_updated_by_name, cs_status_human_updated_at, ai_review_required, ai_review_reason, cs_notes, followup_at, assigned_at, assigned_to, assigned_by, created_by, is_important, pinned_important, service, reference, images, submitted_by_role, is_landline, out_of_base, contact_method, called_at, quo_outbound_messages, quo_outbound_calls, quo_first_reply_at, quo_last_call_at",
+            "id, customer_name, customer_number, customer_number_2, context, post_text, pass_it_to, main_area, sub_area, marketing_notes, requirement_1, requirement_2, number_name, original_lead_link, cs_status, ai_status_automation_started_at, cs_status_updated_by_ai, cs_status_ai_updated_at, cs_status_updated_by, cs_status_updated_by_name, cs_status_human_updated_at, ai_review_required, ai_review_reason, cs_notes, followup_at, assigned_at, assigned_to, assigned_by, created_by, is_important, pinned_important, service, reference, images, submitted_by_role, is_landline, number_source, lookup_match, out_of_base, contact_method, called_at, quo_outbound_messages, quo_outbound_calls, quo_first_reply_at, quo_last_call_at",
           )
           .order("pinned_important", { ascending: false })
           .order("assigned_at", { ascending: false })
@@ -780,7 +785,7 @@ function Inner() {
       const { data, error } = await supabase
         .from("qualified_leads")
         .select(
-          "id, customer_name, customer_number, customer_number_2, context, post_text, pass_it_to, main_area, sub_area, marketing_notes, requirement_1, requirement_2, number_name, original_lead_link, cs_status, ai_status_automation_started_at, cs_status_updated_by_ai, cs_status_ai_updated_at, cs_status_updated_by, cs_status_updated_by_name, cs_status_human_updated_at, ai_review_required, ai_review_reason, cs_notes, followup_at, assigned_at, assigned_to, assigned_by, created_by, is_important, pinned_important, service, reference, images, submitted_by_role, is_landline, out_of_base, contact_method, called_at, quo_outbound_messages, quo_outbound_calls, quo_first_reply_at, quo_last_call_at",
+          "id, customer_name, customer_number, customer_number_2, context, post_text, pass_it_to, main_area, sub_area, marketing_notes, requirement_1, requirement_2, number_name, original_lead_link, cs_status, ai_status_automation_started_at, cs_status_updated_by_ai, cs_status_ai_updated_at, cs_status_updated_by, cs_status_updated_by_name, cs_status_human_updated_at, ai_review_required, ai_review_reason, cs_notes, followup_at, assigned_at, assigned_to, assigned_by, created_by, is_important, pinned_important, service, reference, images, submitted_by_role, is_landline, number_source, lookup_match, out_of_base, contact_method, called_at, quo_outbound_messages, quo_outbound_calls, quo_first_reply_at, quo_last_call_at",
         )
         .eq("id", deepLinkLeadId)
         .maybeSingle();
@@ -3980,6 +3985,22 @@ function LeadDrawer({
               <div className="mt-2 text-[11px] text-muted-foreground flex items-center gap-1.5">
                 <span>Forwarded by:</span>
                 <span className="font-medium text-foreground">{forwardedByText}</span>
+              </div>
+            )}
+            {numberSourceText(lead.number_source, lead.lookup_match) && (
+              <div className="mt-1 text-[11px] text-muted-foreground flex items-center gap-1.5">
+                <span>Number found by:</span>
+                {lead.number_source === "auto_lookup" && (
+                  <AutoLookupChip match={lead.lookup_match} />
+                )}
+                <span className="font-medium text-foreground">
+                  {numberSourceText(lead.number_source, lead.lookup_match)}
+                </span>
+                {lead.number_source === "auto_lookup" && lead.lookup_match !== "Strong" && (
+                  <span className="text-amber-700 dark:text-amber-300">
+                    · could be a namesake, confirm the name on the call
+                  </span>
+                )}
               </div>
             )}
           </div>

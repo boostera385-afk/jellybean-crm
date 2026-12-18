@@ -4,6 +4,8 @@ import { listCsTeam } from "@/lib/cs-team.functions";
 import { isCsUser } from "@/lib/cs-filter";
 import { RouteSkeleton } from "@/components/route-skeleton";
 import { useMemo, useState, useEffect } from "react";
+import { AutoLookupChip } from "@/components/lead-enrichment-panel";
+import type { NumberSourceFilter } from "@/lib/lead-enrichment-ui";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CalendarRange,
@@ -75,6 +77,8 @@ type Row = {
   customer_name: string;
   customer_number: string;
   customer_number_2: string | null;
+  number_source: string | null;
+  lookup_match: string | null;
   service: string | null;
   context: string | null;
   pass_it_to: string | null;
@@ -142,6 +146,7 @@ function Inner() {
   const [query, setQuery] = useState("");
   const [outcomeFilter, setOutcomeFilter] = useState<"all" | "pending" | ForwardedStatus>("all");
   const [forwardedByFilter, setForwardedByFilter] = useState("all");
+  const [numberSourceFilter, setNumberSourceFilter] = useState<NumberSourceFilter>("all");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [editing, setEditing] = useState<Row | null>(null);
@@ -174,7 +179,7 @@ function Inner() {
 
   useEffect(() => {
     setPage(1);
-  }, [dbDateFrom, dbDateTo, forwardedByFilter, outcomeFilter, dbSearch]);
+  }, [dbDateFrom, dbDateTo, forwardedByFilter, outcomeFilter, numberSourceFilter, dbSearch]);
 
   const todayStart = useMemo(() => {
     const d = new Date();
@@ -259,7 +264,15 @@ function Inner() {
       "forwarded-leads",
       auth.user?.id,
       isAdmin,
-      { page, dbDateFrom, dbDateTo, forwardedByFilter, outcomeFilter, dbSearch },
+      {
+        page,
+        dbDateFrom,
+        dbDateTo,
+        forwardedByFilter,
+        outcomeFilter,
+        numberSourceFilter,
+        dbSearch,
+      },
     ],
     enabled: !!auth.user?.id,
     queryFn: async () => {
@@ -269,7 +282,7 @@ function Inner() {
       let q = supabase
         .from("qualified_leads")
         .select(
-          "id, customer_name, customer_number, customer_number_2, extra_numbers, service, context, post_text, pass_it_to, main_area, sub_area, original_lead_link, reference, is_important, pinned_important, is_landline, images, submitted_by_role, cs_status, contact_method, assigned_at, assigned_by, assigned_to, updated_at, created_by, out_of_base",
+          "id, customer_name, customer_number, customer_number_2, number_source, lookup_match, extra_numbers, service, context, post_text, pass_it_to, main_area, sub_area, original_lead_link, reference, is_important, pinned_important, is_landline, images, submitted_by_role, cs_status, contact_method, assigned_at, assigned_by, assigned_to, updated_at, created_by, out_of_base",
         )
         .order("updated_at", { ascending: false })
         .range(from, to);
@@ -285,6 +298,11 @@ function Inner() {
 
       if (forwardedByFilter !== "all") {
         q = q.or(`created_by.eq.${forwardedByFilter},assigned_by.eq.${forwardedByFilter}`);
+      }
+      if (numberSourceFilter === "auto_lookup") {
+        q = q.eq("number_source", "auto_lookup");
+      } else if (numberSourceFilter === "other") {
+        q = q.or("number_source.is.null,number_source.neq.auto_lookup");
       }
 
       if (dbSearch) {
@@ -309,7 +327,7 @@ function Inner() {
       "forwarded-leads-count",
       auth.user?.id,
       isAdmin,
-      { dbDateFrom, dbDateTo, forwardedByFilter, outcomeFilter, dbSearch },
+      { dbDateFrom, dbDateTo, forwardedByFilter, outcomeFilter, numberSourceFilter, dbSearch },
     ],
     enabled: !!auth.user?.id,
     staleTime: 60_000,
@@ -322,7 +340,8 @@ function Inner() {
         dbDateTo ||
         dbSearch ||
         outcomeFilter !== "all" ||
-        forwardedByFilter !== "all",
+        forwardedByFilter !== "all" ||
+        numberSourceFilter !== "all",
       );
       let q = supabase
         .from("qualified_leads")
@@ -339,6 +358,11 @@ function Inner() {
 
       if (forwardedByFilter !== "all") {
         q = q.or(`created_by.eq.${forwardedByFilter},assigned_by.eq.${forwardedByFilter}`);
+      }
+      if (numberSourceFilter === "auto_lookup") {
+        q = q.eq("number_source", "auto_lookup");
+      } else if (numberSourceFilter === "other") {
+        q = q.or("number_source.is.null,number_source.neq.auto_lookup");
       }
 
       if (dbSearch) {
@@ -429,6 +453,19 @@ function Inner() {
                   {STATUS_LABEL[status]}
                 </SelectItem>
               ))}
+            </SelectContent>
+          </Select>
+          <Select
+            value={numberSourceFilter}
+            onValueChange={(value) => setNumberSourceFilter(value as NumberSourceFilter)}
+          >
+            <SelectTrigger className="h-9 w-[170px] text-[12px]">
+              <SelectValue placeholder="Number source" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Any number source</SelectItem>
+              <SelectItem value="auto_lookup">Automatic lookup</SelectItem>
+              <SelectItem value="other">Found by hand / other</SelectItem>
             </SelectContent>
           </Select>
           {isAdmin && (
@@ -704,6 +741,7 @@ function ForwardedTable({
                   >
                     <Phone className="h-3 w-3" /> {formatPhone(r.customer_number)}
                   </a>
+                  {r.number_source === "auto_lookup" && <AutoLookupChip match={r.lookup_match} />}
                   {r.is_landline && (
                     <span className="inline-flex items-center rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-600 ring-1 ring-amber-500/30 dark:text-amber-300">
                       Landline
