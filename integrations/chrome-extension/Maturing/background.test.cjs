@@ -202,3 +202,18 @@ test("side panel may enter a number but a web page cannot impersonate it", async
   assert.equal(app.sent.length, 1);
   assert.equal(app.stored.maturingSession.lastPhone, "4155552671");
 });
+
+test("the on-page control shows only on lookup sites while a lead is open", async () => {
+  const app = worker();
+  const status = async (tab) =>
+    JSON.parse(JSON.stringify(await app.message({ type: "SESSION_STATUS" }, tab)));
+  assert.deepEqual(await status(people), { active: false });
+  await app.message({ type: "START_LOOKUP", name: "Jane Doe", peopleUrl: people.url }, crm);
+  assert.deepEqual(await status(people), {
+    active: true,
+    name: "Jane Doe",
+  });
+  assert.deepEqual(await status({ id: 9, url: "https://example.com/" }), { active: false });
+  app.stored.maturingSession.startedAt = Date.now() - 3 * 60 * 60 * 1000;
+  assert.deepEqual(await status(people), { active: false });
+});

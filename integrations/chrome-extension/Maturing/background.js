@@ -46,12 +46,20 @@ function phoneNumber(value) {
   return digits;
 }
 
+const SESSION_MAX_AGE_MS = 2 * 60 * 60 * 1000;
+
+async function activeSession() {
+  const stored = await chrome.storage.session.get(SESSION_KEY);
+  const session = stored[SESSION_KEY];
+  if (!session || Date.now() - session.startedAt > SESSION_MAX_AGE_MS) return null;
+  return session;
+}
+
 async function fillCrmPhone(selection) {
   const number = phoneNumber(selection);
   if (!number) throw new Error("Enter one plausible 10-digit US number.");
-  const stored = await chrome.storage.session.get(SESSION_KEY);
-  const session = stored[SESSION_KEY];
-  if (!session || Date.now() - session.startedAt > 2 * 60 * 60 * 1000) {
+  const session = await activeSession();
+  if (!session) {
     throw new Error("Open a lead from CRM again to begin a new lookup.");
   }
   const result = await chrome.tabs.sendMessage(session.crmTabId, {
@@ -108,6 +116,17 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
       (message) => respond({ ok: true, message }),
       (error) => respond({ ok: false, message: error.message }),
     );
+    return true;
+  }
+
+  // The on-page control asks this before it shows itself, so it appears only
+  // while a lead is open in Maturing. It learns the lead's name and nothing else.
+  if (message?.type === "SESSION_STATUS") {
+    (async () => {
+      if (!sender.tab?.url || !lookupKind(sender.tab.url)) return { active: false };
+      const session = await activeSession();
+      return session ? { active: true, name: session.name } : { active: false };
+    })().then(respond, () => respond({ active: false }));
     return true;
   }
 

@@ -15,7 +15,10 @@ extension assists a signed-in maturing operator with a **single lead at a time**
    the Nextdoor post. Reopen either source from the side panel as needed. Solve
    any CAPTCHA and compare names, location, and context yourself. Highlight a
    phone number on either site and click **Use selected number** in its small
-   on-page control, or enter a number in the side panel.
+   on-page control, or enter a number in the side panel. The on-page control
+   shows only while a lead is open in Maturing (for up to 2 hours), names that
+   lead, and can be hidden with its × button; ordinary browsing on those sites
+   shows nothing.
 5. Return to CRM, verify the filled number and person, use **Check line** if
    appropriate, and choose Forward / Not found / Wrong in the normal CRM UI.
 
