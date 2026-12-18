@@ -76,12 +76,21 @@ export function bestMatchLabel(
   return rankPeople(candidateList(row?.candidates), lead)[0]?.label ?? null;
 }
 
+/** A skip with a search reason (batch-enricher), not one for an already handled lead. */
+function isSearchSkip(lastError: string | null | undefined): boolean {
+  return !!lastError && lastError.startsWith("Not searched:");
+}
+
 /**
  * Short status for the badge, and its colour. A found person can be someone
  * else with the same name, so "found" shows the best match strength.
  */
 export function enrichmentBadge(
-  row: Pick<EnrichmentRow, "status" | "candidates" | "retry_count"> | null | undefined,
+  row:
+    | (Pick<EnrichmentRow, "status" | "candidates" | "retry_count"> &
+        Partial<Pick<EnrichmentRow, "last_error">>)
+    | null
+    | undefined,
   lead: LeadFields = {},
 ): { label: string; tone: BadgeTone } | null {
   if (!row) return null;
@@ -104,7 +113,9 @@ export function enrichmentBadge(
         tone: "danger",
       };
     case "skipped":
-      return { label: "Not searched", tone: "warning" };
+      // Without a "Not searched:" reason the lead was forwarded, closed or given a
+      // phone before the lookup ran (an old error may remain), so nothing to show.
+      return isSearchSkip(row.last_error) ? { label: "Not searched", tone: "warning" } : null;
     default:
       return null;
   }
@@ -116,6 +127,7 @@ export function enrichmentDetail(
 ): string | null {
   if (!row) return null;
   if (row.status === "skipped") {
+    if (!isSearchSkip(row.last_error)) return "Handled before the lookup ran.";
     const code = (row.last_error ?? "").replace(/^Not searched:\s*/, "").trim();
     const reason = SKIP_REASONS[code];
     return reason ? `Not searched: ${reason}.` : "Not searched automatically.";
@@ -221,4 +233,105 @@ export function lookupSwitchMessage(enabled: boolean, staleSkipped: number): str
     return `Automatic lookup is on again. ${staleSkipped} lead${staleSkipped === 1 ? "" : "s"} queued over 48 hours ago ${staleSkipped === 1 ? "was" : "were"} skipped.`;
   }
   return "Automatic lookup is on again.";
+}
+
+/** The match label of the found person who has this number, or null. */
+export function matchLabelForNumber(
+  row: Pick<EnrichmentRow, "candidates"> | null | undefined,
+  lead: LeadFields,
+  digits: string,
+): MatchLabel | null {
+  if (!digits) return null;
+  const person = rankPeople(candidateList(row?.candidates), lead).find((p) =>
+    p.phones.some((phone) => phone.digits === digits),
+  );
+  return person?.label ?? null;
+}
+
+// ------------------------------------------------- number source (Plan A)
+
+export type NumberSource = "auto_lookup" | "post_text" | "earlier_lead" | "manual";
+
+const NUMBER_SOURCE_LABELS: Record<NumberSource, string> = {
+  auto_lookup: "Automatic lookup",
+  post_text: "Post text",
+  earlier_lead: "Earlier lead",
+  manual: "Found by hand",
+};
+
+export function numberSourceLabel(source: string | null | undefined): string | null {
+  return source && source in NUMBER_SOURCE_LABELS
+    ? NUMBER_SOURCE_LABELS[source as NumberSource]
+    : null;
+}
+
+/** "Automatic lookup (Strong match)", or the plain source label, or null. */
+export function numberSourceText(
+  source: string | null | undefined,
+  match: string | null | undefined,
+): string | null {
+  const label = numberSourceLabel(source);
+  if (!label) return null;
+  return source === "auto_lookup" && match ? `${label} (${match} match)` : label;
+}
+
+/** Forwarded Leads filter: automatic lookup, or everything else. */
+export const NUMBER_SOURCE_FILTERS = ["all", "auto_lookup", "other"] as const;
+export type NumberSourceFilter = (typeof NUMBER_SOURCE_FILTERS)[number];
+
+// ---------------------------------------------- Reports card (Plan A)
+
+export type LeadLookupReport = {
+  lookups: { total: number; found: number; noMatch: number; failed: number; waiting: number };
+  forwarded: { autoLookup: number; other: number };
+  outcomes: { autoLookup: Record<string, number>; other: Record<string, number> };
+  byUser: { userId: string; name: string; autoLookup: number; other: number }[];
+};
+
+const num = (value: unknown) => {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+};
+
+const obj = (value: unknown): Record<string, unknown> =>
+  value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+
+function counts(value: unknown): Record<string, number> {
+  return Object.fromEntries(Object.entries(obj(value)).map(([k, v]) => [k, num(v)]));
+}
+
+/** The report_lead_lookup JSON, with every count a safe number. */
+export function parseLeadLookupReport(raw: unknown): LeadLookupReport {
+  const r = obj(raw);
+  const lookups = counts(r.lookups);
+  const forwarded = counts(r.forwarded);
+  const outcomes = obj(r.outcomes);
+  return {
+    lookups: {
+      total: Object.values(lookups).reduce((a, b) => a + b, 0),
+      found: lookups.completed ?? 0,
+      noMatch: lookups.not_found ?? 0,
+      failed: lookups.failed ?? 0,
+      waiting: (lookups.pending ?? 0) + (lookups.processing ?? 0),
+    },
+    forwarded: { autoLookup: forwarded.auto_lookup ?? 0, other: forwarded.other ?? 0 },
+    outcomes: { autoLookup: counts(outcomes.auto_lookup), other: counts(outcomes.other) },
+    byUser: (Array.isArray(r.by_user) ? r.by_user : [])
+      .map(obj)
+      .filter((u) => typeof u.user_id === "string")
+      .map((u) => ({
+        userId: u.user_id as string,
+        name: typeof u.name === "string" && u.name ? u.name : "Unknown",
+        autoLookup: num(u.auto_lookup),
+        other: num(u.other),
+      })),
+  };
+}
+
+/** "12 (34.5%)" style share, or "0" when the total is zero. */
+export function shareText(value: number, total: number): string {
+  if (!total) return String(value);
+  return `${value.toLocaleString()} (${((value / total) * 100).toFixed(1)}%)`;
 }

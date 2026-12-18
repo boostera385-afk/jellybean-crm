@@ -18,6 +18,7 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useAuth } from "@/hooks/use-auth";
 import { PageHeader, PageBody, RoleGate } from "@/components/page";
+import { LeadLookupReportSection } from "@/components/lead-lookup-report";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { supabase } from "@/integrations/supabase/client";
@@ -795,6 +796,9 @@ function Inner() {
       {canSeeForwardedByUser && (
         <ForwardedByUserSection range={range} preset={preset} csCounts={cs.data} />
       )}
+
+      {/* ─── Automatic lookup: found numbers and how they convert ─── */}
+      {canSeeForwardedByUser && <LeadLookupReportSection range={range} />}
 
       {/* ─── Number-Not-Found Checks Per User ─── */}
       <Section

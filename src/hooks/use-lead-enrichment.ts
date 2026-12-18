@@ -40,7 +40,7 @@ export function useLeadEnrichment(rawId: string | null | undefined, enabled: boo
 
 export type EnrichmentSummary = Pick<
   EnrichmentRow,
-  "raw_lead_cache_id" | "status" | "retry_count" | "candidates"
+  "raw_lead_cache_id" | "status" | "retry_count" | "candidates" | "last_error"
 >;
 
 /** Status of the visible leads in one query, keyed by raw lead id. */
@@ -53,7 +53,7 @@ export function useLeadEnrichmentStatuses(ids: string[], enabled: boolean) {
     queryFn: async (): Promise<Map<string, EnrichmentSummary>> => {
       const { data, error } = await supabase
         .from("lead_enrichments")
-        .select("raw_lead_cache_id, status, retry_count, candidates")
+        .select("raw_lead_cache_id, status, retry_count, candidates, last_error")
         .in("raw_lead_cache_id", key);
       if (error) throw error;
       return new Map(

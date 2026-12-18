@@ -1,6 +1,6 @@
 // Automatic lookup results for one raw lead, shown in Lead Details above the
 // number suggestions. The operator still picks the number and forwards.
-import { Loader2, Search } from "lucide-react";
+import { Bot, Loader2, Search } from "lucide-react";
 import { useMemo } from "react";
 import { Button } from "@/components/ui/button";
 import { RankedPeopleList } from "@/components/ranked-people-list";
@@ -45,6 +45,32 @@ export function EnrichmentBadge({
       )}
     >
       {label}
+    </span>
+  );
+}
+
+/** Marks a lead whose number came from the automatic lookup. */
+export function AutoLookupChip({
+  match,
+  className,
+}: {
+  match?: string | null;
+  className?: string;
+}) {
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-0.5 whitespace-nowrap rounded border border-primary/30 bg-primary/10 px-1 py-0.5 text-[9px] font-medium text-primary",
+        className,
+      )}
+      title={
+        match
+          ? `Number found by the automatic lookup (${match} match)`
+          : "Number found by the automatic lookup"
+      }
+    >
+      <Bot className="h-3 w-3" aria-hidden />
+      Auto lookup
     </span>
   );
 }

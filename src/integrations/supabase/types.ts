@@ -1468,9 +1468,11 @@ export type Database = {
           is_important: boolean
           is_important_by_cs: boolean
           is_landline: boolean
+          lookup_match: string | null
           main_area: string | null
           marketing_notes: string | null
           number_name: string | null
+          number_source: string | null
           original_lead_link: string | null
           out_of_base: boolean
           pass_it_to: string | null
@@ -1524,9 +1526,11 @@ export type Database = {
           is_important?: boolean
           is_important_by_cs?: boolean
           is_landline?: boolean
+          lookup_match?: string | null
           main_area?: string | null
           marketing_notes?: string | null
           number_name?: string | null
+          number_source?: string | null
           original_lead_link?: string | null
           out_of_base?: boolean
           pass_it_to?: string | null
@@ -1580,9 +1584,11 @@ export type Database = {
           is_important?: boolean
           is_important_by_cs?: boolean
           is_landline?: boolean
+          lookup_match?: string | null
           main_area?: string | null
           marketing_notes?: string | null
           number_name?: string | null
+          number_source?: string | null
           original_lead_link?: string | null
           out_of_base?: boolean
           pass_it_to?: string | null

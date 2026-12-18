@@ -8,6 +8,10 @@ import {
   lookupAutoEnabled,
   lookupReplyMessage,
   lookupSwitchMessage,
+  matchLabelForNumber,
+  numberSourceText,
+  parseLeadLookupReport,
+  shareText,
   rankedCandidates,
   utcMonthStartIso,
 } from "./lead-enrichment-ui";
@@ -71,7 +75,9 @@ describe("enrichmentBadge", () => {
     expect(enrichmentBadge(row("pending"))?.label).toBe("Lookup queued");
     expect(enrichmentBadge(row("processing"))?.label).toBe("Looking up…");
     expect(enrichmentBadge(row("not_found"))?.label).toBe("Lookup: no match");
-    expect(enrichmentBadge(row("skipped"))?.label).toBe("Not searched");
+    expect(
+      enrichmentBadge(row("skipped", [], { last_error: "Not searched: initial_only" }))?.label,
+    ).toBe("Not searched");
     expect(enrichmentBadge(row("failed"))?.label).toBe("Lookup failed, will retry");
     expect(enrichmentBadge(row("failed", [], { retry_count: 2 }))?.label).toBe("Lookup failed");
     expect(enrichmentBadge(null)).toBeNull();
@@ -83,7 +89,7 @@ describe("enrichmentDetail", () => {
     expect(enrichmentDetail({ status: "skipped", last_error: "Not searched: initial_only" })).toBe(
       "Not searched: only a last initial.",
     );
-    expect(enrichmentDetail({ status: "skipped", last_error: "odd" })).toBe(
+    expect(enrichmentDetail({ status: "skipped", last_error: "Not searched: odd" })).toBe(
       "Not searched automatically.",
     );
   });
@@ -162,5 +168,52 @@ describe("automatic lookup switch", () => {
     expect(enrichmentDetail({ status: "skipped", last_error: "Not searched: stale" })).toMatch(
       /48 hours/,
     );
+  });
+});
+describe("report helpers", () => {
+  it("parses the report JSON and ignores junk", () => {
+    const report = parseLeadLookupReport({
+      lookups: { completed: 4, not_found: 2, failed: 1, pending: 1, processing: 2, skipped: 5 },
+      forwarded: { auto_lookup: 3, other: "7" },
+      outcomes: { auto_lookup: { delivered: 2 }, other: { delivered: 5, new: -1 } },
+      by_user: [{ user_id: "u1", name: "Ali", auto_lookup: 3, other: 7 }, { name: "no id" }, 5],
+    });
+    expect(report.lookups).toEqual({ total: 15, found: 4, noMatch: 2, failed: 1, waiting: 3 });
+    expect(report.forwarded).toEqual({ autoLookup: 3, other: 7 });
+    expect(report.outcomes.other).toEqual({ delivered: 5, new: 0 });
+    expect(report.byUser).toEqual([{ userId: "u1", name: "Ali", autoLookup: 3, other: 7 }]);
+    expect(parseLeadLookupReport(null).byUser).toEqual([]);
+  });
+
+  it("formats shares", () => {
+    expect(shareText(1, 4)).toBe("1 (25.0%)");
+    expect(shareText(3, 0)).toBe("3");
+  });
+
+  it("labels number sources", () => {
+    expect(numberSourceText("auto_lookup", "Strong")).toBe("Automatic lookup (Strong match)");
+    expect(numberSourceText("manual", "Strong")).toBe("Found by hand");
+    expect(numberSourceText(null, null)).toBeNull();
+    expect(numberSourceText("weird", null)).toBeNull();
+  });
+
+  it("finds the match label of a number", () => {
+    expect(matchLabelForNumber(row("completed", [same]), lead, "6034420199")).toBe("Strong");
+    expect(matchLabelForNumber(row("completed", [same]), lead, "5129990000")).toBeNull();
+  });
+
+  it("hides the badge on leads handled before the lookup ran", () => {
+    expect(enrichmentBadge(row("skipped"))).toBeNull();
+    expect(enrichmentDetail({ status: "skipped", last_error: null })).toBe(
+      "Handled before the lookup ran.",
+    );
+  });
+});
+
+describe("skipped leads that were handled", () => {
+  it("treats an old error on a skipped row as handled, not as a search skip", () => {
+    const handled = row("skipped", [], { last_error: "The search page could not be read" });
+    expect(enrichmentBadge(handled)).toBeNull();
+    expect(enrichmentDetail(handled)).toBe("Handled before the lookup ran.");
   });
 });
