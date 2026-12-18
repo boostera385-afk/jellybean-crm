@@ -2626,18 +2626,6 @@ function LeadDetailDialog({
     [pasted, leadFields],
   );
 
-  const lookupHref = buildPeopleLookupUrl({
-    name: r["Account Name"],
-    neighborhood: r["Sub Area / Neighborhood"],
-    posterCity: r["Poster City"],
-    accountArea: r["Account Area"],
-  });
-  function openPostAndLookup() {
-    // Two tabs from one click. The browser may ask once to allow pop-ups.
-    if (r["Lead Link"]) window.open(r["Lead Link"], "_blank", "noopener,noreferrer");
-    if (lookupHref) window.open(lookupHref, "_blank", "noopener,noreferrer");
-  }
-
   function takePhone(value: string) {
     setPhone(formatPhoneInput(value));
     setLookupPhoneDigits(null);
@@ -2722,7 +2710,7 @@ function LeadDetailDialog({
       }}
     >
       <DialogContent
-        className="max-w-2xl max-h-[90vh] overflow-y-auto"
+        className="max-w-3xl max-h-[90vh] overflow-y-auto overflow-x-hidden"
         aria-describedby={undefined}
         onInteractOutside={(e) => e.preventDefault()}
         onKeyDown={(e) => {
@@ -2733,7 +2721,6 @@ function LeadDetailDialog({
             KeyF: () => void handleForward(),
             KeyD: () => void handleDuplicate(),
             KeyW: () => void handleWrong(),
-            KeyO: openPostAndLookup,
           };
           const run = action[e.code];
           if (!run) return;
@@ -2871,19 +2858,6 @@ function LeadDetailDialog({
             className="text-[12px]"
             iconClassName="h-3.5 w-3.5"
           />
-          {r["Lead Link"] && lookupHref && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-7 px-2 text-[11px]"
-              onClick={openPostAndLookup}
-              title="Opens the post and the TruePeopleSearch search in two tabs (Alt+O)"
-            >
-              <ExternalLink className="mr-1 h-3.5 w-3.5" />
-              Open post and lookup
-            </Button>
-          )}
           {entry.phone && r["Phone Source"] && (
             <div className="rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-[12px]">
               Phone <span className="font-medium">{formatPhone(entry.phone)}</span> filled in from{" "}
@@ -3093,11 +3067,12 @@ function LeadDetailDialog({
           </div>
         </div>
 
-        <DialogFooter className="flex-col-reverse sm:flex-row sm:justify-between gap-2">
-          <div className="flex gap-2">
+        <DialogFooter className="flex-col-reverse gap-2 sm:flex-row sm:flex-wrap sm:justify-between">
+          <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" onClick={handleNotFound} disabled={busy} title="Alt+N">
               <PhoneOff className="h-4 w-4 mr-2" />
-              Number not found
+              <span className="sm:hidden">Not found</span>
+              <span className="hidden sm:inline">Number not found</span>
             </Button>
             <Button variant="outline" onClick={handleDuplicate} disabled={busy} title="Alt+D">
               <Copy className="h-4 w-4 mr-2" />
@@ -3107,14 +3082,14 @@ function LeadDetailDialog({
               Wrong post
             </Button>
             <label
-              className="flex items-center gap-1.5 text-[11.5px] text-muted-foreground"
+              className="flex items-center gap-1.5 whitespace-nowrap text-[11.5px] text-muted-foreground"
               title="After Not found, Duplicate or Wrong post, open the next lead in the list"
             >
               <Checkbox checked={autoNext} onCheckedChange={(v) => onAutoNextChange(v === true)} />
               Open next lead
             </label>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
             <Button
               variant="outline"
               onClick={() => {
