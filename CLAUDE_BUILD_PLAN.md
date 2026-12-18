@@ -1,6 +1,6 @@
 # Build Plan: Automated Lead Enrichment Pipeline
 
-> Status: **Phase 2 built (migration not applied yet); Phases 3–6 planned.** Checked against the codebase and the
+> Status: **Phase 2 built and applied; Phase 3 built (not deployed); Phases 4–6 planned.** Checked against the codebase and the
 > live database (project `fjscqsatzsmfivpczaud`) on 2026-12-18.
 > Follow the CLAUDE.md workflow for every phase: plan → approval → branch →
 > checks → PR. Never push to `main`; never `db push` or deploy without approval.
@@ -108,50 +108,82 @@ regenerate `src/integrations/supabase/types.ts`.
 
 ---
 
-## Phase 3 — Edge Functions (Deno, `supabase/functions/`)
+## Phase 3 — Edge Functions (built, not deployed)
 
-Match the existing style: thin `index.ts`, logic in `_shared/*.ts` with tests,
-`createClient` from `https://esm.sh/@supabase/supabase-js@2.49.1`.
+Thin `index.ts` per function (Supabase queries only); the logic lives in
+`_shared/` and is covered by Vitest:
 
-### `batch-enricher` (`verify_jwt = false` in `config.toml`, own auth)
+| File                                                    | What                                                                       | Tests                             |
+| ------------------------------------------------------- | -------------------------------------------------------------------------- | --------------------------------- |
+| `_shared/lead-enrichment.ts`                            | Actor contract, result mapping, Apify URLs, settings                       | `src/lib/lead-enrichment.test.ts` |
+| `_shared/batch-enricher.ts`                             | `batch-enricher` handler (store passed in)                                 | `src/lib/batch-enricher.test.ts`  |
+| `_shared/apify-webhook.ts`                              | `apify-webhook` handler (store passed in)                                  | `src/lib/apify-webhook.test.ts`   |
+| `_shared/people-lookup.ts`, `_shared/phone-validity.ts` | moved from `src/lib` (re-exported there) so app and functions use one rule | existing tests                    |
+| `_shared/secret.ts`                                     | constant-time `sameSecret`                                                 | via handler tests                 |
 
-- Accepts two callers:
-  - **cron**: `Authorization: Bearer <lead_enrichment_key>` → claims a batch
-    with the RPC;
-  - **CRM user** (manual Enrich/Retry): user JWT, checked for role `admin`,
-    `sub_admin` or `maturing`; body `{ leadIds: string[] }` (max 50,
-    validated). Those rows are upserted to `processing`.
-- 0 leads → `200 { message: "No pending leads" }`.
-- Starts **one** Actor run per batch:
-  `POST https://api.apify.com/v2/acts/{APIFY_ACTOR_ID}/runs`
-  (actor id as `username~actor-name`), token in
-  `Authorization: Bearer ${APIFY_TOKEN}` header (not the URL, so it is never
-  logged), body `{ leads: [...] }`, and the `webhooks` query param
-  (base64 JSON) for `ACTOR.RUN.SUCCEEDED`, `ACTOR.RUN.FAILED`,
-  `ACTOR.RUN.TIMED_OUT`, `ACTOR.RUN.ABORTED`, with the secret sent in
-  `headersTemplate` (`X-Webhook-Secret`), not in the URL.
-- Saves `apify_run_id` on the claimed rows. If the start call fails, set them
-  back to `failed` with `last_error`.
-- Monthly cap like `veriphone-check`: `LEAD_ENRICHMENT_MONTHLY_LIMIT`.
+### Actor contract (both directions)
+
+Custom Actor (default, Phase 4):
+
+```json
+// input
+{ "leads": [{ "leadId": "uuid", "name": "Jane Doe", "location": "Austin, TX" }] }
+// output: one dataset item per lead
+{ "leadId": "uuid", "status": "found | not_found | blocked | error",
+  "candidates": [{ "name": "", "age": 52, "places": ["Austin, TX"],
+                   "phones": [{ "digits": "", "formatted": "", "kind": "Wireless" }],
+                   "emails": [], "addresses": [] }],
+  "error": "optional" }
+```
+
+- `name` = `lookupName(Account Name)`; `location` = `lookupLocation(...)`
+  (neighborhood "City, ST" → Poster City → state of Account Area).
+- Not searched, marked `skipped` with the reason: no name, one-word name,
+  business name, initial only, no location.
+- `found` → `completed`; `not_found` → `not_found` (no retry);
+  `blocked`/`error`/missing item → `failed`, `retry_count + 1`.
+- Phones failing `usPhoneProblem` are dropped; lists de-duplicated; at most 10
+  candidates, 5 phones each, 1,000 characters per text.
+
+Store fallback (`SCRAPER_MODE=store`, `APIFY_ACTOR_ID=scrapeunblocker~truepeoplesearch-scraper`):
+
+- Input `{ names: ["Jane Doe, Austin, TX"], maxResultsPerSearch: 5,
+includeDetails: true, maxConcurrency: 2 }`; `maxTotalChargeUsd` per run
+  (`APIFY_MAX_CHARGE_USD`, default $1); `ENRICHMENT_MAX_RESULTS` (1–20).
+- Output is one item per person; matched to leads by `searchInput`
+  (case and spacing ignored). If people come back but none match a search,
+  every lead of the run fails and retries (format changed) instead of being
+  marked not found. The echo format for name searches is not documented:
+  check one real run before relying on it.
+
+### `batch-enricher` (`verify_jwt = false`, own auth)
+
+- Cron: `Bearer LEAD_ENRICHMENT_KEY` → `claim_leads_for_enrichment(≤20)`.
+- User: JWT + role `admin`/`sub_admin`/`maturing`, body `{ leadIds }` (1–50
+  uuids). Queues missing rows, claims unless a run started < 15 min ago
+  (`running`), unknown ids reported. Works on leads closed as Not found too.
+- Nothing is claimed when Apify is not set up (`not_configured`) or the
+  month's limit is used (`limit_reached`, default 10,000 per UTC month).
+- One run per call; token in the `Authorization` header; webhook secret in
+  `headersTemplate`. Start failure → searched leads `failed` (+1 retry).
 
 ### `apify-webhook` (`verify_jwt = false`)
 
-- Checks `X-Webhook-Secret` with a constant-time compare.
-- Reads `eventType`, `resource.id`, `resource.defaultDatasetId`.
-- **Idempotent**: ignores a run id it has already processed.
-- Non-success events → all rows of that run become `failed`, `retry_count + 1`.
-- Success → `GET https://api.apify.com/v2/datasets/{datasetId}/items?clean=true`
-  (token in header), then per item:
-  - only touch rows whose `apify_run_id` matches (ignore unknown `leadId`s);
-  - drop impossible numbers (port the rule from `phone-validity.ts`) and
-    de-duplicate;
-  - `success` with data → `completed` + phones/emails/addresses/candidates;
-  - `success` with no match → `not_found`;
-  - error → `failed`, `retry_count + 1`, `last_error`.
-- Never writes `raw_lead_cache.phone` and never forwards. Exception, optional
-  and off by default: when exactly one **Strong** candidate has exactly one
-  valid mobile number, fill `phone` with `Phone Source = "Auto lookup"` (same
-  as "Earlier lead" today; the operator still checks it).
+- `X-Webhook-Secret` checked in constant time.
+- Only `resource.id` is read from the body; status and dataset are re-read
+  from Apify with our token (a forged call cannot inject results).
+- Writes only rows still `processing` for that run: repeat deliveries and
+  unknown runs do nothing. Unfinished run → 409 so Apify retries; Apify read
+  failure → 502 (retried), nothing saved.
+- Never writes `raw_lead_cache` and never forwards. The single-Strong-match
+  auto-fill stays off and is not built.
+
+### Secrets (set at deploy time, after approval)
+
+`APIFY_TOKEN`, `APIFY_ACTOR_ID`, `APIFY_WEBHOOK_SECRET`,
+`LEAD_ENRICHMENT_KEY`; optional `LEAD_ENRICHMENT_MONTHLY_LIMIT`,
+`SCRAPER_MODE`, `APIFY_MAX_CHARGE_USD`, `ENRICHMENT_MAX_RESULTS`. The Vault
+secrets that switch on the cron are set only when an Actor is ready.
 
 ---
 
