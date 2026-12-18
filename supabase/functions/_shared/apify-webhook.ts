@@ -10,6 +10,7 @@
 
 import {
   apifyDatasetUrl,
+  apifyRecordUrl,
   apifyRunInfoUrl,
   buildActorInput,
   type ClaimedLead,
@@ -34,7 +35,28 @@ export type WebhookDeps = {
   env: (name: string) => string | undefined;
   store: WebhookStore;
   fetch: typeof fetch;
+  /** Structured log line (counts only, nothing personal). */
+  log?: (entry: Record<string, unknown>) => void;
 };
+
+/** A record of the run's key-value store, null when absent; throws when unreadable. */
+async function readRecord(
+  deps: WebhookDeps,
+  auth: RequestInit,
+  storeId: unknown,
+  key: "ERRORS" | "NO_MATCHES",
+): Promise<unknown> {
+  if (typeof storeId !== "string" || !storeId) return null;
+  const res = await deps.fetch(apifyRecordUrl(storeId, key), auth);
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`record ${key}: HTTP ${res.status}`);
+  const text = await res.text();
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+}
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -93,8 +115,19 @@ export function createApifyWebhookHandler(deps: WebhookDeps) {
         if (scraperMode(deps.env("SCRAPER_MODE")) === "store") {
           const { leads } = buildActorInput(rows);
           const searched = new Set(leads.map((l) => l.leadId));
+          let records;
+          try {
+            records = {
+              errors: await readRecord(deps, auth, run.defaultKeyValueStoreId, "ERRORS"),
+              noMatches: await readRecord(deps, auth, run.defaultKeyValueStoreId, "NO_MATCHES"),
+            };
+          } catch {
+            return json({ error: "Could not read the run records" }, 502);
+          }
+          const mapped = mapStoreResults(list, leads, records);
+          deps.log?.({ component: "apify-webhook", runId, mode: "store", ...mapped.stats });
           results = [
-            ...mapStoreResults(list, leads),
+            ...mapped.results,
             ...failAll(
               ids.filter((id) => !searched.has(id)),
               "Lead could not be searched",

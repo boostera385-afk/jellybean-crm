@@ -19,6 +19,7 @@ import {
   storeMaxChargeUsd,
   storeMaxResults,
   storeQuery,
+  textShape,
   webhookRunId,
 } from "../../supabase/functions/_shared/lead-enrichment";
 
@@ -288,7 +289,7 @@ describe("mapStoreResults (store Actor -> CRM)", () => {
 
   it("matches people to leads by the echoed search, ignoring case and spacing", () => {
     expect(queryKey(storeQuery(leads[0]))).toBe(queryKey("JANE DOE , Austin,TX"));
-    const [a, b] = mapStoreResults([storePerson], leads);
+    const [a, b] = mapStoreResults([storePerson], leads).results;
     expect(a.status).toBe("completed");
     expect(a.candidates[0]).toEqual({
       name: "Jane A Doe",
@@ -303,23 +304,87 @@ describe("mapStoreResults (store Actor -> CRM)", () => {
 
   it("gives the same people to two leads with the same search", () => {
     const twin = [...leads, { leadId: "c", name: "Jane Doe", location: "Austin, TX" }];
-    const results = mapStoreResults([storePerson], twin);
+    const results = mapStoreResults([storePerson], twin).results;
     expect(results.find((r) => r.leadId === "c")?.status).toBe("completed");
   });
 
   it("fails every lead when people came back but none match a search", () => {
-    const results = mapStoreResults([{ ...storePerson, searchInput: "something else" }], leads);
+    const { results } = mapStoreResults([{ ...storePerson, searchInput: "something else" }], leads);
     expect(results.every((r) => r.status === "failed")).toBe(true);
     expect(results[0].error).toBe("Results could not be matched to the searches");
   });
 
   it("marks every lead not found when the run returned nobody", () => {
-    expect(mapStoreResults([], leads).map((r) => r.status)).toEqual(["not_found", "not_found"]);
+    expect(mapStoreResults([], leads).results.map((r) => r.status)).toEqual([
+      "not_found",
+      "not_found",
+    ]);
   });
 
   it("falls back to the flat phone list", () => {
     const flat = { ...storePerson, phones: [], phoneNumbers: ["512-442-0199"] };
-    const [a] = mapStoreResults([flat], leads);
+    const [a] = mapStoreResults([flat], leads).results;
     expect(a.phones.map((p) => p.digits)).toEqual(["5124420199"]);
+  });
+});
+
+describe("mapStoreResults with the run's ERRORS / NO_MATCHES records", () => {
+  const leads = [
+    { leadId: "a", name: "Jane Doe", location: "Austin, TX" },
+    { leadId: "b", name: "Bob Smith", location: "Dallas, TX" },
+  ];
+
+  it("fails a search listed in ERRORS and keeps one listed in NO_MATCHES as not found", () => {
+    const { results, stats } = mapStoreResults([], leads, {
+      errors: [{ input: "Jane Doe, Austin, TX", reason: "Page failed to load" }],
+      noMatches: ["Bob Smith, Dallas, TX"],
+    });
+    expect(results.map((r) => [r.leadId, r.status, r.error])).toEqual([
+      ["a", "failed", "The search page could not be read"],
+      ["b", "not_found", null],
+    ]);
+    expect(stats).toMatchObject({
+      errorRecord: true,
+      errorsMatched: 1,
+      noMatchRecord: true,
+      noMatchesMatched: 1,
+    });
+  });
+
+  it("reads nested or object-shaped records, since their format is not documented", () => {
+    const { results } = mapStoreResults([], leads, {
+      errors: { items: [{ search: { name: "jane doe,austin,tx" } }] },
+      noMatches: null,
+    });
+    expect(results[0].status).toBe("failed");
+    expect(results[1].status).toBe("not_found");
+  });
+
+  it("fails empty leads when ERRORS exists but names no search", () => {
+    const { results } = mapStoreResults([], leads, {
+      errors: [{ url: "https://example.test/x", reason: "timeout" }],
+      noMatches: null,
+    });
+    expect(results.every((r) => r.status === "failed")).toBe(true);
+    expect(results[0].error).toBe("The Actor reported errors for this run");
+  });
+
+  it("keeps a lead with people completed even if ERRORS lists it too", () => {
+    const person = { searchInput: "Jane Doe, Austin, TX", name: "Jane Doe" };
+    const { results } = mapStoreResults([person], leads, {
+      errors: ["Jane Doe, Austin, TX"],
+      noMatches: null,
+    });
+    expect(results[0].status).toBe("completed");
+  });
+
+  it("reports the echo format without the name or place", () => {
+    expect(textShape("Jane Doe, Austin, TX 78701")).toBe("aaaa aaa, aaaaaa, aa 99999");
+    const { stats } = mapStoreResults(
+      [{ searchInput: "Jane Doe, Austin, TX", name: "Jane Doe" }],
+      leads,
+    );
+    expect(stats).toMatchObject({ people: 1, matched: 1, echoShapes: ["aaaa aaa, aaaaaa, aa"] });
+    expect(JSON.stringify(stats)).not.toMatch(/Jane|Austin/);
   });
 });
