@@ -16,7 +16,7 @@ import {
   ALLOWED_ROLES,
   actorRunInput,
   apifyRunUrl,
-  BATCH_SIZE,
+  batchSize,
   buildActorInput,
   type ClaimedLead,
   isActorId,
@@ -40,6 +40,8 @@ export type EnricherStore = {
     ids: string[],
     staleBefore: string,
   ): Promise<{ claimed: ClaimedLead[]; running: string[]; unknown: string[] }>;
+  /** The admin switch in Settings: false when automatic lookup is paused. */
+  autoEnabled(): Promise<boolean>;
   /** Queue rows claimed since the given time (this month's lookups). */
   claimedSince(iso: string): Promise<number>;
   skip(items: SkippedLead[]): Promise<void>;
@@ -122,6 +124,18 @@ export function createBatchEnricherHandler(deps: EnricherDeps) {
       return json({ status: "not_configured" });
     }
 
+    // The admin switch stops the cron only; a manual Look up still runs.
+    // If the setting cannot be read, the cron pauses rather than spend.
+    if (fromCron) {
+      let enabled: boolean;
+      try {
+        enabled = await deps.store.autoEnabled();
+      } catch {
+        return json({ error: "Could not read the lookup settings" }, 503);
+      }
+      if (!enabled) return json({ status: "paused" });
+    }
+
     const now = deps.now();
     try {
       const used = await deps.store.claimedSince(monthStart(now));
@@ -138,7 +152,9 @@ export function createBatchEnricherHandler(deps: EnricherDeps) {
       if (manualIds) {
         ({ claimed, running, unknown } = await deps.store.claimByIds(manualIds, staleBefore(now)));
       } else {
-        claimed = await deps.store.claimBatch(Math.min(BATCH_SIZE, left));
+        claimed = await deps.store.claimBatch(
+          Math.min(batchSize(deps.env("ENRICHMENT_BATCH_SIZE")), left),
+        );
       }
 
       const { leads, skipped } = buildActorInput(claimed);

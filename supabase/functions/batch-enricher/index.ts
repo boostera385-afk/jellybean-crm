@@ -111,6 +111,18 @@ Deno.serve(
         return { claimed: await withLeadFields(rows), running, unknown };
       },
 
+      async autoEnabled() {
+        const { data, error } = await need()
+          .from("shared_state")
+          .select("value")
+          .eq("key", "lead_enrichment_settings")
+          .maybeSingle();
+        if (error) throw error;
+        // No row yet: on by default.
+        const value = (data?.value ?? {}) as { autoEnabled?: unknown };
+        return value.autoEnabled !== false;
+      },
+
       async claimedSince(iso) {
         const { count, error } = await need()
           .from("lead_enrichments")
