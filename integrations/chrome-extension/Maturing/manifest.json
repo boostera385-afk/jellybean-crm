@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Maturing",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Human-reviewed Nextdoor and TruePeopleSearch lookup companion for JellyBean CRM.",
   "permissions": ["tabs", "storage", "sidePanel"],
   "host_permissions": [
