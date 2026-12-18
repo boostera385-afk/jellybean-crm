@@ -305,6 +305,13 @@ Rules:
 - A found person can be someone else with the same name (the top result for
   one test lead was a namesake in another state). Nothing is filled in or
   forwarded automatically; always run **Check line** first.
+- **Who found the number.** Each forwarded lead records where its number came
+  from (`qualified_leads.number_source`, set by the database): _Automatic
+  lookup_, _Post text_, _Earlier lead_ or _Found by hand_. Forwarded Leads and
+  CS Leads show a **Auto lookup** chip (with the match strength) and Forwarded
+  Leads can filter by it. Reports has an **Automatic lookup** card: lookups,
+  numbers found, and the CS outcome of looked-up numbers next to the others.
+  The operator who forwarded is still shown as "Forwarded by".
 - The **Lookup found** filter (Raw Leads toolbar) shows only leads whose
   lookup found people.
 - Limits: 10,000 lookups a month and at most $1 per run. Results older than
