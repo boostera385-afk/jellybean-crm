@@ -1,0 +1,74 @@
+// Ranked people with Strong / Possible / Weak labels and clickable numbers.
+// Shared by the paste helper and the automatic lookup panel in Lead Details.
+import { Button } from "@/components/ui/button";
+import type { RankedPerson } from "@/lib/people-match";
+import { usPhoneProblem } from "@/lib/phone-validity";
+import { cn } from "@/lib/utils";
+
+export type RankedPersonWithContact = RankedPerson & { emails?: string[]; addresses?: string[] };
+
+export function RankedPeopleList({
+  people,
+  onTakePhone,
+  noPhonesText,
+  showContact = false,
+}: {
+  people: RankedPersonWithContact[];
+  onTakePhone: (formatted: string) => void;
+  noPhonesText: string;
+  /** Also list emails and addresses (the lookup has them; pasted text does not). */
+  showContact?: boolean;
+}) {
+  return (
+    <>
+      {people.map((person, index) => (
+        <div key={`${person.name}-${index}`} className="rounded border bg-muted/30 px-2 py-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              className={cn(
+                "rounded-full px-1.5 py-0.5 text-[10.5px] font-medium",
+                person.label === "Strong" && "bg-success/15 text-success",
+                person.label === "Possible" && "bg-warning/15 text-amber-700 dark:text-amber-300",
+                person.label === "Weak" && "bg-muted text-muted-foreground",
+              )}
+            >
+              {person.label} match
+            </span>
+            <span className="font-medium">{person.name || "Numbers on the page"}</span>
+            {person.age && <span className="text-muted-foreground">Age {person.age}</span>}
+            {person.places[0] && <span className="text-muted-foreground">{person.places[0]}</span>}
+          </div>
+          {person.reasons.length > 0 && (
+            <div className="text-[11px] text-muted-foreground">{person.reasons.join(" · ")}</div>
+          )}
+          {person.phones.length > 0 ? (
+            <div className="mt-1 flex flex-wrap gap-1.5">
+              {person.phones.map((p) => (
+                <Button
+                  key={p.digits}
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-6 px-2 text-[11px]"
+                  onClick={() => onTakePhone(p.formatted)}
+                  title={usPhoneProblem(p.formatted) ?? "Put this number in the phone box"}
+                >
+                  {p.formatted}
+                  {p.kind ? ` · ${p.kind}` : ""}
+                </Button>
+              ))}
+            </div>
+          ) : (
+            <div className="text-[11px] text-muted-foreground">{noPhonesText}</div>
+          )}
+          {showContact && (person.emails?.length || person.addresses?.length) ? (
+            <div className="mt-1 space-y-0.5 text-[11px] text-muted-foreground">
+              {person.addresses?.[0] && <div>Address: {person.addresses[0]}</div>}
+              {person.emails?.length ? <div>Email: {person.emails.join(", ")}</div> : null}
+            </div>
+          ) : null}
+        </div>
+      ))}
+    </>
+  );
+}
