@@ -1,6 +1,6 @@
 # Build Plan: Automated Lead Enrichment Pipeline
 
-> Status: **plan only, nothing built yet.** Checked against the codebase and the
+> Status: **Phase 2 built (migration not applied yet); Phases 3–6 planned.** Checked against the codebase and the
 > live database (project `fjscqsatzsmfivpczaud`) on 2026-12-18.
 > Follow the CLAUDE.md workflow for every phase: plan → approval → branch →
 > checks → PR. Never push to `main`; never `db push` or deploy without approval.
@@ -53,9 +53,11 @@ Other facts from the live database:
 
 ---
 
-## Phase 2 — Database migration
+## Phase 2 — Database migration (built, not applied)
 
-Create with `supabase migration new lead_enrichment_queue`.
+File: `supabase/migrations/20261218110553_lead_enrichment_queue.sql`.
+Tests: `src/lib/lead-enrichment-queue-sql.test.ts` (runs the migration in
+PGlite).
 
 **Change from the original plan:** do **not** add six columns to
 `raw_lead_cache`. It is the largest, hottest table; every status update would
@@ -64,33 +66,42 @@ rewrite wide rows. Use a small side table instead.
 1. Table `public.lead_enrichments` (one row per raw lead):
    - `raw_lead_cache_id uuid primary key references raw_lead_cache(id) on delete cascade`
    - `status text not null default 'pending'` check in
-     `('pending','processing','completed','not_found','failed')`
-     (`not_found` = searched fine, no match; never retried)
-   - `retry_count int not null default 0`
-   - `phones jsonb not null default '[]'`, `emails jsonb not null default '[]'`,
-     `addresses jsonb not null default '[]'`, `candidates jsonb not null default '[]'`
-     (each person found: name, age, city, phones, with a match score)
+     `('pending','processing','completed','not_found','failed','skipped')`
+     (`not_found` = searched fine, no match; never retried. `skipped` = the
+     lead got a phone or was closed before the lookup ran)
+   - `retry_count int not null default 0` (never below 0)
+   - `phones`, `emails`, `addresses`, `candidates`: `jsonb not null default '[]'`,
+     must be arrays (`candidates`: each person found, with a match score)
    - `apify_run_id text`, `claimed_at timestamptz`, `enriched_at timestamptz`,
-     `last_error text`, `created_at`, `updated_at`
-   - Index on `(status, retry_count, claimed_at)`.
-2. Trigger `private.tg_raw_lead_cache_queue_enrichment` (AFTER INSERT OR
-   UPDATE OF lead, phone, category): insert a `pending` row when the lead
-   becomes `yes`, has no phone and no category. `ON CONFLICT DO NOTHING`.
-3. `public.claim_leads_for_enrichment(batch_size int default 20)`,
+     `last_error text`, `created_at`, `updated_at` (`tg_set_updated_at`)
+   - Indexes: claimable rows `(status, created_at)` (partial), `apify_run_id`
+     (partial), `created_at` (for clean-up).
+2. Trigger `private.tg_raw_lead_cache_queue_enrichment`: **AFTER INSERT OR
+   UPDATE OF lead only**, with a `WHEN` guard (`lead = 'yes'`, no category,
+   no phone, not a duplicate), so "No" leads cost nothing. Inserts a
+   `pending` row, `ON CONFLICT DO NOTHING`. Phone and category changes are not
+   watched: the claim skips those leads instead.
+3. `public.claim_leads_for_enrichment(batch_size int default 20)` (max 50),
    `SECURITY DEFINER`, `FOR UPDATE SKIP LOCKED`:
-   - picks `pending`, or `failed` with `retry_count < 2`, **or** `processing`
-     with `claimed_at < now() - interval '15 minutes'` (stuck runs);
-   - skips leads that got a phone or a category since queueing;
-   - sets `processing`, `claimed_at = now()`, returns id + name + city + area.
-   - `EXECUTE` granted to `service_role` only.
+   - first marks `skipped` any claimable row whose lead now has a phone, any
+     category (**including Not found**) or is no longer `yes`;
+   - stuck `processing` rows (over 15 minutes) with 2 retries become `failed`;
+   - picks `pending`, `failed` with `retry_count < 2`, and stuck `processing`
+     with `retry_count < 2` (counts a retry), oldest first;
+   - sets `processing`, `claimed_at = now()`, clears `apify_run_id`; returns
+     `lead_id, full_name, poster_city, neighborhood, account_area, attempt`.
+   - `EXECUTE` for `service_role` only.
 4. RLS on `lead_enrichments`: `SELECT` for `admin`, `sub_admin`, `maturing`;
-   writes by service role only.
+   no write policies (service role only); no access for `anon`.
 5. Add `lead_enrichments` (small table) to `supabase_realtime`.
-6. Cron job `lead-enrichment-batch`, every 2 minutes, copying the
+6. Cron `lead-enrichment-batch`, every 2 minutes, copying the
    `raw-leads-ai-sweep` pattern: URL and key from Vault
-   (`lead_enrichment_url`, `lead_enrichment_key`), and only fires when a
-   `pending` row exists. Does nothing until both Vault secrets are set.
-7. Backfill: queue the Yes/no-phone leads from the last 3 days only.
+   (`lead_enrichment_url`, `lead_enrichment_key`); only fires when a claimable
+   row exists. Does nothing until both Vault secrets are set.
+7. Cron `lead-enrichments-cleanup`, daily 03:47 UTC: deletes rows older than
+   90 days.
+8. Backfill: queue unworked Yes/no-phone leads from the last 3 days only
+   (about 70 rows on 2026-12-18).
 
 Then: `supabase db push --dry-run` → show output → approval → `db push` →
 regenerate `src/integrations/supabase/types.ts`.
