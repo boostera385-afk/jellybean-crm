@@ -58,3 +58,14 @@ verify_jwt = true
 
 [functions.ipqs-check]
 verify_jwt = true
+
+# Lead lookups (CLAUDE_BUILD_PLAN.md, Phase 3). The gateway JWT check is off
+# because pg_cron calls batch-enricher with LEAD_ENRICHMENT_KEY (not a JWT)
+# and Apify calls apify-webhook with no JWT. Each handler checks its own
+# credentials: the cron key or a user JWT plus an admin/sub_admin/maturing
+# role, and the X-Webhook-Secret header, respectively.
+[functions.batch-enricher]
+verify_jwt = false
+
+[functions.apify-webhook]
+verify_jwt = false
