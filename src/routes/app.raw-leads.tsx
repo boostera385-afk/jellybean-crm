@@ -107,10 +107,19 @@ const DraftsDialog = lazy(() =>
 import { canonicalizeLeadLink, extractNextdoorPostId } from "@/lib/lead-link-canonicalizer";
 import { buildPeopleLookupUrl, isInitialOnlyName } from "@/lib/people-lookup";
 import { parsePastedPeople, rankPeople } from "@/lib/people-match";
-import { EnrichmentBadge, LeadEnrichmentPanel } from "@/components/lead-enrichment-panel";
+import {
+  AutoLookupChip,
+  EnrichmentBadge,
+  LeadEnrichmentPanel,
+} from "@/components/lead-enrichment-panel";
 import { RankedPeopleList } from "@/components/ranked-people-list";
-import { useLeadEnrichmentStatuses } from "@/hooks/use-lead-enrichment";
-import { AUTO_LOOKUP_PHONE_SOURCE, canUseLookup, enrichmentBadge } from "@/lib/lead-enrichment-ui";
+import { useLeadEnrichment, useLeadEnrichmentStatuses } from "@/hooks/use-lead-enrichment";
+import {
+  AUTO_LOOKUP_PHONE_SOURCE,
+  canUseLookup,
+  enrichmentBadge,
+  matchLabelForNumber,
+} from "@/lib/lead-enrichment-ui";
 import { usPhoneProblem } from "@/lib/phone-validity";
 import { formatCsPipelineShortDate } from "@/lib/cs-pipeline-time";
 import { type RawLeadCursor } from "@/lib/raw-leads-keyset";
@@ -1955,14 +1964,18 @@ function Inner() {
                           <div className="font-medium truncate w-full" title={r["Account Name"]}>
                             {r["Account Name"] || "—"}
                           </div>
+                          {e.category === "forwarded" &&
+                            r["Phone Source"] === AUTO_LOOKUP_PHONE_SOURCE && <AutoLookupChip />}
                           {(() => {
+                            // Handled leads (forwarded, closed, with a phone) need no lookup badge.
+                            if (e.category || e.phone) return null;
                             const badge = enrichmentBadge(e.id ? lookupStatuses.get(e.id) : null, {
                               name: r["Account Name"],
                               neighborhood: r["Sub Area / Neighborhood"],
                               posterCity: r["Poster City"],
                               accountArea: r["Account Area"],
                             });
-                            return badge && !e.phone ? (
+                            return badge ? (
                               <EnrichmentBadge label={badge.label} tone={badge.tone} />
                             ) : null;
                           })()}
@@ -3167,6 +3180,13 @@ function QualifyDialog({
   const [busy, setBusy] = useState(false);
   const [isDirty, setIsDirty] = useState(false);
   const qc = useQueryClient();
+  const qualifyAuth = useAuth();
+  // The lookup's people, to record the match strength of a looked-up number.
+  // The database decides whether the number came from the lookup.
+  const enrichment = useLeadEnrichment(
+    entry.id,
+    qualifyAuth.roles.some((role) => canUseLookup(role)),
+  );
 
   async function send(values: LeadFormValues) {
     setBusy(true);
@@ -3180,6 +3200,16 @@ function QualifyDialog({
         .insert({
           customer_name: values.customerName,
           customer_number: formatPhone(values.customerNumber) || values.customerNumber,
+          lookup_match: matchLabelForNumber(
+            enrichment.data,
+            {
+              name: row["Account Name"],
+              neighborhood: row["Sub Area / Neighborhood"],
+              posterCity: row["Poster City"],
+              accountArea: row["Account Area"],
+            },
+            normalizePhone(values.customerNumber),
+          ),
           customer_number_2: cleanedExtras[0] ?? null,
           extra_numbers: cleanedExtras,
           post_text: values.exactCustomerText,
