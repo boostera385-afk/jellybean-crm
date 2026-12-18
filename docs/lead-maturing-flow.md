@@ -122,8 +122,6 @@ The CRM now does most of this before you open the lead:
 - Press **Search** next to the name. It opens TruePeopleSearch with the name and
   the poster's city filled in: the neighborhood when it is "City, ST", then
   Poster City, then the extension's Account Area.
-- **Open post and lookup** (Alt+O) opens the Nextdoor post and the search
-  together.
 - Do not use macro or auto-click extensions (UI.Vision, iMacros, Tampermonkey
   and similar) on the site; the automatic lookup is the supported way.
 
@@ -172,29 +170,11 @@ anywhere and nothing is filled by itself; the pick is still yours.
   week. When the month's checks are used up the button says so and the rest of
   the dialog works as before.
 
-#### Optional Maturing Chrome extension
+#### Maturing Chrome extension (retired)
 
-The separate **Maturing** extension helps with one lead at a time. To install
-it locally, open `chrome://extensions`, enable Developer mode, choose **Load
-unpacked**, and select `integrations/chrome-extension/Maturing`. It does not
-replace JellyJar or require a separate CRM API key.
-
-1. Sign in to the CRM, open **Raw Leads**, and open a lead's **Lead Details**
-   dialog. Click the Maturing toolbar icon to show its side panel.
-2. Click **Open in Maturing** next to the TruePeopleSearch link in the dialog.
-   The extension connects the currently open lead to its side panel and opens
-   the prefilled people search and the Nextdoor post when there is a link.
-3. Review both sites yourself, including any CAPTCHA. Select a number on the
-   page and click **Use selected number**, or type it into the side panel.
-   Keep the same lead's Details dialog open: the extension fills that phone
-   field but does not forward the lead.
-4. Confirm that the number belongs to the poster, use **Check line** if useful,
-   and choose Forward / Not found / Wrong in the usual CRM flow.
-
-This is a human-reviewed form-filling aid, **not** an unattended scraper,
-CAPTCHA solver, person matcher, or auto-forwarder. The Nextdoor and
-TruePeopleSearch restrictions in steps 2 and 4 still apply. If the extension
-was just loaded or reloaded, refresh the CRM tab to make its button appear.
+The Maturing extension and its **Open in Maturing** button are no longer used.
+The automatic lookup box in Lead Details replaces them. If the button still
+shows, remove the extension in `chrome://extensions`.
 
 #### Setting up the Veriphone key (admin, once)
 
@@ -224,13 +204,12 @@ was just loaded or reloaded, refresh the CRM tab to make its button appear.
 
 ### Keyboard shortcuts and next lead
 
-| Keys  | Action                       |
-| ----- | ---------------------------- |
-| Alt+F | Forward                      |
-| Alt+N | Not found                    |
-| Alt+D | Duplicate                    |
-| Alt+W | Wrong                        |
-| Alt+O | Open the post and the search |
+| Keys  | Action    |
+| ----- | --------- |
+| Alt+F | Forward   |
+| Alt+N | Not found |
+| Alt+D | Duplicate |
+| Alt+W | Wrong     |
 
 Tick **Open next lead** in the dialog to open the next lead in the list after
 Not found, Wrong or Duplicate. The choice is remembered in the browser.
