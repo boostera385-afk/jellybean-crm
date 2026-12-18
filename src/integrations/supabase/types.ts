@@ -2036,6 +2036,10 @@ export type Database = {
       }
     }
     Functions: {
+      set_lead_enrichment_auto: {
+        Args: { p_enabled: boolean }
+        Returns: Json
+      }
       accept_quo_webhook_event: {
         Args: {
           p_category?: string

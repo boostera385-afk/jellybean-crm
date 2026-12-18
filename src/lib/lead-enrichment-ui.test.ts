@@ -5,8 +5,11 @@ import {
   enrichmentBadge,
   enrichmentDetail,
   lookupAction,
+  lookupAutoEnabled,
   lookupReplyMessage,
+  lookupSwitchMessage,
   rankedCandidates,
+  utcMonthStartIso,
 } from "./lead-enrichment-ui";
 
 const phone = (digits: string) => ({
@@ -131,5 +134,33 @@ describe("lookupReplyMessage", () => {
       "Lead lookup access required",
     );
     expect(lookupReplyMessage(false, null).text).toBe("Could not start the lookup.");
+  });
+});
+
+describe("automatic lookup switch", () => {
+  it("is on unless the setting says autoEnabled: false", () => {
+    expect(lookupAutoEnabled(undefined)).toBe(true);
+    expect(lookupAutoEnabled(null)).toBe(true);
+    expect(lookupAutoEnabled({})).toBe(true);
+    expect(lookupAutoEnabled({ autoEnabled: true })).toBe(true);
+    expect(lookupAutoEnabled({ autoEnabled: false })).toBe(false);
+    expect(lookupAutoEnabled([false])).toBe(true);
+  });
+
+  it("counts the month in UTC like batch-enricher", () => {
+    expect(utcMonthStartIso(new Date("2026-12-01T03:00:00+05:00"))).toBe(
+      "2026-11-01T00:00:00.000Z",
+    );
+    expect(utcMonthStartIso(new Date("2026-12-18T12:00:00Z"))).toBe("2026-12-01T00:00:00.000Z");
+  });
+
+  it("explains the switch, the stale skip and the paused cron", () => {
+    expect(lookupSwitchMessage(false, 0)).toMatch(/paused/);
+    expect(lookupSwitchMessage(true, 0)).toBe("Automatic lookup is on again.");
+    expect(lookupSwitchMessage(true, 3)).toMatch(/3 leads queued over 48 hours ago were skipped/);
+    expect(lookupReplyMessage(true, { status: "paused" }).text).toMatch(/paused/);
+    expect(enrichmentDetail({ status: "skipped", last_error: "Not searched: stale" })).toMatch(
+      /48 hours/,
+    );
   });
 });

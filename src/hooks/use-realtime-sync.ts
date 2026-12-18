@@ -13,7 +13,12 @@ import {
 const TABLE_QUERY_KEYS: Record<string, string[][]> = {
   qualified_leads: [["cs_leads"], ["cs_sent_today"], ["forwarded-leads"], ["lead-explorer"]],
   incogniton_profiles: [["incog_profiles"]],
-  shared_state: [["raw-leads-shared-start-row"], ["raw-leads-ai-lock"], ["lead-ai-prompt"]],
+  shared_state: [
+    ["raw-leads-shared-start-row"],
+    ["raw-leads-ai-lock"],
+    ["lead-ai-prompt"],
+    ["lead-lookup-settings"],
+  ],
   lead_enrichments: [["lead-enrichment"]],
 };
 

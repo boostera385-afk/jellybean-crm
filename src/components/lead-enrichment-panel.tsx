@@ -4,7 +4,11 @@ import { Loader2, Search } from "lucide-react";
 import { useMemo } from "react";
 import { Button } from "@/components/ui/button";
 import { RankedPeopleList } from "@/components/ranked-people-list";
-import { useEnrichLeads, useLeadEnrichment } from "@/hooks/use-lead-enrichment";
+import {
+  useEnrichLeads,
+  useLeadEnrichment,
+  useLeadLookupSettings,
+} from "@/hooks/use-lead-enrichment";
 import {
   enrichmentBadge,
   enrichmentDetail,
@@ -64,6 +68,8 @@ export function LeadEnrichmentPanel({
 }) {
   const query = useLeadEnrichment(rawId, true);
   const enrich = useEnrichLeads();
+  const settings = useLeadLookupSettings();
+  const paused = settings.data?.autoEnabled === false;
   const row = query.data ?? null;
   const people = useMemo(() => rankedCandidates(row, lead), [row, lead]);
 
@@ -103,7 +109,12 @@ export function LeadEnrichmentPanel({
           </Button>
         )}
       </div>
-      {!row && (
+      {paused && (!row || row.status === "pending") && (
+        <div className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">
+          Automatic lookup is paused by an admin. Use {action.label} to search this lead now.
+        </div>
+      )}
+      {!row && !paused && (
         <div className="mt-1 text-[11px] text-muted-foreground">
           Not looked up yet. Leads marked Yes are looked up automatically.
         </div>

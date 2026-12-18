@@ -46,6 +46,7 @@ const SKIP_REASONS: Record<string, string> = {
   business_name: "looks like a business",
   initial_only: "only a last initial",
   no_location: "no city or state",
+  stale: "it waited over 48 hours while automatic lookup was paused",
 };
 
 function candidateList(value: unknown): EnrichmentCandidate[] {
@@ -180,6 +181,9 @@ export function lookupReplyMessage(
       text: "Nothing to look up: the lead needs Lead = Yes, no phone and no category.",
     };
   }
+  if (status === "paused") {
+    return { tone: "info", text: "Automatic lookup is paused by an admin." };
+  }
   if (status === "limit_reached") {
     return { tone: "error", text: "This month's automatic lookup limit is used up." };
   }
@@ -191,4 +195,30 @@ export function lookupReplyMessage(
   }
   const error = typeof b.error === "string" ? b.error : "";
   return { tone: "error", text: error || "Could not start the lookup." };
+}
+
+/** Settings > Automatic lookup. Stored in shared_state 'lead_enrichment_settings'. */
+export const LOOKUP_SETTINGS_KEY = "lead_enrichment_settings";
+
+/** Lookups a month before batch-enricher stops (LEAD_ENRICHMENT_MONTHLY_LIMIT default). */
+export const DEFAULT_MONTHLY_LOOKUPS = 10_000;
+
+/** Whether automatic lookup is on. A missing or unreadable value means on. */
+export function lookupAutoEnabled(value: unknown): boolean {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return true;
+  return (value as { autoEnabled?: unknown }).autoEnabled !== false;
+}
+
+/** Start of the current UTC month, the window batch-enricher counts lookups in. */
+export function utcMonthStartIso(now: Date): string {
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
+}
+
+/** The toast after an admin flips the switch. */
+export function lookupSwitchMessage(enabled: boolean, staleSkipped: number): string {
+  if (!enabled) return "Automatic lookup paused. Operators can still use Look up on one lead.";
+  if (staleSkipped > 0) {
+    return `Automatic lookup is on again. ${staleSkipped} lead${staleSkipped === 1 ? "" : "s"} queued over 48 hours ago ${staleSkipped === 1 ? "was" : "were"} skipped.`;
+  }
+  return "Automatic lookup is on again.";
 }
