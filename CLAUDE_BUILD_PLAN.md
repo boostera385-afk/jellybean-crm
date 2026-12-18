@@ -1,6 +1,6 @@
 # Build Plan: Automated Lead Enrichment Pipeline
 
-> Status: **Phase 2 built and applied; Phase 3 built (not deployed); Phases 4–6 planned.** Checked against the codebase and the
+> Status: **Phase 2 built and applied; Phase 3 deployed (store mode, tested on 4 leads; cron off until the Vault secrets are set); Phase 5 built; Phases 4 and 6 planned.** Checked against the codebase and the
 > live database (project `fjscqsatzsmfivpczaud`) on 2026-12-18.
 > Follow the CLAUDE.md workflow for every phase: plan → approval → branch →
 > checks → PR. Never push to `main`; never `db push` or deploy without approval.

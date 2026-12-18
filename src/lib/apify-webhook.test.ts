@@ -34,6 +34,7 @@ function setup(
     rows?: ClaimedLead[];
     run?: { status: number; body?: unknown };
     items?: { status: number; body?: unknown };
+    records?: Partial<Record<"ERRORS" | "NO_MATCHES", { status: number; body?: unknown }>>;
   } = {},
 ) {
   const saved: LeadResult[][] = [];
@@ -45,7 +46,14 @@ function setup(
   } satisfies WebhookStore;
   const run = options.run ?? {
     status: 200,
-    body: { data: { id: "Run1", status: "SUCCEEDED", defaultDatasetId: "Ds1" } },
+    body: {
+      data: {
+        id: "Run1",
+        status: "SUCCEEDED",
+        defaultDatasetId: "Ds1",
+        defaultKeyValueStoreId: "Kv1",
+      },
+    },
   };
   const items = options.items ?? {
     status: 200,
@@ -55,7 +63,15 @@ function setup(
     ],
   };
   const fetch = vi.fn(async (url: string) => {
-    const r = url.includes("/actor-runs/") ? run : items;
+    const record = url.match(/\/key-value-stores\/Kv1\/records\/(ERRORS|NO_MATCHES)$/)?.[1] as
+      | "ERRORS"
+      | "NO_MATCHES"
+      | undefined;
+    const r = record
+      ? (options.records?.[record] ?? { status: 404 })
+      : url.includes("/actor-runs/")
+        ? run
+        : items;
     return new Response(JSON.stringify(r.body ?? {}), { status: r.status });
   });
   const env: Record<string, string | undefined> = {
@@ -63,8 +79,10 @@ function setup(
     APIFY_TOKEN: "apify-token",
     ...options.env,
   };
+  const log = vi.fn();
   const handler = createApifyWebhookHandler({
     env: (name) => env[name],
+    log,
     store,
     fetch: fetch as unknown as typeof globalThis.fetch,
   });
@@ -76,7 +94,7 @@ function setup(
         body: typeof body === "string" ? body : JSON.stringify(body),
       }),
     );
-  return { store, fetch, call, saved };
+  return { store, fetch, call, saved, log };
 }
 
 const event = { eventType: "ACTOR.RUN.SUCCEEDED", resource: { id: "Run1" } };
@@ -185,5 +203,57 @@ describe("apify-webhook", () => {
     const { call } = setup();
     expect((await call({ resource: { id: "../x" } })).status).toBe(400);
     expect((await call("not json")).status).toBe(400);
+  });
+});
+
+describe("apify-webhook: store-mode run records", () => {
+  const storeEnv = { SCRAPER_MODE: "store" };
+  const rows = [row(ID1), row(ID2, { full_name: "Bob Smith" })];
+
+  it("reads ERRORS and NO_MATCHES and logs counts without personal data", async () => {
+    const { call, saved, log, fetch } = setup({
+      env: storeEnv,
+      rows,
+      items: { status: 200, body: [] },
+      records: {
+        ERRORS: { status: 200, body: [{ input: "Jane Doe, Austin, TX", reason: "blocked" }] },
+        NO_MATCHES: { status: 200, body: ["Bob Smith, Austin, TX"] },
+      },
+    });
+    await call(event);
+    expect(saved[0].map((r) => [r.leadId, r.status])).toEqual([
+      [ID1, "failed"],
+      [ID2, "not_found"],
+    ]);
+    const urls = fetch.mock.calls.map((c) => c[0]);
+    expect(urls).toContain("https://api.apify.com/v2/key-value-stores/Kv1/records/ERRORS");
+    expect(urls).toContain("https://api.apify.com/v2/key-value-stores/Kv1/records/NO_MATCHES");
+    expect(log).toHaveBeenCalledWith(
+      expect.objectContaining({ runId: "Run1", errorsMatched: 1, noMatchesMatched: 1 }),
+    );
+    expect(JSON.stringify(log.mock.calls)).not.toMatch(/Jane|Bob|Austin/);
+  });
+
+  it("treats missing records (404) as normal", async () => {
+    const { call, saved } = setup({ env: storeEnv, rows, items: { status: 200, body: [] } });
+    expect((await call(event)).status).toBe(200);
+    expect(saved[0].every((r) => r.status === "not_found")).toBe(true);
+  });
+
+  it("does not save when a record cannot be read, so the webhook is retried", async () => {
+    const { call, store } = setup({
+      env: storeEnv,
+      rows,
+      items: { status: 200, body: [] },
+      records: { ERRORS: { status: 500 } },
+    });
+    expect((await call(event)).status).toBe(502);
+    expect(store.save).not.toHaveBeenCalled();
+  });
+
+  it("does not read the records for our own Actor", async () => {
+    const { call, fetch } = setup();
+    await call(event);
+    expect(fetch.mock.calls.some((c) => String(c[0]).includes("key-value-stores"))).toBe(false);
   });
 });

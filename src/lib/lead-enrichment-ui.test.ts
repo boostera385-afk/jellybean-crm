@@ -1,0 +1,135 @@
+import { describe, expect, it } from "vitest";
+import {
+  bestMatchLabel,
+  canUseLookup,
+  enrichmentBadge,
+  enrichmentDetail,
+  lookupAction,
+  lookupReplyMessage,
+  rankedCandidates,
+} from "./lead-enrichment-ui";
+
+const phone = (digits: string) => ({
+  digits,
+  formatted: `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}`,
+  kind: "Wireless",
+});
+
+const lead = { name: "Brenda George", neighborhood: "Dover, NH" };
+const same = {
+  name: "Brenda H George",
+  age: 72,
+  places: ["Dover, NH"],
+  phones: [phone("6034420199")],
+  emails: ["b@example.com"],
+  addresses: ["1 Main St, Dover, NH 03820"],
+};
+// The real test run: the only result for "Julie Snyder, Greensboro, NC".
+const other = {
+  name: "Jane H Snyder",
+  age: 76,
+  places: ["Lynchburg, VA"],
+  phones: [phone("4342420199")],
+};
+
+const row = (status: string, candidates: unknown[] = [], extra = {}) => ({
+  raw_lead_cache_id: "a",
+  status: status as never,
+  retry_count: 0,
+  candidates,
+  last_error: null,
+  enriched_at: null,
+  updated_at: null,
+  ...extra,
+});
+
+describe("lookup roles", () => {
+  it("allows only admin, sub_admin and maturing", () => {
+    expect(["admin", "sub_admin", "maturing"].every(canUseLookup)).toBe(true);
+    expect(["scraping", "acc_handler", "cs", null, undefined].some(canUseLookup)).toBe(false);
+  });
+});
+
+describe("enrichmentBadge", () => {
+  it("shows the best match strength, not just that people were found", () => {
+    expect(enrichmentBadge(row("completed", [same]), lead)).toEqual({
+      label: "Lookup: strong match",
+      tone: "success",
+    });
+    expect(
+      enrichmentBadge(row("completed", [other]), {
+        name: "Julie Snyder",
+        neighborhood: "Greensboro, NC",
+      })?.label,
+    ).toBe("Lookup: weak match only");
+  });
+
+  it("labels each queue status", () => {
+    expect(enrichmentBadge(row("pending"))?.label).toBe("Lookup queued");
+    expect(enrichmentBadge(row("processing"))?.label).toBe("Looking up…");
+    expect(enrichmentBadge(row("not_found"))?.label).toBe("Lookup: no match");
+    expect(enrichmentBadge(row("skipped"))?.label).toBe("Not searched");
+    expect(enrichmentBadge(row("failed"))?.label).toBe("Lookup failed, will retry");
+    expect(enrichmentBadge(row("failed", [], { retry_count: 2 }))?.label).toBe("Lookup failed");
+    expect(enrichmentBadge(null)).toBeNull();
+  });
+});
+
+describe("enrichmentDetail", () => {
+  it("explains skipped rows from the stored reason", () => {
+    expect(enrichmentDetail({ status: "skipped", last_error: "Not searched: initial_only" })).toBe(
+      "Not searched: only a last initial.",
+    );
+    expect(enrichmentDetail({ status: "skipped", last_error: "odd" })).toBe(
+      "Not searched automatically.",
+    );
+  });
+
+  it("shows the error of a failed row", () => {
+    expect(
+      enrichmentDetail({ status: "failed", last_error: "The search page could not be read" }),
+    ).toBe("The search page could not be read");
+    expect(enrichmentDetail({ status: "completed", last_error: null })).toBeNull();
+  });
+});
+
+describe("lookupAction", () => {
+  it("disables the button while a lookup runs", () => {
+    expect(lookupAction({ status: "processing" }).disabled).toBe(true);
+    expect(lookupAction(null)).toEqual({ label: "Look up", disabled: false });
+    expect(lookupAction({ status: "not_found" }).label).toBe("Look up again");
+  });
+});
+
+describe("rankedCandidates", () => {
+  it("ranks the right person first and keeps emails and addresses", () => {
+    const ranked = rankedCandidates(row("completed", [other, same]), lead);
+    expect(ranked[0].name).toBe("Brenda H George");
+    expect(ranked[0].emails).toEqual(["b@example.com"]);
+    expect(bestMatchLabel(row("completed", [other, same]), lead)).toBe("Strong");
+  });
+
+  it("ignores malformed candidates", () => {
+    expect(rankedCandidates(row("completed", [null, { age: 3 }, "x"]), lead)).toEqual([]);
+    expect(rankedCandidates(row("completed", "nope" as never), lead)).toEqual([]);
+  });
+});
+
+describe("lookupReplyMessage", () => {
+  it("turns batch-enricher replies into plain messages", () => {
+    expect(lookupReplyMessage(true, { status: "started", leads: 1 }).tone).toBe("success");
+    expect(lookupReplyMessage(true, { status: "nothing_to_do", skipped: 1 }).text).toMatch(
+      /can't be searched/,
+    );
+    expect(
+      lookupReplyMessage(true, { status: "nothing_to_do", skipped: 0, running: ["a"] }).text,
+    ).toMatch(/already running/);
+    expect(lookupReplyMessage(true, { status: "limit_reached" }).tone).toBe("error");
+    expect(lookupReplyMessage(true, { status: "not_configured" }).text).toMatch(/set up/);
+    expect(lookupReplyMessage(false, { status: "start_failed" }).tone).toBe("error");
+    expect(lookupReplyMessage(false, { error: "Lead lookup access required" }).text).toBe(
+      "Lead lookup access required",
+    );
+    expect(lookupReplyMessage(false, null).text).toBe("Could not start the lookup.");
+  });
+});

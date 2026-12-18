@@ -223,6 +223,12 @@ export function apifyRunInfoUrl(runId: string): string {
   return `${APIFY_API}/actor-runs/${runId}`;
 }
 
+/** One record of a run's key-value store (404 when the record is absent). */
+export function apifyRecordUrl(storeId: string, key: "ERRORS" | "NO_MATCHES"): string {
+  if (!RUN_ID.test(storeId)) throw new Error("Invalid key-value store id");
+  return `${APIFY_API}/key-value-stores/${storeId}/records/${key}`;
+}
+
 export function apifyDatasetUrl(datasetId: string): string {
   if (!RUN_ID.test(datasetId)) throw new Error("Invalid dataset id");
   return `${APIFY_API}/datasets/${datasetId}/items?clean=true&format=json&limit=1000`;
@@ -416,18 +422,66 @@ export function mapCustomResults(items: unknown[], leadIds: string[]): LeadResul
   });
 }
 
+/** Records the store Actor writes to the run's key-value store, when present. */
+export type StoreRunRecords = { errors: unknown; noMatches: unknown };
+
+/** Every string inside a record, a few levels deep (the format is not documented). */
+function strings(value: unknown, depth = 0): string[] {
+  if (typeof value === "string") return [value];
+  if (depth > 3 || !value || typeof value !== "object") return [];
+  const values = Array.isArray(value) ? value : Object.values(value as Record<string, unknown>);
+  return values.flatMap((v) => strings(v, depth + 1));
+}
+
+function hasEntries(value: unknown): boolean {
+  if (Array.isArray(value)) return value.length > 0;
+  return !!value && typeof value === "object" && Object.keys(value).length > 0;
+}
+
 /**
- * Store Actor: one item per person, matched to leads by searchInput. When the
- * run returned people but none could be matched to a search, the format has
- * changed: every lead fails (and retries) rather than being marked not found.
+ * Letters become "a" and digits "9", so the echoed search format can be
+ * logged without logging the name or place ("aaaa aaa, aaaaaa, aa").
  */
-export function mapStoreResults(items: unknown[], leads: ActorLead[]): LeadResult[] {
+export function textShape(value: unknown): string {
+  return typeof value === "string"
+    ? value.slice(0, 80).replace(/\p{L}/gu, "a").replace(/\d/g, "9")
+    : typeof value;
+}
+
+/** Counts for the logs: nothing personal. */
+export type StoreRunStats = {
+  people: number;
+  matched: number;
+  echoShapes: string[];
+  errorRecord: boolean;
+  errorsMatched: number;
+  noMatchRecord: boolean;
+  noMatchesMatched: number;
+};
+
+/**
+ * Store Actor: one item per person, matched to leads by searchInput.
+ *
+ * - A lead with matched people is completed.
+ * - A lead whose search is listed in the run's ERRORS record failed (retried).
+ * - A lead whose search is listed in NO_MATCHES is not found.
+ * - Otherwise, with no people: not found, unless the run has an ERRORS
+ *   record that names no search (format unknown), then failed to be safe.
+ * - People came back but none match a search: the echo format changed, so
+ *   every lead fails (and retries) rather than being marked not found.
+ */
+export function mapStoreResults(
+  items: unknown[],
+  leads: ActorLead[],
+  records: StoreRunRecords = { errors: null, noMatches: null },
+): { results: LeadResult[]; stats: StoreRunStats } {
   const leadsByQuery = new Map<string, string[]>();
   for (const lead of leads) {
     const key = queryKey(storeQuery(lead));
     leadsByQuery.set(key, [...(leadsByQuery.get(key) ?? []), lead.leadId]);
   }
   const people = new Map<string, Candidate[]>();
+  const echoShapes = new Set<string>();
   let returned = 0;
   let matched = 0;
   for (const item of items) {
@@ -435,14 +489,46 @@ export function mapStoreResults(items: unknown[], leads: ActorLead[]): LeadResul
     const candidate = storeCandidate(item);
     if (!candidate) continue;
     returned += 1;
-    const ids = leadsByQuery.get(queryKey((item as Record<string, unknown>).searchInput));
+    const echo = (item as Record<string, unknown>).searchInput;
+    if (echoShapes.size < 5) echoShapes.add(textShape(echo));
+    const ids = leadsByQuery.get(queryKey(echo));
     if (!ids) continue;
     matched += 1;
     for (const id of ids) people.set(id, [...(people.get(id) ?? []), candidate]);
   }
+
+  const listed = (record: unknown) => {
+    const ids = new Set<string>();
+    for (const s of strings(record))
+      for (const id of leadsByQuery.get(queryKey(s)) ?? []) ids.add(id);
+    return ids;
+  };
+  const errored = listed(records.errors);
+  const noMatch = listed(records.noMatches);
+  const errorRecord = hasEntries(records.errors);
+  const stats: StoreRunStats = {
+    people: returned,
+    matched,
+    echoShapes: [...echoShapes],
+    errorRecord,
+    errorsMatched: errored.size,
+    noMatchRecord: hasEntries(records.noMatches),
+    noMatchesMatched: noMatch.size,
+  };
+
   const ids = leads.map((l) => l.leadId);
   if (returned > 0 && matched === 0) {
-    return failAll(ids, "Results could not be matched to the searches");
+    return { results: failAll(ids, "Results could not be matched to the searches"), stats };
   }
-  return ids.map((id) => result(id, people.get(id) ?? []));
+  const results = ids.map((id) => {
+    const found = people.get(id) ?? [];
+    if (found.length) return result(id, found);
+    if (errored.has(id)) return failedOrEmpty(id, "failed", "The search page could not be read");
+    if (noMatch.has(id)) return failedOrEmpty(id, "not_found", null);
+    if (errorRecord && errored.size === 0) {
+      return failedOrEmpty(id, "failed", "The Actor reported errors for this run");
+    }
+    return failedOrEmpty(id, "not_found", null);
+  });
+  return { results, stats };
 }

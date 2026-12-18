@@ -26,6 +26,7 @@ Deno.serve(
   createApifyWebhookHandler({
     env: (name) => Deno.env.get(name),
     fetch: (input, init) => fetch(input, init),
+    log: (entry) => console.log(JSON.stringify(entry)),
     store: {
       async rowsForRun(runId) {
         const queue = await need()

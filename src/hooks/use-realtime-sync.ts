@@ -14,13 +14,14 @@ const TABLE_QUERY_KEYS: Record<string, string[][]> = {
   qualified_leads: [["cs_leads"], ["cs_sent_today"], ["forwarded-leads"], ["lead-explorer"]],
   incogniton_profiles: [["incog_profiles"]],
   shared_state: [["raw-leads-shared-start-row"], ["raw-leads-ai-lock"], ["lead-ai-prompt"]],
+  lead_enrichments: [["lead-enrichment"]],
 };
 
 const ROLE_TABLES: Record<AppRole, string[]> = {
-  admin: ["qualified_leads", "incogniton_profiles", "shared_state"],
-  sub_admin: ["qualified_leads", "incogniton_profiles", "shared_state"],
+  admin: ["qualified_leads", "incogniton_profiles", "shared_state", "lead_enrichments"],
+  sub_admin: ["qualified_leads", "incogniton_profiles", "shared_state", "lead_enrichments"],
   scraping: ["incogniton_profiles", "shared_state"],
-  maturing: ["qualified_leads", "incogniton_profiles", "shared_state"],
+  maturing: ["qualified_leads", "incogniton_profiles", "shared_state", "lead_enrichments"],
   cs: ["qualified_leads", "shared_state"],
   cs_admin: ["qualified_leads", "shared_state"],
   fb_admin: ["qualified_leads", "shared_state"],
