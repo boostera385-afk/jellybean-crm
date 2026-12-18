@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { classifyPage, detailLinks, phoneDigits, searchUrl, summarize } from "./search.js";
+import {
+  classifyPage,
+  detailLinks,
+  healthyProxies,
+  parseProxyList,
+  phoneDigits,
+  proxyLabel,
+  searchUrl,
+  summarize,
+} from "./search.js";
 
 test("builds the same search URL as the CRM", () => {
   assert.equal(
@@ -73,4 +82,27 @@ test("summarizes without personal data", () => {
     avgKB: 512,
     totalMB: 1,
   });
+});
+
+test("reads the provider proxy format as SOCKS5 and keeps full URLs", () => {
+  assert.deepEqual(
+    parseProxyList(
+      "h1.example:1000:user1:p@ss\n socks5h://u:p@h2.example:2000 , http://h3.example:3000\n\nh1.example:1000:user1:p@ss",
+    ),
+    [
+      "socks5://user1:p%40ss@h1.example:1000",
+      "socks5://u:p@h2.example:2000",
+      "http://h3.example:3000",
+    ],
+  );
+  assert.deepEqual(parseProxyList(""), []);
+});
+
+test("labels proxies without their login", () => {
+  assert.equal(proxyLabel("socks5://user:secret@abcdef.example:1000", 0), "proxy1@abcd…");
+});
+
+test("rests a blocked proxy until its time is up", () => {
+  const urls = ["a", "b", "c"];
+  assert.deepEqual(healthyProxies(urls, { a: 2000, b: 500 }, 1000), ["b", "c"]);
 });

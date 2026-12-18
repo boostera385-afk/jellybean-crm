@@ -8,9 +8,23 @@
 //   ({ leadId, status, candidates, error }) plus `metrics`, and a
 //   SPIKE_SUMMARY record with counts and averages only.
 // - Nothing is written to the CRM; the spike is run by hand, not by the cron.
+// - Proxies (same approach as Eclair's anti-block engine): every proxy in
+//   PROXY_URL is used in turn; a proxy that hits a block rests 45 minutes,
+//   remembered across runs; when all are resting the run stops early instead
+//   of hammering the site; a random 3-8 s pause comes before each page.
 import { Actor, log } from "apify";
 import { PlaywrightCrawler } from "crawlee";
-import { classifyPage, detailLinks, phoneDigits, searchUrl, summarize } from "./search.js";
+import {
+  PROXY_REST_MS,
+  classifyPage,
+  detailLinks,
+  healthyProxies,
+  parseProxyList,
+  phoneDigits,
+  proxyLabel,
+  searchUrl,
+  summarize,
+} from "./search.js";
 
 await Actor.init();
 
@@ -18,13 +32,44 @@ const input = (await Actor.getInput()) ?? {};
 const leads = Array.isArray(input.leads) ? input.leads.slice(0, 50) : [];
 const maxDetails = Math.min(Math.max(Number(input.maxDetails ?? 1), 0), 3);
 const saveSamples = input.saveSamples === true;
-const proxyUrl = process.env.PROXY_URL;
+const proxyUrls = parseProxyList(process.env.PROXY_URL);
 
-if (!proxyUrl) {
+if (!proxyUrls.length) {
   await Actor.fail("PROXY_URL is not set (Actor environment variable, secret).");
 }
 
-const proxyConfiguration = await Actor.createProxyConfiguration({ proxyUrls: [proxyUrl] });
+// Rest times survive between runs (the cron starts a run every 2 minutes).
+const health = await Actor.openKeyValueStore("lead-enricher-proxy-health");
+const burnedUntil = (await health.getValue("BURNED_UNTIL")) ?? {};
+const label = (url) => proxyLabel(url, proxyUrls.indexOf(url));
+const proxyStats = Object.fromEntries(
+  proxyUrls.map((u) => [label(u), { pages: 0, blocked: 0, bytes: 0 }]),
+);
+let nextProxy = 0;
+let allResting = false;
+
+function pickProxy() {
+  const ok = healthyProxies(proxyUrls, burnedUntil, Date.now());
+  if (!ok.length) return null;
+  nextProxy = (nextProxy + 1) % ok.length;
+  return ok[nextProxy];
+}
+
+async function restProxy(url) {
+  if (!url) return;
+  burnedUntil[url] = Date.now() + PROXY_REST_MS;
+  await health.setValue("BURNED_UNTIL", burnedUntil);
+  log.warning(`${label(url)} was blocked; resting it for 45 minutes`);
+}
+
+if (!healthyProxies(proxyUrls, burnedUntil, Date.now()).length) {
+  allResting = true;
+}
+
+const proxyConfiguration = await Actor.createProxyConfiguration({
+  newUrlFunction: () => pickProxy() ?? proxyUrls[0],
+});
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const results = new Map(); // leadId -> per-lead record
 let samplesSaved = 0;
 
@@ -46,7 +91,8 @@ function record(leadId) {
 
 const crawler = new PlaywrightCrawler({
   proxyConfiguration,
-  maxConcurrency: 2,
+  // One page at a time per proxy, like a person.
+  maxConcurrency: Math.min(proxyUrls.length, 3),
   maxRequestRetries: 1,
   navigationTimeoutSecs: 45,
   requestHandlerTimeoutSecs: 60,
@@ -55,6 +101,8 @@ const crawler = new PlaywrightCrawler({
   launchContext: { launchOptions: { headless: true } },
   preNavigationHooks: [
     async ({ page, request }) => {
+      // Human-like pacing before each page.
+      await sleep(3000 + Math.floor(Math.random() * 5000));
       // Text only: images, fonts and media are not needed and cost bandwidth.
       await page.route("**/*", (route) => {
         const type = route.request().resourceType();
@@ -70,9 +118,10 @@ const crawler = new PlaywrightCrawler({
       request.userData.startedAt = Date.now();
     },
   ],
-  async requestHandler({ page, request, response }) {
+  async requestHandler({ page, request, response, proxyInfo, session }) {
     const { leadId, kind } = request.userData;
     const rec = record(leadId);
+    const stat = proxyStats[label(proxyInfo?.url)];
     await page.waitForLoadState("domcontentloaded");
     const html = await page.content();
     const title = await page.title();
@@ -86,6 +135,21 @@ const crawler = new PlaywrightCrawler({
     }
 
     const pageClass = classifyPage({ status, title, html });
+    if (stat) {
+      stat.pages += 1;
+      stat.bytes += request.userData.bytes;
+    }
+    if (pageClass === "blocked") {
+      if (stat) stat.blocked += 1;
+      // Like Eclair: drop the session, rest the proxy, and stop when none is left.
+      session?.retire();
+      await restProxy(proxyInfo?.url);
+      if (!healthyProxies(proxyUrls, burnedUntil, Date.now()).length) {
+        allResting = true;
+        log.warning("All proxies are resting; stopping this run early.");
+        await crawler.autoscaledPool?.abort();
+      }
+    }
     if (kind === "search") {
       rec.httpStatus = status;
       rec.outcome = pageClass;
@@ -145,10 +209,22 @@ for (const lead of leads) {
     userData: { leadId: lead.leadId, kind: "search" },
   });
 }
-await crawler.run(requests);
+if (allResting) {
+  log.warning("All proxies are resting; no pages loaded this run.");
+} else {
+  await crawler.run(requests);
+}
 
 const STATUS = { results: "found", no_results: "not_found", blocked: "blocked" };
 const all = [...results.values()];
+if (allResting) {
+  for (const r of all) {
+    if (r.outcome === "error" && !r.httpStatus) {
+      r.outcome = "blocked";
+      r.error = "All proxies are resting after blocks";
+    }
+  }
+}
 for (const r of all) {
   const status =
     r.outcome === "results" && r.candidates.length === 0 && maxDetails > 0
@@ -169,7 +245,7 @@ for (const r of all) {
   });
 }
 
-const summary = summarize(all);
+const summary = { ...summarize(all), proxies: proxyStats, stoppedEarly: allResting };
 await Actor.setValue("SPIKE_SUMMARY", summary);
 log.info("Spike summary", summary);
 await Actor.exit();

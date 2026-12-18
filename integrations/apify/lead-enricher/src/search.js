@@ -86,3 +86,46 @@ export function summarize(results) {
     totalMB: Math.round((sum((r) => r.bytes) / 1024 / 1024) * 100) / 100,
   };
 }
+
+/**
+ * Proxy list from PROXY_URL: one per line or comma-separated. Accepts full
+ * URLs (socks5://user:pass@host:port, http://...) or the provider format
+ * host:port:user:pass, which is SOCKS5 (checked: plain HTTP is refused).
+ * Like Eclair's bridge, Crawlee turns each into a local proxy Chrome can use.
+ */
+export function parseProxyList(text) {
+  const out = [];
+  for (const raw of String(text ?? "").split(/[\n,]+/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    if (/^(socks5h?|socks4|https?):\/\//i.test(line)) {
+      out.push(line.replace(/^socks5h:/i, "socks5:"));
+      continue;
+    }
+    const parts = line.split(":");
+    if (parts.length === 4) {
+      const [host, port, user, pass] = parts;
+      out.push(`socks5://${encodeURIComponent(user)}:${encodeURIComponent(pass)}@${host}:${port}`);
+    } else if (parts.length === 2) {
+      out.push(`socks5://${parts[0]}:${parts[1]}`);
+    }
+  }
+  return [...new Set(out)];
+}
+
+/** Stable label for a proxy without its login (for logs and stats). */
+export function proxyLabel(url, index) {
+  try {
+    const { hostname } = new URL(url);
+    return `proxy${index + 1}@${hostname.split(".")[0].slice(0, 4)}…`;
+  } catch {
+    return `proxy${index + 1}`;
+  }
+}
+
+/** Proxies not resting: rest ends `burnedUntil[url]` (ms). */
+export function healthyProxies(urls, burnedUntil, now) {
+  return urls.filter((u) => !(burnedUntil?.[u] > now));
+}
+
+export const PROXY_REST_MS = 45 * 60 * 1000;
