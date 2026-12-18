@@ -1,0 +1,16 @@
+{
+  "name": "jellybean-lead-enricher",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Private Apify Actor for JellyBean lead lookups (Phase 4 spike).",
+  "scripts": {
+    "start": "node src/main.js",
+    "test": "node --test src/search.check.js"
+  },
+  "dependencies": {
+    "apify": "^3.2.6",
+    "crawlee": "^3.12.2",
+    "playwright": "*"
+  }
+}
