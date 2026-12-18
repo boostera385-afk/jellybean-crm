@@ -1207,6 +1207,63 @@ export type Database = {
         }
         Relationships: []
       }
+      lead_enrichments: {
+        Row: {
+          addresses: NonNullable<Json>
+          apify_run_id: string | null
+          candidates: NonNullable<Json>
+          claimed_at: string | null
+          created_at: string
+          emails: NonNullable<Json>
+          enriched_at: string | null
+          last_error: string | null
+          phones: NonNullable<Json>
+          raw_lead_cache_id: string
+          retry_count: number
+          status: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          addresses?: NonNullable<Json>
+          apify_run_id?: string | null
+          candidates?: NonNullable<Json>
+          claimed_at?: string | null
+          created_at?: string
+          emails?: NonNullable<Json>
+          enriched_at?: string | null
+          last_error?: string | null
+          phones?: NonNullable<Json>
+          raw_lead_cache_id: string
+          retry_count?: number
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          addresses?: NonNullable<Json>
+          apify_run_id?: string | null
+          candidates?: NonNullable<Json>
+          claimed_at?: string | null
+          created_at?: string
+          emails?: NonNullable<Json>
+          enriched_at?: string | null
+          last_error?: string | null
+          phones?: NonNullable<Json>
+          raw_lead_cache_id?: string
+          retry_count?: number
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "lead_enrichments_raw_lead_cache_id_fkey"
+            columns: ["raw_lead_cache_id"]
+            isOneToOne: true
+            referencedRelation: "raw_lead_cache"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       lead_reminders: {
         Row: {
           created_at: string
@@ -1411,9 +1468,11 @@ export type Database = {
           is_important: boolean
           is_important_by_cs: boolean
           is_landline: boolean
+          lookup_match: string | null
           main_area: string | null
           marketing_notes: string | null
           number_name: string | null
+          number_source: string | null
           original_lead_link: string | null
           out_of_base: boolean
           pass_it_to: string | null
@@ -1467,9 +1526,11 @@ export type Database = {
           is_important?: boolean
           is_important_by_cs?: boolean
           is_landline?: boolean
+          lookup_match?: string | null
           main_area?: string | null
           marketing_notes?: string | null
           number_name?: string | null
+          number_source?: string | null
           original_lead_link?: string | null
           out_of_base?: boolean
           pass_it_to?: string | null
@@ -1523,9 +1584,11 @@ export type Database = {
           is_important?: boolean
           is_important_by_cs?: boolean
           is_landline?: boolean
+          lookup_match?: string | null
           main_area?: string | null
           marketing_notes?: string | null
           number_name?: string | null
+          number_source?: string | null
           original_lead_link?: string | null
           out_of_base?: boolean
           pass_it_to?: string | null
@@ -1979,6 +2042,10 @@ export type Database = {
       }
     }
     Functions: {
+      set_lead_enrichment_auto: {
+        Args: { p_enabled: boolean }
+        Returns: Json
+      }
       accept_quo_webhook_event: {
         Args: {
           p_category?: string
@@ -2016,6 +2083,17 @@ export type Database = {
       batch_update_raw_lead_decisions: {
         Args: { decisions: Json }
         Returns: number
+      }
+      claim_leads_for_enrichment: {
+        Args: { batch_size?: number }
+        Returns: {
+          account_area: string
+          attempt: number
+          full_name: string
+          lead_id: string
+          neighborhood: string
+          poster_city: string
+        }[]
       }
       claim_raw_leads_for_ai: {
         Args: { p_row_keys: string[] }
@@ -2861,6 +2939,10 @@ export type Database = {
       }
       report_raw_status_counts: {
         Args: { p_from?: string; p_to?: string }
+        Returns: Json
+      }
+      save_google_sheets_config: {
+        Args: { p_auto_sync?: boolean; p_webhook_url: string }
         Returns: Json
       }
       seed_quo_message_backfill: { Args: { p_limit: number }; Returns: number }

@@ -79,6 +79,12 @@ type LeadFilter = (typeof LEAD_FILTERS)[number];
 const DUPLICATE_FILTERS = ["all", "duplicates", "unique"] as const;
 type DuplicateFilter = (typeof DUPLICATE_FILTERS)[number];
 
+// "found": only leads whose automatic lookup returned people. An inner join on
+// lead_enrichments (one row per lead), so its RLS applies: roles that cannot
+// read the queue get no rows. Offered in the UI only to the lookup roles.
+const LOOKUP_FILTERS = ["all", "found"] as const;
+const LOOKUP_FOUND_JOIN = "lead_enrichments!inner(status)";
+
 function escapeIlikeValue(value: string) {
   return value.replace(/[%_]/g, "\\$&").replace(/,/g, " ");
 }
@@ -371,6 +377,7 @@ export const fetchRawLeadKeyset = createServerFn({ method: "GET" })
         leadFilter: z.enum(LEAD_FILTERS).default("all"),
         areaFilter: z.string().max(120).default("all"),
         duplicateFilter: z.enum(DUPLICATE_FILTERS).default("all"),
+        lookupFilter: z.enum(LOOKUP_FILTERS).default("all"),
       })
       .parse(input ?? {}),
   )
@@ -429,7 +436,17 @@ export const fetchRawLeadKeyset = createServerFn({ method: "GET" })
     };
 
     // Paged data
-    let dataQuery = context.supabase.from("raw_lead_cache").select(columns);
+    const lookupFound = data.lookupFilter === "found";
+    let dataQuery = context.supabase
+      .from("raw_lead_cache")
+      // The join only filters; its field is ignored, so the row type stays the same.
+      .select((lookupFound ? `${columns}, ${LOOKUP_FOUND_JOIN}` : columns) as typeof columns);
+    if (lookupFound) {
+      dataQuery = dataQuery.eq(
+        "lead_enrichments.status" as never,
+        "completed" as never,
+      ) as typeof dataQuery;
+    }
 
     if (data.direction === "next") {
       dataQuery = dataQuery

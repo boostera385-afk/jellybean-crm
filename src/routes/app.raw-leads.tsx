@@ -107,6 +107,19 @@ const DraftsDialog = lazy(() =>
 import { canonicalizeLeadLink, extractNextdoorPostId } from "@/lib/lead-link-canonicalizer";
 import { buildPeopleLookupUrl, isInitialOnlyName } from "@/lib/people-lookup";
 import { parsePastedPeople, rankPeople } from "@/lib/people-match";
+import {
+  AutoLookupChip,
+  EnrichmentBadge,
+  LeadEnrichmentPanel,
+} from "@/components/lead-enrichment-panel";
+import { RankedPeopleList } from "@/components/ranked-people-list";
+import { useLeadEnrichment, useLeadEnrichmentStatuses } from "@/hooks/use-lead-enrichment";
+import {
+  AUTO_LOOKUP_PHONE_SOURCE,
+  canUseLookup,
+  enrichmentBadge,
+  matchLabelForNumber,
+} from "@/lib/lead-enrichment-ui";
 import { usPhoneProblem } from "@/lib/phone-validity";
 import { formatCsPipelineShortDate } from "@/lib/cs-pipeline-time";
 import { type RawLeadCursor } from "@/lib/raw-leads-keyset";
@@ -663,6 +676,8 @@ function Inner() {
   const [leadFilter, setLeadFilter] = useState("all");
   const [areaFilter, setAreaFilter] = useState("all");
   const [duplicateFilter, setDuplicateFilter] = useState<"all" | "duplicates" | "unique">("all");
+  const showLookup = auth.roles.some((role) => canUseLookup(role));
+  const [lookupFilter, setLookupFilter] = useState<"all" | "found">("all");
   const [rawLeadSort, setRawLeadSort] = useState<RawLeadSort>({
     key: "posted_at",
     direction: "desc",
@@ -809,7 +824,11 @@ function Inner() {
 
   // ── Persistent cache from Supabase ─────────────────────────────────────────
   const isUnfiltered =
-    query === "" && leadFilter === "all" && areaFilter === "all" && duplicateFilter === "all";
+    query === "" &&
+    leadFilter === "all" &&
+    areaFilter === "all" &&
+    duplicateFilter === "all" &&
+    lookupFilter === "all";
 
   // Tab badge counts — served from a pre-aggregated materialized view via one
   // scalar RPC. These same numbers drive pagination, so we no longer fire a
@@ -883,8 +902,9 @@ function Inner() {
         leadFilter,
         areaFilter,
         duplicateFilter,
+        lookupFilter,
       ] as const,
-    [tab, currentCursor, pageSize, query, leadFilter, areaFilter, duplicateFilter],
+    [tab, currentCursor, pageSize, query, leadFilter, areaFilter, duplicateFilter, lookupFilter],
   );
 
   const cacheQuery = useQuery({
@@ -900,6 +920,7 @@ function Inner() {
           leadFilter,
           areaFilter,
           duplicateFilter,
+          lookupFilter,
         },
       })) as RawLeadPage,
     placeholderData: keepPreviousData,
@@ -933,6 +954,7 @@ function Inner() {
           leadFilter,
           areaFilter,
           duplicateFilter,
+          lookupFilter,
         ],
         queryFn: async () =>
           (await fetchRawLeads({
@@ -946,6 +968,7 @@ function Inner() {
               leadFilter,
               areaFilter,
               duplicateFilter,
+              lookupFilter,
             },
           })) as RawLeadPage,
       });
@@ -1157,6 +1180,15 @@ function Inner() {
   }, [actions, currentUserId, entries, rawLeadSort]);
 
   const shownRows = visible;
+  // Lookup status for the rows on this page, in one query (lookup roles only).
+  const lookupStatusQuery = useLeadEnrichmentStatuses(
+    useMemo(
+      () => shownRows.filter((e) => e.id && !e.phone).map((e) => e.id as string),
+      [shownRows],
+    ),
+    showLookup,
+  );
+  const lookupStatuses = lookupStatusQuery.data ?? new Map();
 
   // "Open the next lead" after Not found / Duplicate / Wrong post, so an
   // operator can work through a page without going back to the list.
@@ -1539,6 +1571,24 @@ function Inner() {
             </SelectContent>
           </Select>
 
+          {showLookup && (
+            <Select
+              value={lookupFilter}
+              onValueChange={(value) => {
+                setLookupFilter(value as "all" | "found");
+                resetPagination();
+              }}
+            >
+              <SelectTrigger className="h-9 w-[140px] text-[12px]">
+                <SelectValue placeholder="Lookup" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Any lookup</SelectItem>
+                <SelectItem value="found">Lookup found</SelectItem>
+              </SelectContent>
+            </Select>
+          )}
+
           {tab === "new" && (
             <Button
               size="sm"
@@ -1914,6 +1964,21 @@ function Inner() {
                           <div className="font-medium truncate w-full" title={r["Account Name"]}>
                             {r["Account Name"] || "—"}
                           </div>
+                          {e.category === "forwarded" &&
+                            r["Phone Source"] === AUTO_LOOKUP_PHONE_SOURCE && <AutoLookupChip />}
+                          {(() => {
+                            // Handled leads (forwarded, closed, with a phone) need no lookup badge.
+                            if (e.category || e.phone) return null;
+                            const badge = enrichmentBadge(e.id ? lookupStatuses.get(e.id) : null, {
+                              name: r["Account Name"],
+                              neighborhood: r["Sub Area / Neighborhood"],
+                              posterCity: r["Poster City"],
+                              accountArea: r["Account Area"],
+                            });
+                            return badge ? (
+                              <EnrichmentBadge label={badge.label} tone={badge.tone} />
+                            ) : null;
+                          })()}
                           {isInitialOnlyName(r["Account Name"]) && (
                             <span
                               className="inline-flex items-center rounded border border-amber-500/30 bg-amber-500/10 px-1 py-0.5 text-[9px] font-medium text-amber-700 dark:text-amber-300 whitespace-nowrap"
@@ -2262,9 +2327,21 @@ function Inner() {
             setDetailFor(null);
             toast.success("Back in the queue");
           }}
-          onForward={async (phone, secondPhone) => {
+          onForward={async (phone, secondPhone, phoneSource) => {
             await updateAction(detailFor.row_key, { phone });
-            setQualifyFor({ ...detailFor, phone });
+            let forwarded: CacheEntry = { ...detailFor, phone };
+            if (phoneSource && detailFor.data["Phone Source"] !== phoneSource) {
+              // Record where the number came from, for CS and reports.
+              const data = { ...detailFor.data, "Phone Source": phoneSource } as Row;
+              try {
+                await patchEntry(detailFor.row_key, { data });
+                updateCachedEntries((e) => (e.row_key === detailFor.row_key ? { ...e, data } : e));
+                forwarded = { ...forwarded, data };
+              } catch (e) {
+                toast.error(friendlyError(e));
+              }
+            }
+            setQualifyFor(forwarded);
             setQualifySecondPhone(secondPhone);
             setDetailFor(null);
           }}
@@ -2440,7 +2517,12 @@ function LeadDetailDialog({
   onNotFound: () => void | Promise<void>;
   onWrong: () => void | Promise<void>;
   onDuplicate: () => void | Promise<void>;
-  onForward: (phone: string, secondPhone: string) => void | Promise<void>;
+  /** phoneSource is set when the number came from the automatic lookup. */
+  onForward: (
+    phone: string,
+    secondPhone: string,
+    phoneSource: string | null,
+  ) => void | Promise<void>;
   onLeadChange: (lead: "yes" | "no") => void | Promise<void>;
   onBackToQueue: () => void | Promise<void>;
   autoNext: boolean;
@@ -2448,7 +2530,12 @@ function LeadDetailDialog({
 }) {
   const r = entry.data;
   const capturedAtPkt = formatCapturedDateTimePkt(entry);
+  const dialogAuth = useAuth();
+  const showLookup = dialogAuth.roles.some((role) => canUseLookup(role));
   const [phone, setPhone] = useState(entry.phone ?? "");
+  // Digits of a number taken from the automatic lookup, so forwarding can
+  // record where it came from. Typing or picking another number clears it.
+  const [lookupPhoneDigits, setLookupPhoneDigits] = useState<string | null>(null);
   const [secondPhone, setSecondPhone] = useState("");
   const [showSecondPhone, setShowSecondPhone] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -2525,15 +2612,18 @@ function LeadDetailDialog({
   // Paste-in helper for TruePeopleSearch results.
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pasted, setPasted] = useState("");
+  const leadFields = useMemo(
+    () => ({
+      name: r["Account Name"],
+      neighborhood: r["Sub Area / Neighborhood"],
+      posterCity: r["Poster City"],
+      accountArea: r["Account Area"],
+    }),
+    [r],
+  );
   const ranked = useMemo(
-    () =>
-      rankPeople(parsePastedPeople(pasted), {
-        name: r["Account Name"],
-        neighborhood: r["Sub Area / Neighborhood"],
-        posterCity: r["Poster City"],
-        accountArea: r["Account Area"],
-      }).slice(0, 5),
-    [pasted, r],
+    () => rankPeople(parsePastedPeople(pasted), leadFields).slice(0, 5),
+    [pasted, leadFields],
   );
 
   const lookupHref = buildPeopleLookupUrl({
@@ -2550,7 +2640,14 @@ function LeadDetailDialog({
 
   function takePhone(value: string) {
     setPhone(formatPhoneInput(value));
+    setLookupPhoneDigits(null);
   }
+  function takeLookupPhone(value: string) {
+    setPhone(formatPhoneInput(value));
+    setLookupPhoneDigits(normalizePhone(value));
+  }
+  const phoneSource =
+    lookupPhoneDigits && lookupPhoneDigits === phoneDigits ? AUTO_LOOKUP_PHONE_SOURCE : null;
 
   async function handleNotFound() {
     setBusy(true);
@@ -2594,7 +2691,7 @@ function LeadDetailDialog({
     }
     setBusy(true);
     try {
-      await onForward(p, secondPhone.trim());
+      await onForward(p, secondPhone.trim(), phoneSource);
     } finally {
       setBusy(false);
     }
@@ -2607,7 +2704,7 @@ function LeadDetailDialog({
     setDuplicateConfirmOpen(false);
     setBusy(true);
     try {
-      await onForward(p, secondPhone.trim());
+      await onForward(p, secondPhone.trim(), phoneSource);
     } finally {
       setBusy(false);
     }
@@ -2793,6 +2890,14 @@ function LeadDetailDialog({
               {r["Phone Source"].toLowerCase()} — check it before forwarding.
             </div>
           )}
+          {showLookup && entry.id && (
+            <LeadEnrichmentPanel
+              rawId={entry.id}
+              lead={leadFields}
+              hasPhone={Boolean(entry.phone)}
+              onTakePhone={takeLookupPhone}
+            />
+          )}
           {suggestions.length > 0 && (
             <div className="rounded-md border px-3 py-2 text-[12px]">
               <div className="mb-1 font-medium">
@@ -2846,62 +2951,11 @@ function LeadDetailDialog({
                     No people or numbers found in that text.
                   </div>
                 )}
-                {ranked.map((person, index) => (
-                  <div
-                    key={`${person.name}-${index}`}
-                    className="rounded border bg-muted/30 px-2 py-1.5"
-                  >
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span
-                        className={cn(
-                          "rounded-full px-1.5 py-0.5 text-[10.5px] font-medium",
-                          person.label === "Strong" && "bg-success/15 text-success",
-                          person.label === "Possible" &&
-                            "bg-warning/15 text-amber-700 dark:text-amber-300",
-                          person.label === "Weak" && "bg-muted text-muted-foreground",
-                        )}
-                      >
-                        {person.label} match
-                      </span>
-                      <span className="font-medium">{person.name || "Numbers on the page"}</span>
-                      {person.age && (
-                        <span className="text-muted-foreground">Age {person.age}</span>
-                      )}
-                      {person.places[0] && (
-                        <span className="text-muted-foreground">{person.places[0]}</span>
-                      )}
-                    </div>
-                    {person.reasons.length > 0 && (
-                      <div className="text-[11px] text-muted-foreground">
-                        {person.reasons.join(" · ")}
-                      </div>
-                    )}
-                    {person.phones.length > 0 ? (
-                      <div className="mt-1 flex flex-wrap gap-1.5">
-                        {person.phones.map((p) => (
-                          <Button
-                            key={p.digits}
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            className="h-6 px-2 text-[11px]"
-                            onClick={() => takePhone(p.formatted)}
-                            title={
-                              usPhoneProblem(p.formatted) ?? "Put this number in the phone box"
-                            }
-                          >
-                            {p.formatted}
-                            {p.kind ? ` · ${p.kind}` : ""}
-                          </Button>
-                        ))}
-                      </div>
-                    ) : (
-                      <div className="text-[11px] text-muted-foreground">
-                        No numbers in what you pasted; open this person's details and paste again.
-                      </div>
-                    )}
-                  </div>
-                ))}
+                <RankedPeopleList
+                  people={ranked}
+                  onTakePhone={takePhone}
+                  noPhonesText="No numbers in what you pasted; open this person's details and paste again."
+                />
               </div>
             )}
           </div>
@@ -3126,6 +3180,13 @@ function QualifyDialog({
   const [busy, setBusy] = useState(false);
   const [isDirty, setIsDirty] = useState(false);
   const qc = useQueryClient();
+  const qualifyAuth = useAuth();
+  // The lookup's people, to record the match strength of a looked-up number.
+  // The database decides whether the number came from the lookup.
+  const enrichment = useLeadEnrichment(
+    entry.id,
+    qualifyAuth.roles.some((role) => canUseLookup(role)),
+  );
 
   async function send(values: LeadFormValues) {
     setBusy(true);
@@ -3139,6 +3200,16 @@ function QualifyDialog({
         .insert({
           customer_name: values.customerName,
           customer_number: formatPhone(values.customerNumber) || values.customerNumber,
+          lookup_match: matchLabelForNumber(
+            enrichment.data,
+            {
+              name: row["Account Name"],
+              neighborhood: row["Sub Area / Neighborhood"],
+              posterCity: row["Poster City"],
+              accountArea: row["Account Area"],
+            },
+            normalizePhone(values.customerNumber),
+          ),
           customer_number_2: cleanedExtras[0] ?? null,
           extra_numbers: cleanedExtras,
           post_text: values.exactCustomerText,

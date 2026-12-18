@@ -18,13 +18,16 @@ leads a week, worked by two people).
  AI decides Yes or No                          automatic (every minute)
       │
       ▼
+ Automatic lookup of Yes leads                 automatic (every 2 minutes)
+      │
+      ▼
  Claim Yes leads                               one click
       │
       ▼
  1. Read the post, check it is a real lead     manual, assisted
  2. Find a number on Nextdoor                  manual
  3. Check the name and place                   manual, assisted
- 4. Search TruePeopleSearch                    manual, assisted
+ 4. Check the automatic lookup, else search    assisted
  5. Pick the right person                      manual
  6. Check the number is active                 manual, assisted
       │
@@ -109,16 +112,20 @@ The CRM now does most of this before you open the lead:
   number to use it, then check it. When more than 3 different numbers match, the
   name is too common and nothing is shown.
 
-### 4. Search TruePeopleSearch (manual, assisted)
+### 4. Check the automatic lookup, else search (assisted)
 
+- The **Automatic lookup** box in Lead Details shows the people found for the
+  lead, ranked **Strong / Possible / Weak** (see "Automatic lookup" below).
+  Click a number to put it in the phone box.
+- When it found nobody, only weak matches, or the lead was not searched, search
+  by hand:
 - Press **Search** next to the name. It opens TruePeopleSearch with the name and
   the poster's city filled in: the neighborhood when it is "City, ST", then
   Poster City, then the extension's Account Area.
 - **Open post and lookup** (Alt+O) opens the Nextdoor post and the search
   together.
-- **Kept manual on purpose.** TruePeopleSearch does not allow automated
-  searching and uses bot checks. Do not use macro or auto-click extensions
-  (UI.Vision, iMacros, Tampermonkey and similar) on it.
+- Do not use macro or auto-click extensions (UI.Vision, iMacros, Tampermonkey
+  and similar) on the site; the automatic lookup is the supported way.
 
 ### 5. Pick the right person (manual)
 
@@ -258,23 +265,63 @@ found.
 
 ## What is automated, and what is not
 
-| Step                            | Status                                    | Why                                               |
-| ------------------------------- | ----------------------------------------- | ------------------------------------------------- |
-| Capture                         | automatic                                 | JellyJar                                          |
-| Yes/No                          | automatic                                 | AI check every minute                             |
-| Number in post text             | automatic                                 | already in the webhook                            |
-| Known number from earlier leads | automatic                                 | database trigger, this change                     |
-| Poster's city                   | automatic                                 | learned map, this change                          |
-| Initial-only names              | flagged, claimed last                     | this change                                       |
-| Impossible numbers              | flagged in the dialog, never auto-filled  | offline rule, this change                         |
-| Nextdoor lookup                 | manual; Maturing opens the post           | Nextdoor's terms forbid automated collection      |
-| TruePeopleSearch lookup         | manual; Maturing opens the prefilled link | site forbids automated searching, uses bot checks |
-| Picking the person              | manual                                    | needs judgment; checklist above                   |
-| Line type and carrier           | on demand (Check line)                    | Veriphone free plan, cached, capped per month     |
-| Number in service               | on demand (Check line)                    | IPQualityScore free plan, cached, capped          |
-| Ads, businesses, initial-only   | set aside automatically                   | this change; Back to queue undoes it              |
-| Numbers for the same name       | suggested, never auto-filled              | this change                                       |
-| Picking from search results     | ranked from pasted results                | paste helper, this change                         |
+| Step                            | Status                                   | Why                                           |
+| ------------------------------- | ---------------------------------------- | --------------------------------------------- |
+| Capture                         | automatic                                | JellyJar                                      |
+| Yes/No                          | automatic                                | AI check every minute                         |
+| Number in post text             | automatic                                | already in the webhook                        |
+| Known number from earlier leads | automatic                                | database trigger, this change                 |
+| Poster's city                   | automatic                                | learned map, this change                      |
+| Initial-only names              | flagged, claimed last                    | this change                                   |
+| Impossible numbers              | flagged in the dialog, never auto-filled | offline rule, this change                     |
+| Nextdoor lookup                 | manual; Maturing opens the post          | number is on the poster's profile             |
+| People lookup                   | automatic for Yes leads, manual fallback | Apify run, results ranked; see below          |
+| Picking the person              | manual                                   | needs judgment; checklist above               |
+| Line type and carrier           | on demand (Check line)                   | Veriphone free plan, cached, capped per month |
+| Number in service               | on demand (Check line)                   | IPQualityScore free plan, cached, capped      |
+| Ads, businesses, initial-only   | set aside automatically                  | this change; Back to queue undoes it          |
+| Numbers for the same name       | suggested, never auto-filled             | this change                                   |
+| Picking from search results     | ranked from pasted results               | paste helper, this change                     |
+
+## Automatic lookup
+
+1. When a lead is marked **Yes** and has no phone, no category and is not a
+   duplicate, the database queues it (`lead_enrichments`, status _queued_).
+   No leads are never looked up.
+2. Every 2 minutes up to 5 queued leads (secret `ENRICHMENT_BATCH_SIZE`) are searched through an Apify run as
+   "First Last, City, ST" (the same name and place as the Search button).
+   Leads that cannot be searched are marked **Not searched**: one-word names,
+   last initial only, business names, or no city or state.
+3. When the run ends, the people found are saved with the lead. The list shows
+   a badge next to the name: _Lookup: strong match_, _possible match_, _weak
+   match only_, _no match_, _Looking up…_ or _Lookup failed_.
+4. A failed lookup is retried once. **Look up again** in the box starts a new
+   one at once (admin, sub_admin and maturing).
+5. Clicking a found number fills the phone box. When that number is forwarded,
+   the lead's **Phone Source** is set to _Automatic lookup_.
+
+Rules:
+
+- A found person can be someone else with the same name (the top result for
+  one test lead was a namesake in another state). Nothing is filled in or
+  forwarded automatically; always run **Check line** first.
+- **Who found the number.** Each forwarded lead records where its number came
+  from (`qualified_leads.number_source`, set by the database): _Automatic
+  lookup_, _Post text_, _Earlier lead_ or _Found by hand_. Forwarded Leads and
+  CS Leads show a **Auto lookup** chip (with the match strength) and Forwarded
+  Leads can filter by it. Reports has an **Automatic lookup** card: lookups,
+  numbers found, and the CS outcome of looked-up numbers next to the others.
+  The operator who forwarded is still shown as "Forwarded by".
+- The **Lookup found** filter (Raw Leads toolbar) shows only leads whose
+  lookup found people.
+- Limits: 10,000 lookups a month and at most $1 per run. Results older than
+  90 days are deleted.
+- **On/off switch:** Settings > General > **Automatic lookup** (admin;
+  sub*admin sees it on their Settings page). Off stops new automatic lookups
+  at once, so nothing is spent; operators can still use **Look up** on one
+  lead. Turning it back on skips leads that waited more than 48 hours (they
+  show \_Not searched*). Every change is in the activity log.
+- Setup and secrets: `CLAUDE_BUILD_PLAN.md`, Phases 2 and 3.
 
 ## Next improvements
 
