@@ -1,0 +1,28 @@
+{
+  "title": "Lead enricher input",
+  "type": "object",
+  "schemaVersion": 1,
+  "properties": {
+    "leads": {
+      "title": "Leads",
+      "type": "array",
+      "description": "[{ leadId, name, location }] as sent by batch-enricher (custom mode).",
+      "editor": "json"
+    },
+    "maxDetails": {
+      "title": "Detail pages per lead",
+      "type": "integer",
+      "description": "Person pages to open per lead (phones are only on detail pages).",
+      "default": 1,
+      "minimum": 0,
+      "maximum": 3
+    },
+    "saveSamples": {
+      "title": "Save sample pages",
+      "type": "boolean",
+      "description": "Keep up to 3 page HTMLs in the key-value store, to write the parser from. Off by default.",
+      "default": false
+    }
+  },
+  "required": ["leads"]
+}

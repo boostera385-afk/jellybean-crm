@@ -38,3 +38,16 @@ jobs:
       - name: Composer tests
         if: ${{ !cancelled() }}
         run: bun run test:composer
+
+      # Our own lead-enricher Actor (development only, not used by production).
+      # Its unit tests need no npm install and no network.
+      - name: Setup Node for the lead enricher
+        if: ${{ !cancelled() }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Lead enricher tests
+        if: ${{ !cancelled() }}
+        working-directory: integrations/apify/lead-enricher
+        run: npm test
