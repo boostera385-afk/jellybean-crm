@@ -9,12 +9,17 @@ import {
   lookupAutoEnabled,
   lookupReplyMessage,
   lookupSwitchMessage,
+  smartPickPhones,
   utcMonthStartIso,
   type EnrichmentRow,
+  type SmartPickColumns,
 } from "@/lib/lead-enrichment-ui";
+import { pickWithChecks, type PhoneCheck, type PickResult } from "@/lib/lookup-pick";
+import type { RankedPerson } from "@/lib/people-match";
 
-const COLUMNS =
-  "raw_lead_cache_id, status, retry_count, candidates, last_error, enriched_at, updated_at";
+const SMART_COLUMNS =
+  "best_phone, best_match, best_score, best_reasons, line_check, smart_checked_at, ready";
+const COLUMNS = `raw_lead_cache_id, status, retry_count, candidates, last_error, enriched_at, updated_at, ${SMART_COLUMNS}`;
 
 /** The queue row for one lead, or null when the lead was never queued. */
 export function useLeadEnrichment(rawId: string | null | undefined, enabled: boolean) {
@@ -41,7 +46,8 @@ export function useLeadEnrichment(rawId: string | null | undefined, enabled: boo
 export type EnrichmentSummary = Pick<
   EnrichmentRow,
   "raw_lead_cache_id" | "status" | "retry_count" | "candidates" | "last_error"
->;
+> &
+  Partial<SmartPickColumns>;
 
 /** Status of the visible leads in one query, keyed by raw lead id. */
 export function useLeadEnrichmentStatuses(ids: string[], enabled: boolean) {
@@ -53,12 +59,77 @@ export function useLeadEnrichmentStatuses(ids: string[], enabled: boolean) {
     queryFn: async (): Promise<Map<string, EnrichmentSummary>> => {
       const { data, error } = await supabase
         .from("lead_enrichments")
-        .select("raw_lead_cache_id, status, retry_count, candidates, last_error")
+        .select(
+          "raw_lead_cache_id, status, retry_count, candidates, last_error, best_match, line_check, smart_checked_at, ready",
+        )
         .in("raw_lead_cache_id", key);
       if (error) throw error;
       return new Map(
         ((data ?? []) as EnrichmentSummary[]).map((row) => [row.raw_lead_cache_id, row]),
       );
+    },
+  });
+}
+
+/** One active-line check through ipqs-check (cached for 30 days, so repeats are free). */
+async function checkActive(digits: string): Promise<PhoneCheck | null> {
+  const { data, error } = await supabase.functions.invoke("ipqs-check", {
+    body: { phone: digits },
+  });
+  const b = (data ?? {}) as Record<string, unknown>;
+  if (error || b.status !== "checked") return null;
+  return {
+    digits,
+    valid: b.valid !== false,
+    active: typeof b.active === "boolean" ? b.active : null,
+    active_status: typeof b.active_status === "string" ? b.active_status : null,
+    line_type: typeof b.line_type === "string" ? b.line_type : null,
+    carrier: typeof b.carrier === "string" ? b.carrier : null,
+  };
+}
+
+export type SmartLookupPick = {
+  person: RankedPerson;
+  result: PickResult;
+  /** The server made the pick when the results arrived. */
+  fromServer: boolean;
+};
+
+/**
+ * The number Lead Details fills in for a Strong match: wireless first, never a
+ * landline, the next number when one is not active. The server usually did the
+ * checks already, so this reads them from the cache.
+ */
+export function useSmartLookupPick(
+  rawId: string | null | undefined,
+  lead: Parameters<typeof smartPickPhones>[1],
+  enabled: boolean,
+) {
+  const row = useLeadEnrichment(rawId, enabled).data ?? null;
+  const pick = enabled ? smartPickPhones(row, lead) : null;
+  const digits = pick?.phones.map((p) => p.digits) ?? [];
+  return useQuery({
+    queryKey: ["lead-smart-pick", rawId, row?.smart_checked_at ?? null, digits],
+    enabled: Boolean(pick),
+    staleTime: 5 * 60_000,
+    queryFn: async (): Promise<SmartLookupPick | null> => {
+      if (!pick) return null;
+      const result = await pickWithChecks(pick.phones, checkActive);
+      // The server ruled every number out: keep its reason.
+      const serverStatus = row?.smart_checked_at ? row.line_check?.status : undefined;
+      if (!result.phone && serverStatus) {
+        const skipped = (row?.line_check?.skipped ?? []).map((formatted) => ({
+          digits: formatted.replace(/\D/g, ""),
+          formatted,
+          kind: null,
+        }));
+        return {
+          person: pick.person,
+          result: { ...result, status: serverStatus, skipped },
+          fromServer: true,
+        };
+      }
+      return { person: pick.person, result, fromServer: Boolean(row?.smart_checked_at) };
     },
   });
 }

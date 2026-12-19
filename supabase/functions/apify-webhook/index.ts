@@ -5,6 +5,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { createApifyWebhookHandler } from "../_shared/apify-webhook.ts";
 import type { ClaimedLead } from "../_shared/lead-enrichment.ts";
+import type { ActiveCheck } from "../_shared/ipqs.ts";
 
 const url = Deno.env.get("SUPABASE_URL");
 const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
@@ -78,6 +79,13 @@ Deno.serve(
                   candidates: r.candidates,
                   enriched_at: now,
                   last_error: null,
+                  // A new lookup replaces the previous smart pick.
+                  best_phone: null,
+                  best_match: null,
+                  best_score: null,
+                  best_reasons: [],
+                  line_check: null,
+                  smart_checked_at: null,
                 };
           const { error } = await need()
             .from("lead_enrichments")
@@ -87,6 +95,49 @@ Deno.serve(
             .eq("status", "processing");
           if (error) throw error;
         }
+      },
+
+      async badNumbers(digits) {
+        if (!digits.length) return new Set();
+        const { data, error } = await need().rpc("lead_lookup_bad_numbers", { p_digits: digits });
+        if (error) throw error;
+        return new Set(((data ?? []) as unknown[]).map((d) => String(d)));
+      },
+
+      checks: {
+        async cached(digits) {
+          const { data, error } = await need()
+            .from("phone_active_checks")
+            .select("digits, valid, active, active_status, line_type, carrier, checked_at")
+            .eq("digits", digits)
+            .maybeSingle();
+          if (error) throw error;
+          return (data as ActiveCheck | null) ?? null;
+        },
+        async countSince(iso) {
+          const { count, error } = await need()
+            .from("phone_active_checks")
+            .select("digits", { count: "exact", head: true })
+            .gte("checked_at", iso);
+          if (error) throw error;
+          return count ?? 0;
+        },
+        async save(check) {
+          const { error } = await need()
+            .from("phone_active_checks")
+            .upsert({ ...check, checked_by: null }, { onConflict: "digits" });
+          if (error) throw error;
+        },
+      },
+
+      async saveSmart(runId, leadId, smart) {
+        const { error } = await need()
+          .from("lead_enrichments")
+          .update({ ...smart, smart_checked_at: new Date().toISOString() })
+          .eq("raw_lead_cache_id", leadId)
+          .eq("apify_run_id", runId)
+          .eq("status", "completed");
+        if (error) throw error;
       },
     },
   }),

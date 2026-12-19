@@ -79,10 +79,12 @@ type LeadFilter = (typeof LEAD_FILTERS)[number];
 const DUPLICATE_FILTERS = ["all", "duplicates", "unique"] as const;
 type DuplicateFilter = (typeof DUPLICATE_FILTERS)[number];
 
-// "found": only leads whose automatic lookup returned people. An inner join on
-// lead_enrichments (one row per lead), so its RLS applies: roles that cannot
-// read the queue get no rows. Offered in the UI only to the lookup roles.
-const LOOKUP_FILTERS = ["all", "found"] as const;
+// "found": only leads whose automatic lookup returned people. "ready": only
+// Strong matches whose picked mobile number is active (lead_enrichments.ready).
+// An inner join on lead_enrichments (one row per lead), so its RLS applies:
+// roles that cannot read the queue get no rows. Offered in the UI only to the
+// lookup roles.
+const LOOKUP_FILTERS = ["all", "found", "ready"] as const;
 const LOOKUP_FOUND_JOIN = "lead_enrichments!inner(status)";
 
 function escapeIlikeValue(value: string) {
@@ -436,7 +438,7 @@ export const fetchRawLeadKeyset = createServerFn({ method: "GET" })
     };
 
     // Paged data
-    const lookupFound = data.lookupFilter === "found";
+    const lookupFound = data.lookupFilter !== "all";
     let dataQuery = context.supabase
       .from("raw_lead_cache")
       // The join only filters; its field is ignored, so the row type stays the same.
@@ -446,6 +448,12 @@ export const fetchRawLeadKeyset = createServerFn({ method: "GET" })
         "lead_enrichments.status" as never,
         "completed" as never,
       ) as typeof dataQuery;
+      if (data.lookupFilter === "ready") {
+        dataQuery = dataQuery.eq(
+          "lead_enrichments.ready" as never,
+          true as never,
+        ) as typeof dataQuery;
+      }
     }
 
     if (data.direction === "next") {

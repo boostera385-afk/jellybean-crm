@@ -274,9 +274,29 @@ found.
 3. When the run ends, the people found are saved with the lead. The list shows
    a badge next to the name: _Lookup: strong match_, _possible match_, _weak
    match only_, _no match_, _Looking up…_ or _Lookup failed_.
-4. A failed lookup is retried once. **Look up again** in the box starts a new
+4. **Smart pick (Strong matches only).** As soon as the results arrive, the
+   CRM picks the number to use and checks it:
+   - **Strong** now means exact first and last name **and** living in the
+     poster's city now (or in the poster's state when the lead has no city).
+     A same-name person in another state is never Strong, and when two
+     different people match equally well both show as Possible.
+   - **Landlines and pagers are never used.** Wireless numbers come first,
+     then numbers of unknown type, then VoIP. Numbers CS already marked
+     wrong number, undeliverable, wrong lead or service provider are skipped.
+   - The first number is checked with IPQualityScore. If it is not active,
+     invalid or a landline, the next one is checked (up to 3). The first
+     active number wins.
+   - The list shows **Ready: strong + active** for these leads, and the
+     **Ready** filter shows only them. A Strong match whose numbers are all
+     inactive shows **Strong, no active mobile**.
+   - Opening the lead fills the phone box with that number and says why
+     ("Wireless · Active · T-Mobile · skipped 1 inactive number"). The check
+     was already done, so it costs nothing again. Typing or picking another
+     number is never overwritten. **Nothing is forwarded automatically:** read
+     the post and press Forward.
+5. A failed lookup is retried once. **Look up again** in the box starts a new
    one at once (admin, sub_admin and maturing).
-5. Clicking a found number fills the phone box. When that number is forwarded,
+6. Clicking a found number fills the phone box. When that number is forwarded,
    the lead's **Phone Source** is set to _Automatic lookup_.
 
 Rules:

@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { parsePastedPeople, rankPeople } from "./people-match";
+import {
+  isUsablePhoneKind,
+  parsePastedPeople,
+  phoneKindRank,
+  rankPeople,
+  type PastedPerson,
+} from "./people-match";
 
 const RESULTS_PAGE = `
 Search results
@@ -72,7 +78,8 @@ describe("rankPeople", () => {
     const ranked = rankPeople(parsePastedPeople(RESULTS_PAGE), lead);
     expect(ranked[0]).toMatchObject({ name: "John Smith", age: 45, label: "Strong", score: 100 });
     expect(ranked[0].reasons).toEqual(["Same last name", "Same first name", "Lives in Austin, TX"]);
-    expect(ranked[1]).toMatchObject({ age: 33, label: "Strong" });
+    // Same name, used to live in Austin, lives in Portland now: not sure.
+    expect(ranked[1]).toMatchObject({ age: 33, label: "Possible" });
     expect(ranked[1].reasons).toContain("Lived in Austin, TX");
     expect(ranked[2]).toMatchObject({ name: "Jon Smithers", label: "Weak" });
   });
@@ -88,5 +95,93 @@ describe("rankPeople", () => {
   it("matches a middle-initial name on first and last name", () => {
     const ranked = rankPeople(parsePastedPeople(DETAIL_PAGE), lead);
     expect(ranked[0].label).toBe("Strong");
+  });
+
+  const person = (name: string, places: string[], extra: Partial<PastedPerson> = {}) => ({
+    name,
+    age: 50,
+    places,
+    phones: [],
+    ...extra,
+  });
+  const ph = (digits: string, kind: string | null) => ({ digits, formatted: digits, kind });
+
+  it("never calls a same-name person in another state Strong", () => {
+    const [top] = rankPeople([person("John Smith", ["Portland, OR"])], lead);
+    expect(top).toMatchObject({ label: "Possible", score: 45 });
+    expect(top.reasons).toContain("Lives in another state (OR)");
+  });
+
+  it("is not Strong in the same state but another city", () => {
+    const [top] = rankPeople([person("John Smith", ["Dallas, TX"])], lead);
+    expect(top).toMatchObject({ label: "Possible", score: 85 });
+  });
+
+  it("is Strong on state alone when the lead has no city", () => {
+    const [top] = rankPeople([person("John Smith", ["Dallas, TX"])], {
+      name: "John Smith",
+      accountArea: "Houston, TX",
+    });
+    expect(top.label).toBe("Strong");
+  });
+
+  it("needs the exact first name for Strong", () => {
+    const [top] = rankPeople([person("Johnny Smith", ["Austin, TX"])], lead);
+    expect(top.label).toBe("Possible");
+  });
+
+  it("marks a young person down", () => {
+    const [top] = rankPeople([person("John Smith", ["Dallas, TX"], { age: 21 })], lead);
+    expect(top.score).toBe(75);
+    expect(top.reasons).toContain("Age 21, young for a homeowner");
+  });
+
+  it("downgrades two different Strong people to Possible", () => {
+    const ranked = rankPeople(
+      [
+        person("John Smith", ["Austin, TX"], { phones: [ph("5125550101", "Wireless")] }),
+        person("John Smith", ["Austin, TX"], { phones: [ph("5125550102", "Wireless")] }),
+      ],
+      lead,
+    );
+    expect(ranked.map((p) => p.label)).toEqual(["Possible", "Possible"]);
+    expect(ranked[0].reasons).toContain("2 people match equally well");
+  });
+
+  it("keeps Strong when the two results are the same person (shared number)", () => {
+    const shared = ph("5125550101", "Wireless");
+    const ranked = rankPeople(
+      [
+        person("John Smith", ["Austin, TX"], { phones: [shared] }),
+        person("John A Smith", ["Austin, TX"], { phones: [shared, ph("5125550109", null)] }),
+      ],
+      lead,
+    );
+    expect(ranked.map((p) => p.label)).toEqual(["Strong", "Strong"]);
+  });
+
+  it("lists wireless numbers first and landlines last", () => {
+    const [top] = rankPeople(
+      [
+        person("John Smith", ["Austin, TX"], {
+          phones: [
+            ph("5125550001", "Landline"),
+            ph("5125550002", "Voip"),
+            ph("5125550003", null),
+            ph("5125550004", "Wireless"),
+          ],
+        }),
+      ],
+      lead,
+    );
+    expect(top.phones.map((p) => p.kind)).toEqual(["Wireless", null, "Voip", "Landline"]);
+  });
+});
+
+describe("phone kinds", () => {
+  it("uses wireless, unknown and VoIP, never landline or pager", () => {
+    expect(["Wireless", "Mobile", null, "VoIP"].every(isUsablePhoneKind)).toBe(true);
+    expect(["Landline", "Pager", "Toll Free"].some(isUsablePhoneKind)).toBe(false);
+    expect(phoneKindRank("Wireless")).toBeLessThan(phoneKindRank("Voip"));
   });
 });

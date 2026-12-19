@@ -1,7 +1,7 @@
 // Ranked people with Strong / Possible / Weak labels and clickable numbers.
 // Shared by the paste helper and the automatic lookup panel in Lead Details.
 import { Button } from "@/components/ui/button";
-import type { RankedPerson } from "@/lib/people-match";
+import { isUsablePhoneKind, type RankedPerson } from "@/lib/people-match";
 import { usPhoneProblem } from "@/lib/phone-validity";
 import { cn } from "@/lib/utils";
 
@@ -43,20 +43,33 @@ export function RankedPeopleList({
           )}
           {person.phones.length > 0 ? (
             <div className="mt-1 flex flex-wrap gap-1.5">
-              {person.phones.map((p) => (
-                <Button
-                  key={p.digits}
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="h-6 px-2 text-[11px]"
-                  onClick={() => onTakePhone(p.formatted)}
-                  title={usPhoneProblem(p.formatted) ?? "Put this number in the phone box"}
-                >
-                  {p.formatted}
-                  {p.kind ? ` · ${p.kind}` : ""}
-                </Button>
-              ))}
+              {person.phones.map((p) => {
+                // Landlines and pagers are listed but not used: CS texts customers.
+                const usable = isUsablePhoneKind(p.kind);
+                return (
+                  <Button
+                    key={p.digits}
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className={cn(
+                      "h-6 px-2 text-[11px]",
+                      !usable && "border-dashed text-muted-foreground",
+                    )}
+                    onClick={() => onTakePhone(p.formatted)}
+                    title={
+                      usPhoneProblem(p.formatted) ??
+                      (usable
+                        ? "Put this number in the phone box"
+                        : "Landline: not used. Put it in the phone box anyway")
+                    }
+                  >
+                    {p.formatted}
+                    {p.kind ? ` · ${p.kind}` : ""}
+                    {!usable && " (not used)"}
+                  </Button>
+                );
+              })}
             </div>
           ) : (
             <div className="text-[11px] text-muted-foreground">{noPhonesText}</div>

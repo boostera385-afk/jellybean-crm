@@ -13,6 +13,8 @@ import {
   parseLeadLookupReport,
   shareText,
   rankedCandidates,
+  smartPickPhones,
+  smartPickReasons,
   utcMonthStartIso,
 } from "./lead-enrichment-ui";
 
@@ -215,5 +217,60 @@ describe("skipped leads that were handled", () => {
     const handled = row("skipped", [], { last_error: "The search page could not be read" });
     expect(enrichmentBadge(handled)).toBeNull();
     expect(enrichmentDetail(handled)).toBe("Handled before the lookup ran.");
+  });
+});
+
+describe("smart pick in the UI", () => {
+  it("shows Ready for a Strong match with an active mobile number", () => {
+    expect(enrichmentBadge(row("completed", [same], { ready: true }), lead)).toEqual({
+      label: "Ready: strong + active",
+      tone: "success",
+    });
+  });
+
+  it("warns when a Strong match has no active mobile number", () => {
+    const r = row("completed", [same], {
+      smart_checked_at: "2026-12-19T00:00:00Z",
+      best_match: "Strong",
+      line_check: { status: "none_active" },
+    });
+    expect(enrichmentBadge(r, lead)?.label).toBe("Strong, no active mobile");
+  });
+
+  it("uses the server's label once the smart pick ran", () => {
+    const r = row("completed", [same], {
+      smart_checked_at: "2026-12-19T00:00:00Z",
+      best_match: "Possible",
+    });
+    expect(enrichmentBadge(r, lead)?.label).toBe("Lookup: possible match");
+  });
+
+  it("tries only the server's number when the server picked", () => {
+    const pick = smartPickPhones(
+      row("completed", [same], {
+        smart_checked_at: "2026-12-19T00:00:00Z",
+        best_match: "Strong",
+        best_phone: "6034420199",
+      }),
+      lead,
+    );
+    expect(pick?.phones.map((p) => p.digits)).toEqual(["6034420199"]);
+    expect(
+      smartPickPhones(
+        row("completed", [same], { smart_checked_at: "x", best_match: "Possible" }),
+        lead,
+      ),
+    ).toBeNull();
+  });
+
+  it("runs the same rule in the browser for rows looked up before the smart pick", () => {
+    expect(smartPickPhones(row("completed", [same]), lead)?.phones[0].digits).toBe("6034420199");
+    expect(smartPickPhones(row("completed", [other]), lead)).toBeNull();
+    expect(smartPickPhones(row("pending", [same]), lead)).toBeNull();
+  });
+
+  it("reads stored reasons safely", () => {
+    expect(smartPickReasons(["Same last name", 3])).toEqual(["Same last name"]);
+    expect(smartPickReasons(null)).toEqual([]);
   });
 });
