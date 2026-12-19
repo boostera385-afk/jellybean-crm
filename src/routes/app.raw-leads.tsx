@@ -113,7 +113,12 @@ import {
   LeadEnrichmentPanel,
 } from "@/components/lead-enrichment-panel";
 import { RankedPeopleList } from "@/components/ranked-people-list";
-import { useLeadEnrichment, useLeadEnrichmentStatuses } from "@/hooks/use-lead-enrichment";
+import {
+  useLeadEnrichment,
+  useLeadEnrichmentStatuses,
+  useSmartLookupPick,
+} from "@/hooks/use-lead-enrichment";
+import { pickSummary } from "@/lib/lookup-pick";
 import {
   AUTO_LOOKUP_PHONE_SOURCE,
   canUseLookup,
@@ -677,7 +682,7 @@ function Inner() {
   const [areaFilter, setAreaFilter] = useState("all");
   const [duplicateFilter, setDuplicateFilter] = useState<"all" | "duplicates" | "unique">("all");
   const showLookup = auth.roles.some((role) => canUseLookup(role));
-  const [lookupFilter, setLookupFilter] = useState<"all" | "found">("all");
+  const [lookupFilter, setLookupFilter] = useState<"all" | "found" | "ready">("all");
   const [rawLeadSort, setRawLeadSort] = useState<RawLeadSort>({
     key: "posted_at",
     direction: "desc",
@@ -1575,7 +1580,7 @@ function Inner() {
             <Select
               value={lookupFilter}
               onValueChange={(value) => {
-                setLookupFilter(value as "all" | "found");
+                setLookupFilter(value as "all" | "found" | "ready");
                 resetPagination();
               }}
             >
@@ -1585,6 +1590,7 @@ function Inner() {
               <SelectContent>
                 <SelectItem value="all">Any lookup</SelectItem>
                 <SelectItem value="found">Lookup found</SelectItem>
+                <SelectItem value="ready">Ready: strong + active</SelectItem>
               </SelectContent>
             </Select>
           )}
@@ -2500,6 +2506,65 @@ function lineCheckMessage(
   return { label: `${provider} isn't available right now`, warn: true };
 }
 
+/** Why the phone box holds a looked-up number, or why it doesn't. */
+function SmartPickNotice({
+  smart,
+  phoneDigits,
+  onUse,
+}: {
+  smart: NonNullable<ReturnType<typeof useSmartLookupPick>["data"]>;
+  phoneDigits: string;
+  onUse: (formatted: string) => void;
+}) {
+  const { person, result } = smart;
+  const summary = pickSummary(result);
+  const reasons = person.reasons.join(" · ");
+  if (!result.phone) {
+    return (
+      <div className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-[12px] text-amber-800 dark:text-amber-200">
+        Strong match ({person.name}), but {summary.charAt(0).toLowerCase() + summary.slice(1)}.
+        {result.skipped.length > 0 && (
+          <span> Not active: {result.skipped.map((p) => p.formatted).join(", ")}.</span>
+        )}
+      </div>
+    );
+  }
+  const inBox = phoneDigits === result.phone.digits;
+  const sure = result.status === "active";
+  return (
+    <div
+      className={cn(
+        "rounded-md border px-3 py-2 text-[12px]",
+        sure ? "border-success/40 bg-success/10" : "border-warning/40 bg-warning/10",
+      )}
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-medium">
+          {inBox ? "Filled in from the automatic lookup:" : "Lookup's best number:"}
+        </span>
+        <span className="font-medium tabular-nums">{result.phone.formatted}</span>
+        <span>{summary}</span>
+        {!inBox && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-6 px-2 text-[11px]"
+            onClick={() => onUse(result.phone!.formatted)}
+          >
+            Use
+          </Button>
+        )}
+      </div>
+      <div className="text-[11px] text-muted-foreground">
+        Strong match: {person.name}
+        {reasons ? ` · ${reasons}` : ""}. It can still be a namesake: read the post before
+        forwarding.
+      </div>
+    </div>
+  );
+}
+
 function LeadDetailDialog({
   entry,
   onClose,
@@ -2536,6 +2601,10 @@ function LeadDetailDialog({
   // Digits of a number taken from the automatic lookup, so forwarding can
   // record where it came from. Typing or picking another number clears it.
   const [lookupPhoneDigits, setLookupPhoneDigits] = useState<string | null>(null);
+  // Set once the operator types or picks a number, so the smart pick never
+  // overwrites their choice.
+  const phoneTouched = useRef(false);
+  const smartFilled = useRef(false);
   const [secondPhone, setSecondPhone] = useState("");
   const [showSecondPhone, setShowSecondPhone] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -2627,13 +2696,27 @@ function LeadDetailDialog({
   );
 
   function takePhone(value: string) {
+    phoneTouched.current = true;
     setPhone(formatPhoneInput(value));
     setLookupPhoneDigits(null);
   }
   function takeLookupPhone(value: string) {
+    phoneTouched.current = true;
     setPhone(formatPhoneInput(value));
     setLookupPhoneDigits(normalizePhone(value));
   }
+
+  // Smart pick: a Strong match's best mobile number, already checked, goes in
+  // the phone box when the lead has none and the operator hasn't typed one.
+  const smartPick = useSmartLookupPick(entry.id, leadFields, showLookup && !entry.phone);
+  const smart = smartPick.data ?? null;
+  useEffect(() => {
+    const picked = smart?.result.phone;
+    if (!picked || entry.phone || phoneTouched.current || smartFilled.current) return;
+    smartFilled.current = true;
+    setPhone(formatPhoneInput(picked.formatted));
+    setLookupPhoneDigits(picked.digits);
+  }, [smart, entry.phone]);
   const phoneSource =
     lookupPhoneDigits && lookupPhoneDigits === phoneDigits ? AUTO_LOOKUP_PHONE_SOURCE : null;
 
@@ -2864,6 +2947,19 @@ function LeadDetailDialog({
               {r["Phone Source"].toLowerCase()} — check it before forwarding.
             </div>
           )}
+          {showLookup && !entry.phone && smartPick.isLoading && (
+            <div className="rounded-md border px-3 py-2 text-[12px] text-muted-foreground">
+              <Loader2 className="mr-1 inline h-3.5 w-3.5 animate-spin" />
+              Checking the lookup&apos;s mobile numbers…
+            </div>
+          )}
+          {smart && (
+            <SmartPickNotice
+              smart={smart}
+              phoneDigits={phoneDigits}
+              onUse={(formatted) => takeLookupPhone(formatted)}
+            />
+          )}
           {showLookup && entry.id && (
             <LeadEnrichmentPanel
               rawId={entry.id}
@@ -2958,7 +3054,10 @@ function LeadDetailDialog({
               </Label>
               <Input
                 value={phone}
-                onChange={(e) => setPhone(formatPhoneInput(e.target.value))}
+                onChange={(e) => {
+                  phoneTouched.current = true;
+                  setPhone(formatPhoneInput(e.target.value));
+                }}
                 placeholder="Phone from post / comments"
                 autoFocus
               />

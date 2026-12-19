@@ -4,6 +4,7 @@
 // the same rankPeople.
 
 import { rankPeople, type MatchLabel, type PastedPerson, type RankedPerson } from "./people-match";
+import { smartPick, type PickPhone, type PickStatus } from "./lookup-pick";
 
 export type EnrichmentStatus =
   | "pending"
@@ -23,6 +24,26 @@ export type EnrichmentRow = {
   last_error: string | null;
   enriched_at: string | null;
   updated_at: string | null;
+} & Partial<SmartPickColumns>;
+
+/** The smart pick apify-webhook stores (lead_enrichment_smart_pick migration). */
+export type SmartPickColumns = {
+  best_phone: string | null;
+  best_match: MatchLabel | null;
+  best_score: number | null;
+  best_reasons: unknown;
+  line_check: LineCheckSummary | null;
+  smart_checked_at: string | null;
+  ready: boolean | null;
+};
+
+export type LineCheckSummary = {
+  status?: PickStatus;
+  summary?: string;
+  kind?: string | null;
+  active?: boolean | null;
+  carrier?: string | null;
+  skipped?: string[];
 };
 
 /** The lookup gives up on a lead after this many failed tries (claim RPC rule). */
@@ -88,7 +109,8 @@ function isSearchSkip(lastError: string | null | undefined): boolean {
 export function enrichmentBadge(
   row:
     | (Pick<EnrichmentRow, "status" | "candidates" | "retry_count"> &
-        Partial<Pick<EnrichmentRow, "last_error">>)
+        Partial<Pick<EnrichmentRow, "last_error">> &
+        Partial<SmartPickColumns>)
     | null
     | undefined,
   lead: LeadFields = {},
@@ -100,7 +122,12 @@ export function enrichmentBadge(
     case "processing":
       return { label: "Looking up…", tone: "info" };
     case "completed": {
-      const best = bestMatchLabel(row, lead);
+      if (row.ready) return { label: "Ready: strong + active", tone: "success" };
+      const status = row.smart_checked_at ? row.line_check?.status : undefined;
+      if (row.best_match === "Strong" && (status === "none_active" || status === "no_mobile")) {
+        return { label: "Strong, no active mobile", tone: "warning" };
+      }
+      const best = row.smart_checked_at ? (row.best_match ?? null) : bestMatchLabel(row, lead);
       if (best === "Strong") return { label: "Lookup: strong match", tone: "success" };
       if (best === "Possible") return { label: "Lookup: possible match", tone: "warning" };
       return { label: "Lookup: weak match only", tone: "muted" };
@@ -159,6 +186,36 @@ export function rankedCandidates(
     emails?: string[];
     addresses?: string[];
   })[];
+}
+
+/**
+ * The numbers the dialog should try, in order, for the Strong person. When
+ * the server already made the pick it is the server's number (or none); for
+ * rows looked up before the smart pick existed, the same rule runs here.
+ */
+export function smartPickPhones(
+  row:
+    | (Pick<EnrichmentRow, "status" | "candidates"> & Partial<SmartPickColumns>)
+    | null
+    | undefined,
+  lead: LeadFields,
+): { person: RankedPerson; phones: PickPhone[] } | null {
+  if (!row || row.status !== "completed") return null;
+  const ranked = rankPeople(candidateList(row.candidates), lead);
+  if (row.smart_checked_at) {
+    if (row.best_match !== "Strong") return null;
+    const person =
+      ranked.find((p) => p.phones.some((ph) => ph.digits === row.best_phone)) ?? ranked[0];
+    if (!person) return null;
+    const phone = person.phones.find((ph) => ph.digits === row.best_phone);
+    return { person: { ...person, label: "Strong" }, phones: phone ? [phone] : [] };
+  }
+  return smartPick(ranked);
+}
+
+/** Reasons the smart pick stored, as text. */
+export function smartPickReasons(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
 }
 
 /** batch-enricher's reply as a toast. */
