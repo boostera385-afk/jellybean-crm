@@ -1211,15 +1211,22 @@ export type Database = {
         Row: {
           addresses: NonNullable<Json>
           apify_run_id: string | null
+          best_match: string | null
+          best_phone: string | null
+          best_reasons: NonNullable<Json>
+          best_score: number | null
           candidates: NonNullable<Json>
           claimed_at: string | null
           created_at: string
           emails: NonNullable<Json>
           enriched_at: string | null
           last_error: string | null
+          line_check: Json | null
           phones: NonNullable<Json>
           raw_lead_cache_id: string
+          ready: boolean | null
           retry_count: number
+          smart_checked_at: string | null
           status: string
           updated_at: string
         }
@@ -1227,30 +1234,42 @@ export type Database = {
         Insert: {
           addresses?: NonNullable<Json>
           apify_run_id?: string | null
+          best_match?: string | null
+          best_phone?: string | null
+          best_reasons?: NonNullable<Json>
+          best_score?: number | null
           candidates?: NonNullable<Json>
           claimed_at?: string | null
           created_at?: string
           emails?: NonNullable<Json>
           enriched_at?: string | null
           last_error?: string | null
+          line_check?: Json | null
           phones?: NonNullable<Json>
           raw_lead_cache_id: string
           retry_count?: number
+          smart_checked_at?: string | null
           status?: string
           updated_at?: string
         }
         Update: {
           addresses?: NonNullable<Json>
           apify_run_id?: string | null
+          best_match?: string | null
+          best_phone?: string | null
+          best_reasons?: NonNullable<Json>
+          best_score?: number | null
           candidates?: NonNullable<Json>
           claimed_at?: string | null
           created_at?: string
           emails?: NonNullable<Json>
           enriched_at?: string | null
           last_error?: string | null
+          line_check?: Json | null
           phones?: NonNullable<Json>
           raw_lead_cache_id?: string
           retry_count?: number
+          smart_checked_at?: string | null
           status?: string
           updated_at?: string
         }
@@ -2595,6 +2614,7 @@ export type Database = {
       is_my_access_verified: { Args: never; Returns: boolean }
       lead_ai_extra_phones: { Args: { p_phones: string[] }; Returns: string[] }
       lead_ai_phone: { Args: { p_phone: string }; Returns: string }
+      lead_lookup_bad_numbers: { Args: { p_digits: string[] }; Returns: string[] }
       lead_ai_phone_is_unique: {
         Args: { p_lead_id: string; p_phone: string }
         Returns: boolean
