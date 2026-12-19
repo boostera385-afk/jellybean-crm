@@ -22,6 +22,12 @@
       "type": "boolean",
       "description": "Keep up to 3 page HTMLs in the key-value store, to write the parser from. Off by default.",
       "default": false
+    },
+    "diagnostics": {
+      "title": "Save blocked pages",
+      "type": "boolean",
+      "description": "Keep up to 3 blocked, error or unrecognised pages (no personal data) in the key-value store, to check why a page was classified as blocked. Off by default.",
+      "default": false
     }
   },
   "required": ["leads"]

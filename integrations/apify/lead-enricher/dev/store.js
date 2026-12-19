@@ -6,15 +6,19 @@
 import fs from "node:fs";
 import path from "node:path";
 
-/** Every status a lead can end with (Phase 3 fills in the live ones). */
+/**
+ * Every status a stored lead can have: the lookup outcomes (src/run-state.js)
+ * plus "planned" (dry run: validated, URL built, nothing loaded) and
+ * "rejected" (invalid input, never searched).
+ */
 export const RESULT_STATUSES = [
-  "planned", // dry run: validated and URL built, nothing loaded
-  "found",
+  "planned",
+  "success",
   "not_found",
   "blocked",
-  "error",
+  "failed",
   "not_attempted",
-  "rejected", // invalid input, never searched
+  "rejected",
 ];
 
 const SCHEMA = `
@@ -32,6 +36,7 @@ CREATE TABLE IF NOT EXISTS results (
   status     TEXT NOT NULL,
   search_url TEXT,
   candidates TEXT NOT NULL DEFAULT '[]',
+  reason     TEXT,
   error      TEXT,
   ms         INTEGER NOT NULL DEFAULT 0,
   bytes      INTEGER NOT NULL DEFAULT 0,
@@ -55,13 +60,19 @@ export async function openStore(dbPath) {
   fs.mkdirSync(path.dirname(dbPath), { recursive: true });
   const db = new DatabaseSync(dbPath);
   db.exec(SCHEMA);
+  // Databases created before the reason column existed get it added.
+  const columns = db
+    .prepare("PRAGMA table_info(results)")
+    .all()
+    .map((c) => c.name);
+  if (!columns.includes("reason")) db.exec("ALTER TABLE results ADD COLUMN reason TEXT");
   const insertRun = db.prepare(
     "INSERT INTO runs (run_id, started_at, mode, leads_file) VALUES (?, ?, ?, ?)",
   );
   const finishRun = db.prepare("UPDATE runs SET finished_at = ?, summary = ? WHERE run_id = ?");
   const insertResult = db.prepare(
-    `INSERT INTO results (run_id, lead_id, status, search_url, candidates, error, ms, bytes)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO results (run_id, lead_id, status, search_url, candidates, reason, error, ms, bytes)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   return {
     startRun({ runId, startedAt, mode, leadsFile }) {
@@ -75,6 +86,7 @@ export async function openStore(dbPath) {
         r.status,
         r.searchUrl ?? null,
         JSON.stringify(r.candidates ?? []),
+        r.reason ?? null,
         r.error ?? null,
         r.ms ?? 0,
         r.bytes ?? 0,
@@ -95,7 +107,16 @@ export async function openStore(dbPath) {
   };
 }
 
-const CSV_COLUMNS = ["leadId", "status", "searchUrl", "candidates", "error", "ms", "bytes"];
+const CSV_COLUMNS = [
+  "leadId",
+  "status",
+  "reason",
+  "searchUrl",
+  "candidates",
+  "error",
+  "ms",
+  "bytes",
+];
 
 /** One CSV cell: quoted when needed; formula-like text is neutralised for spreadsheets. */
 export function csvCell(value) {

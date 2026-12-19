@@ -84,9 +84,31 @@ test("refuses to start when .env.dev points at the production project", () => {
   assert.deepEqual(fs.readdirSync(out), [".env.dev"]);
 });
 
-test("live runs are not available yet", () => {
+test("a live run is refused without the explicit approval switch", () => {
   const out = tmpDir();
-  const res = run(["--out", out, "--env", path.join(out, "none"), "--live"]);
+  const envFile = path.join(out, ".env.dev");
+  fs.writeFileSync(envFile, "PROXY_URL=socks5://u:p@127.0.0.1:9\n");
+  const res = run(["--out", out, "--env", envFile, "--live"]);
   assert.equal(res.status, 2);
-  assert.match(res.stderr, /Live runs are not available yet/);
+  assert.match(res.stderr, /need separate approval/);
+  assert.deepEqual(fs.readdirSync(out), [".env.dev"]);
+});
+
+test("an approved live run still refuses to start without proxies", () => {
+  const out = tmpDir();
+  const res = run(
+    ["--out", out, "--env", path.join(out, "none"), "--live"],
+    baseEnv({ ENRICHER_LIVE_APPROVED: "yes" }),
+  );
+  assert.equal(res.status, 2);
+  assert.match(res.stderr, /need PROXY_URL/);
+  assert.deepEqual(fs.readdirSync(out), []);
+});
+
+test("the proxy login is never printed", () => {
+  const out = tmpDir();
+  const envFile = path.join(out, ".env.dev");
+  fs.writeFileSync(envFile, "PROXY_URL=socks5://user:secret-pass@127.0.0.1:9\n");
+  const res = run(["--out", out, "--env", envFile, "--live"]);
+  assert.doesNotMatch(res.stdout + res.stderr, /secret-pass/);
 });

@@ -13,7 +13,7 @@ const LEAD_ID = /^[A-Za-z0-9_-]{1,64}$/;
  * (in order, each with its search URL) and the rejected ones with a reason.
  * A repeated leadId is searched once.
  */
-export function prepareLeads(input, max = MAX_LEADS) {
+export function prepareLeads(input, max = MAX_LEADS, origin = undefined) {
   const leads = [];
   const rejected = [];
   const seen = new Set();
@@ -29,7 +29,7 @@ export function prepareLeads(input, max = MAX_LEADS) {
       reject("duplicate_lead_id");
       continue;
     }
-    const url = searchUrl(raw);
+    const url = searchUrl(raw, origin);
     if (!url) {
       reject("no_name");
       continue;

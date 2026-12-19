@@ -38,7 +38,7 @@ test("CSV cells are quoted and spreadsheet formulas are neutralised", () => {
   assert.equal(csvCell([{ x: 1 }]), '"[{""x"":1}]"');
   assert.equal(
     toCsv([{ leadId: "a", status: "planned", ms: 0 }]),
-    "leadId,status,searchUrl,candidates,error,ms,bytes\r\na,planned,,,,0,\r\n",
+    "leadId,status,reason,searchUrl,candidates,error,ms,bytes\r\na,planned,,,,,0,\r\n",
   );
 });
 

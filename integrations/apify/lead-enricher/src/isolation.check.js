@@ -36,7 +36,14 @@ test("no code imports a Supabase client or calls the CRM", () => {
 });
 
 test("the dev runner and its helpers load no network or browser code", () => {
-  const files = [...codeFiles("dev"), "src/config.js", "src/leads.js", "src/search.js"];
+  const files = [
+    ...codeFiles("dev"),
+    "src/config.js",
+    "src/leads.js",
+    "src/search.js",
+    "src/proxies.js",
+    "src/run-state.js",
+  ];
   for (const rel of files) {
     const text = read(rel);
     assert.doesNotMatch(
@@ -50,7 +57,33 @@ test("the dev runner and its helpers load no network or browser code", () => {
       `${rel} imports crawler code`,
     );
     assert.doesNotMatch(text, /\bfetch\s*\(/, `${rel} calls fetch`);
+    // The crawler is only loaded on demand, inside the approved live mode.
+    assert.doesNotMatch(
+      text,
+      /^import[^;]*from\s+["'][./]*src\/enrich\.js["']/m,
+      `${rel} loads the crawler at start-up`,
+    );
   }
+});
+
+test("only enrich.js and main.js load crawler code", () => {
+  for (const rel of codeFiles("src")) {
+    if (["src/enrich.js", "src/main.js"].includes(rel.replace(/\\/g, "/"))) continue;
+    assert.doesNotMatch(
+      read(rel),
+      /from\s+["'](apify|crawlee|playwright)["']/,
+      `${rel} imports crawler code`,
+    );
+  }
+});
+
+test("pages are never loaded without a proxy", () => {
+  const text = read("src/enrich.js");
+  // The proxy function throws instead of returning nothing (which would make
+  // Crawlee connect directly), and the hook refuses a page with no proxy.
+  assert.match(text, /if \(!url\) throw new NoHealthyProxyError\(\)/);
+  assert.match(text, /if \(!proxyInfo\?\.url\) throw new NoHealthyProxyError\(\)/);
+  assert.doesNotMatch(text, /pool\.next\(\)\s*\?\?/);
 });
 
 test("package.json has no Supabase dependency", () => {
