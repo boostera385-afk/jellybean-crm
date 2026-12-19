@@ -3,10 +3,11 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Private Apify Actor for JellyBean lead lookups (Phase 4 spike).",
+  "description": "Private Apify Actor for JellyBean lead lookups (development; production uses the Store Actor).",
   "scripts": {
     "start": "node src/main.js",
-    "test": "node --test src/search.check.js"
+    "dev": "node dev/run-local.mjs",
+    "test": "node --test \"src/*.check.js\" \"dev/*.check.js\""
   },
   "dependencies": {
     "apify": "3.7.2",
