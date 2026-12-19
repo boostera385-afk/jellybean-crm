@@ -32,6 +32,7 @@ function result(check: ActiveCheck, cached: boolean) {
   return {
     status: "checked",
     cached,
+    valid: check.valid,
     active: check.active,
     active_status: check.active_status,
     line_type: check.line_type,

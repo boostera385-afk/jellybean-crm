@@ -7,6 +7,12 @@
 // are read back from Apify with our own token, so a forged call cannot inject
 // results. Only queue rows still "processing" for that run are written, so a
 // repeated delivery changes nothing. Nothing here writes raw_lead_cache.
+//
+// Smart pick: right after saving, each found lead is ranked; for a Strong
+// match the best mobile number is checked with IPQualityScore (inactive ones
+// are skipped for the next) and stored as best_phone with its line check, so
+// Lead Details opens with the number filled in and already checked. A smart
+// pick failure never fails the webhook; the people found are already saved.
 
 import {
   apifyDatasetUrl,
@@ -23,12 +29,40 @@ import {
   webhookRunId,
 } from "./lead-enrichment.ts";
 import { sameSecret } from "./secret.ts";
+import { activeLineCheck, type ActiveCheckStore } from "./active-line-check.ts";
+import { pickSummary, pickWithChecks, smartPick, type PickStatus } from "./lookup-pick.ts";
+import { rankPeople, type MatchLabel, type PastedPerson } from "./people-match.ts";
+
+/** What the smart pick stores on lead_enrichments. */
+export type SmartColumns = {
+  best_phone: string | null;
+  best_match: MatchLabel | null;
+  best_score: number | null;
+  best_reasons: string[];
+  line_check: {
+    status: PickStatus;
+    summary: string;
+    kind: string | null;
+    active: boolean | null;
+    active_status: string | null;
+    line_type: string | null;
+    carrier: string | null;
+    skipped: string[];
+    checked: number;
+  } | null;
+};
 
 export type WebhookStore = {
   /** Queue rows still "processing" for this run, with their lead fields. */
   rowsForRun(runId: string): Promise<ClaimedLead[]>;
   /** Writes results to rows still "processing" for this run. */
   save(runId: string, results: LeadResult[], rows: ClaimedLead[]): Promise<void>;
+  /** Of these numbers, the ones CS marked bad (wrong number, undeliverable...). */
+  badNumbers(digits: string[]): Promise<Set<string>>;
+  /** The shared active-line cache (phone_active_checks). */
+  checks: ActiveCheckStore;
+  /** Writes the smart pick to a completed row of this run. */
+  saveSmart(runId: string, leadId: string, smart: SmartColumns): Promise<void>;
 };
 
 export type WebhookDeps = {
@@ -37,7 +71,82 @@ export type WebhookDeps = {
   fetch: typeof fetch;
   /** Structured log line (counts only, nothing personal). */
   log?: (entry: Record<string, unknown>) => void;
+  now?: () => Date;
 };
+
+/** Ranks one lead's people, picks the number and checks it. */
+export async function smartColumns(
+  deps: WebhookDeps,
+  result: LeadResult,
+  row: ClaimedLead,
+  bad: ReadonlySet<string>,
+): Promise<SmartColumns> {
+  const ranked = rankPeople(result.candidates as PastedPerson[], {
+    name: row.full_name,
+    neighborhood: row.neighborhood,
+    posterCity: row.poster_city,
+    accountArea: row.account_area,
+  });
+  const top = ranked[0];
+  const base = {
+    best_match: top?.label ?? null,
+    best_score: top?.score ?? null,
+    best_reasons: top?.reasons ?? [],
+  };
+  const pick = smartPick(ranked, bad);
+  if (!pick) return { ...base, best_phone: null, line_check: null };
+  const checkDeps = {
+    apiKey: deps.env("IPQS_API_KEY"),
+    monthlyLimit: deps.env("IPQS_MONTHLY_LIMIT"),
+    store: deps.store.checks,
+    fetch: deps.fetch,
+    now: deps.now ?? (() => new Date()),
+  };
+  const chosen = await pickWithChecks(pick.phones, (digits) =>
+    activeLineCheck(checkDeps, digits).catch(() => null),
+  );
+  return {
+    ...base,
+    best_phone: chosen.phone?.digits ?? null,
+    line_check: {
+      status: chosen.status,
+      summary: pickSummary(chosen),
+      kind: chosen.phone?.kind ?? null,
+      active: chosen.check?.active ?? null,
+      active_status: chosen.check?.active_status ?? null,
+      line_type: chosen.check?.line_type ?? null,
+      carrier: chosen.check?.carrier ?? null,
+      skipped: chosen.skipped.map((p) => p.formatted),
+      checked: chosen.checks.length,
+    },
+  };
+}
+
+/** Smart pick for every found lead of a run; the number of ready leads. */
+async function smartPickRun(
+  deps: WebhookDeps,
+  runId: string,
+  results: LeadResult[],
+  rows: ClaimedLead[],
+): Promise<number> {
+  const found = results.filter((r) => r.status === "completed");
+  if (!found.length) return 0;
+  const bad = await deps.store.badNumbers([
+    ...new Set(found.flatMap((r) => r.phones.map((p) => p.digits))),
+  ]);
+  const byId = new Map(rows.map((r) => [r.lead_id, r]));
+  const picks = await Promise.all(
+    found.map(async (r) => {
+      const row = byId.get(r.leadId);
+      if (!row) return null;
+      const smart = await smartColumns(deps, r, row, bad);
+      await deps.store.saveSmart(runId, r.leadId, smart);
+      return smart;
+    }),
+  );
+  return picks.filter((s) => s?.best_match === "Strong" && s.line_check?.status === "active")
+    .length;
+}
 
 /** A record of the run's key-value store, null when absent; throws when unreadable. */
 async function readRecord(
@@ -139,6 +248,12 @@ export function createApifyWebhookHandler(deps: WebhookDeps) {
       }
 
       await deps.store.save(runId, results, rows);
+      let ready = 0;
+      try {
+        ready = await smartPickRun(deps, runId, results, rows);
+      } catch {
+        deps.log?.({ component: "apify-webhook", runId, smartPick: "failed" });
+      }
       const count = (s: LeadResult["status"]) => results.filter((r) => r.status === s).length;
       return json({
         status: "saved",
@@ -146,6 +261,7 @@ export function createApifyWebhookHandler(deps: WebhookDeps) {
         completed: count("completed"),
         not_found: count("not_found"),
         failed: count("failed"),
+        ready,
       });
     } catch {
       return json({ error: "Could not save the results" }, 500);
