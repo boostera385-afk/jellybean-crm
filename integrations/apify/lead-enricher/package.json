@@ -7,11 +7,18 @@
   "scripts": {
     "start": "node src/main.js",
     "dev": "node dev/run-local.mjs",
-    "test": "node --test \"src/*.check.js\" \"dev/*.check.js\""
+    "test": "node --test \"src/*.check.js\" \"dev/*.check.js\"",
+    "test:e2e": "node --test test/e2e.check.js"
   },
   "dependencies": {
+    "@crawlee/core": "3.16.0",
+    "@crawlee/types": "3.16.0",
+    "@crawlee/utils": "3.16.0",
     "apify": "3.7.2",
     "crawlee": "3.16.0",
     "playwright": "*"
+  },
+  "devDependencies": {
+    "proxy-chain": "2.7.1"
   }
 }
