@@ -562,13 +562,8 @@ export function lookupHealthWarnings(h: LookupHealth, now: Date): string[] {
       `No automatic lookup results for over ${HEALTH_STUCK_MINUTES} minutes while ${h.waiting} lead${h.waiting === 1 ? " waits" : "s wait"}.`,
     );
   }
-  const errors = Object.entries(h.checkErrors24h).sort((a, b) => b[1] - a[1]);
-  if (errors.length && h.activeChecks24h === 0) {
-    const [code, n] = errors[0];
-    const text = ACTIVE_CHECK_FAILURE_TEXT[code as ActiveCheckFailure] ?? code;
-    out.push(
-      `The active-line check is not working: ${text} (${n} lead${n === 1 ? "" : "s"} today). Strong matches can't become Ready until it is fixed.`,
-    );
-  }
+  // The active-line (IPQualityScore) warning is switched off for now: its free
+  // plan is used up and the AI mature trial forwards Strong matches without it.
+  // The Settings summary still shows how many active-line checks ran.
   return out;
 }

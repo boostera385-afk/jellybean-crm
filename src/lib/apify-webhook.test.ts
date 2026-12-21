@@ -53,6 +53,8 @@ function setup(
     verified?: string[];
     smartFails?: boolean;
     bookFails?: boolean;
+    /** Ask IPQualityScore in the pick (on here; off in production for now). */
+    activeCheck?: boolean;
   } = {},
 ) {
   const saved: LeadResult[][] = [];
@@ -147,6 +149,7 @@ function setup(
     log,
     store,
     fetch: fetch as unknown as typeof globalThis.fetch,
+    activeCheck: options.activeCheck ?? true,
   });
   const call = (body: unknown, secret: string | null = SECRET) =>
     handler(
@@ -181,7 +184,8 @@ describe("apify-webhook", () => {
       completed: 1,
       not_found: 1,
       failed: 0,
-      ready: 0,
+      // A Strong wireless number counts as Ready (rule while IPQS is off).
+      ready: 1,
     });
     const urls = fetch.mock.calls.map((c) => c[0]);
     expect(urls[0]).toBe("https://api.apify.com/v2/actor-runs/Run1");
@@ -446,6 +450,22 @@ describe("apify-webhook: smart pick", () => {
     });
   });
 
+  it("while the automatic active check is off, uses the wireless number unchecked and marks it ready", async () => {
+    const { call, smart, fetch } = setup({
+      env: ipqsEnv,
+      activeCheck: false,
+      rows: [row(ID1)],
+      items: found([ph("5124420001", "Landline"), ph("5124420002", "Wireless")]),
+      ipqs: { "5124420002": active },
+    });
+    expect(await (await call(event)).json()).toMatchObject({ ready: 1 });
+    expect(smart.get(ID1)).toMatchObject({
+      best_phone: "5124420002",
+      line_check: { kind: "Wireless", check_error: null },
+    });
+    expect(fetch.mock.calls.some((c) => String(c[0]).includes("ipqualityscore"))).toBe(false);
+  });
+
   it("moves to the next mobile number when the first is not active", async () => {
     const { call, smart, fetch } = setup({
       env: ipqsEnv,
@@ -509,7 +529,8 @@ describe("apify-webhook: smart pick", () => {
       rows: [row(ID1)],
       items: found([ph("5124420002", "Wireless")]),
     });
-    expect(await (await call(event)).json()).toMatchObject({ ready: 0 });
+    // Unchecked, but wireless: Ready under the rule used while IPQS is off.
+    expect(await (await call(event)).json()).toMatchObject({ ready: 1 });
     expect(smart.get(ID1)).toMatchObject({
       best_phone: "5124420002",
       line_check: { status: "unchecked", checked: 0, check_error: "no_key" },
@@ -533,7 +554,8 @@ describe("apify-webhook: smart pick", () => {
         },
       },
     });
-    expect(await (await call(event)).json()).toMatchObject({ ready: 0 });
+    // Veriphone says wireless: Ready under the rule used while IPQS is off.
+    expect(await (await call(event)).json()).toMatchObject({ ready: 1 });
     expect(smart.get(ID1)).toMatchObject({
       best_phone: "5124420002",
       line_check: {

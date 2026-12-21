@@ -374,6 +374,54 @@ Rules:
   show \_Not searched*). Every change is in the activity log.
 - Setup and secrets: `CLAUDE_BUILD_PLAN.md`, Phases 2 and 3.
 
+## Active-line check off for now (December 2026)
+
+IPQualityScore's free plan is used up, so the automatic active-line check is
+**off** (`AUTO_ACTIVE_CHECK` in `supabase/functions/_shared/lookup-pick.ts`).
+While it is off:
+
+- The smart pick doesn't call IPQualityScore. Veriphone still gives the line
+  type (within its own cap), so a landline is never picked.
+- A Strong match's best **wireless** number counts as **Ready** and is filled in
+  when Lead Details opens. Opening a lead no longer calls IPQualityScore.
+- The "active-line check is not working" warning is gone from the Raw Leads
+  banner and the Settings summary.
+- **Check line** still asks IPQualityScore when someone presses it.
+
+To turn it back on, set `AUTO_ACTIVE_CHECK = true`, deploy `apify-webhook` and
+`batch-enricher`, and add the warning back in `lookupHealthWarnings`.
+
+## AI mature bot (trial)
+
+A bot maturing user, **ND Ai mature 21 Dec** (`aimature@gmail.com`), that
+forwards leads by itself so its CS results can be compared with the team's.
+
+- **Switch and limit:** Settings > General > **AI mature (trial)** (admin;
+  sub_admin sees it on their Settings page). Off by default. It stops by itself
+  after the limit (default 100 forwarded leads). The trial starts the first
+  time it is turned on; only leads looked up after that are used.
+- **Every 2 minutes** (pg_cron job `ai-mature-bot`, only while on) it looks at
+  up to 10 unworked, unclaimed Yes leads whose automatic lookup finished:
+  - **Strong match with a usable number** (active, CS-verified or wireless):
+    the AI picks the service (from the services the team used in the last 90
+    days) and writes a one-line context. The lead is forwarded to CS as the bot,
+    with reference ND and the area from the lead. It is routed to CS by state or
+    service like any lead, and copied to Google Sheets.
+  - **Everything else** (Weak, Possible, no match, VoIP or no mobile, number
+    forwarded in the last 48 hours, post already forwarded): left in the queue
+    for the team, untouched, with the reason recorded.
+- **The whole record:** every lead the bot looked at has one row in
+  `public.ai_mature_decisions` (forwarded or left for the team, and why).
+- **Comparison:** Reports > **AI mature vs team**. It shows CS results
+  (reached, interested, bad number, wrong lead, each status) for the bot's
+  forwards, the team's forwards of Strong looked-up numbers (the fair match),
+  all of the team's forwards, and the leads the bot left for the team, with what
+  the team did with them.
+- Code: `supabase/functions/ai-mature-bot`, `supabase/functions/_shared/ai-mature-bot.ts`,
+  `supabase/migrations/20261222130000_ai_mature_bot.sql`. The cron job reuses
+  the lookup's Vault secrets (`lead_enrichment_url` with `/batch-enricher`
+  replaced by `/ai-mature-bot`, and `lead_enrichment_key`).
+
 ## Next improvements
 
 Ranked by expected time saved; none built yet. Smaller claim batches and a
