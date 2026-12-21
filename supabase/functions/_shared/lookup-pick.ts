@@ -9,6 +9,8 @@
 // - Landlines and pagers are never used. Wireless first, then numbers of
 //   unknown type, then VoIP, each in the order the site listed them.
 // - Numbers CS already marked bad (wrong number, undeliverable...) are skipped.
+// - A number CS reached the customer on before ("verified") is tried first and
+//   needs no check.
 // - Numbers are checked one by one (IPQualityScore). An invalid, inactive or
 //   landline answer moves on to the next number. The first active number wins;
 //   when none is known active, the first number not ruled out is used.
@@ -28,11 +30,15 @@ export type PhoneCheck = {
   active_status?: string | null;
   line_type: string | null;
   carrier?: string | null;
+  /** Who answered: IPQualityScore (active and line type) or Veriphone (line type only). */
+  source?: "ipqs" | "veriphone";
 };
 
 export type PickStatus =
   /** The picked number was checked and is active. */
   | "active"
+  /** CS reached the customer on the picked number before. */
+  | "verified"
   /** The picked number was checked, but the service could not tell. */
   | "unknown"
   /** The picked number was not checked (service off, limit used, or not yet). */
@@ -56,14 +62,23 @@ export type PickResult = {
   skipped: PickPhone[];
 };
 
-/** The one Strong person to use, with their usable numbers, or null. */
-export function smartPick(ranked: RankedPerson[], bad: ReadonlySet<string> = new Set()) {
+/** The one Strong person to use, with their usable numbers (verified first), or null. */
+export function smartPick(
+  ranked: RankedPerson[],
+  bad: ReadonlySet<string> = new Set(),
+  verified: ReadonlySet<string> = new Set(),
+) {
   const best = ranked[0];
   if (!best || best.label !== "Strong") return null;
   const phones = best.phones
     .filter((p) => isUsablePhoneKind(p.kind) && !bad.has(p.digits))
     .map((p, i) => ({ p, i }))
-    .sort((a, b) => phoneKindRank(a.p.kind) - phoneKindRank(b.p.kind) || a.i - b.i)
+    .sort(
+      (a, b) =>
+        Number(verified.has(b.p.digits)) - Number(verified.has(a.p.digits)) ||
+        phoneKindRank(a.p.kind) - phoneKindRank(b.p.kind) ||
+        a.i - b.i,
+    )
     .map(({ p }) => p);
   return { person: best, phones } satisfies SmartPick;
 }
@@ -113,11 +128,14 @@ export function choosePhone(
  * Checks numbers in order until one is active (at most maxChecks), then
  * chooses. `check` returns null when the service cannot answer (not set up,
  * limit used, down); checking stops there and the choice is made without it.
+ * `stopWhen` ends the checks early on an answer that settles the pick (a
+ * Veriphone "mobile", which can never say active, so checking on only spends).
  */
 export async function pickWithChecks(
   phones: PickPhone[],
   check: (digits: string) => Promise<PhoneCheck | null>,
   maxChecks = MAX_AUTO_CHECKS,
+  stopWhen?: (answer: PhoneCheck) => boolean,
 ): Promise<PickResult & { checks: PhoneCheck[] }> {
   const checks = new Map<string, PhoneCheck>();
   for (;;) {
@@ -126,6 +144,7 @@ export async function pickWithChecks(
     const answer = await check(next.digits);
     if (!answer) break;
     checks.set(next.digits, answer);
+    if (stopWhen?.(answer)) break;
   }
   return { ...choosePhone(phones, checks), checks: [...checks.values()] };
 }
@@ -135,7 +154,10 @@ export function pickSummary(result: Pick<PickResult, "phone" | "status" | "check
   const parts: string[] = [];
   if (result.phone?.kind) parts.push(result.phone.kind);
   if (result.status === "active") parts.push("Active");
-  else if (result.status === "unknown") parts.push("Couldn't tell if active");
+  else if (result.status === "verified") parts.push("Verified: CS reached this customer before");
+  else if (result.status === "unknown" && result.check?.source === "veriphone") {
+    parts.push("Line type from Veriphone, active not checked");
+  } else if (result.status === "unknown") parts.push("Couldn't tell if active");
   else if (result.status === "unchecked") parts.push("Not checked yet");
   else if (result.status === "none_active") parts.push("No active mobile number");
   else if (result.status === "no_mobile") parts.push("Landline only, not used");

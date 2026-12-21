@@ -4,7 +4,13 @@
 // database with the service role.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { createBatchEnricherHandler } from "../_shared/batch-enricher.ts";
-import type { ClaimedLead, SkippedLead } from "../_shared/lead-enrichment.ts";
+import {
+  failedColumns,
+  resultColumns,
+  smartStore,
+  withLeadFields,
+} from "../_shared/enrichment-db.ts";
+import { busyRetryAt, type BookEntry, type SkippedLead } from "../_shared/lead-enrichment.ts";
 
 const url = Deno.env.get("SUPABASE_URL");
 const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
@@ -18,39 +24,14 @@ function need() {
   return db;
 }
 
-type LeadData = Record<string, unknown> | null;
-const field = (data: LeadData, name: string) =>
-  data && typeof data[name] === "string" ? (data[name] as string) : null;
-
-/** Lead fields for queue rows, from raw_lead_cache.data. */
-async function withLeadFields(rows: { id: string; retry_count: number }[]) {
-  if (!rows.length) return [];
-  const { data, error } = await need()
-    .from("raw_lead_cache")
-    .select("id, data")
-    .in(
-      "id",
-      rows.map((r) => r.id),
-    );
-  if (error) throw error;
-  const byId = new Map((data ?? []).map((r) => [r.id as string, r.data as LeadData]));
-  return rows.map(
-    (r): ClaimedLead => ({
-      lead_id: r.id,
-      full_name: field(byId.get(r.id) ?? null, "Account Name"),
-      poster_city: field(byId.get(r.id) ?? null, "Poster City"),
-      neighborhood: field(byId.get(r.id) ?? null, "Sub Area / Neighborhood"),
-      account_area: field(byId.get(r.id) ?? null, "Account Area"),
-      attempt: r.retry_count,
-    }),
-  );
-}
+const smart = db ? smartStore(db) : null;
 
 Deno.serve(
   createBatchEnricherHandler({
     env: (name) => Deno.env.get(name),
     fetch: (input, init) => fetch(input, init),
     now: () => new Date(),
+    log: (entry) => console.log(JSON.stringify(entry)),
     store: {
       async userRoles(token) {
         const { data, error } = await need().auth.getUser(token);
@@ -60,9 +41,10 @@ Deno.serve(
         return (roles.data ?? []).map((r) => String(r.role));
       },
 
-      async claimBatch(size) {
+      async claimBatch(size, maxRuns) {
         const { data, error } = await need().rpc("claim_leads_for_enrichment", {
           batch_size: size,
+          max_runs: maxRuns,
         });
         if (error) throw error;
         return ((data ?? []) as Record<string, unknown>[]).map((r) => ({
@@ -90,7 +72,8 @@ Deno.serve(
           );
         if (queued.error) throw queued.error;
 
-        // Not while a run for the lead is still under way.
+        // Not while a run for the lead is still under way. A manual Look up
+        // starts over: the tries and the wait are reset.
         const claimed = await need()
           .from("lead_enrichments")
           .update({
@@ -98,6 +81,8 @@ Deno.serve(
             claimed_at: new Date().toISOString(),
             apify_run_id: null,
             last_error: null,
+            next_attempt_at: null,
+            retry_count: 0,
           })
           .in("raw_lead_cache_id", known)
           .or(`status.neq.processing,claimed_at.is.null,claimed_at.lt."${staleBefore}"`)
@@ -108,7 +93,7 @@ Deno.serve(
           retry_count: Number(r.retry_count ?? 0),
         }));
         const running = known.filter((id) => !rows.some((r) => r.id === id));
-        return { claimed: await withLeadFields(rows), running, unknown };
+        return { claimed: await withLeadFields(need(), rows), running, unknown };
       },
 
       async autoEnabled() {
@@ -156,14 +141,70 @@ Deno.serve(
       },
 
       async failed(leads, message) {
+        const now = new Date();
         for (const lead of leads) {
           const { error } = await need()
             .from("lead_enrichments")
-            .update({ status: "failed", retry_count: lead.attempt + 1, last_error: message })
+            .update(failedColumns(lead.attempt, message, now))
             .eq("raw_lead_cache_id", lead.lead_id)
             .eq("status", "processing");
           if (error) throw error;
         }
+      },
+
+      async deferred(leads, message) {
+        if (!leads.length) return;
+        const { error } = await need()
+          .from("lead_enrichments")
+          .update({
+            status: "pending",
+            claimed_at: null,
+            last_error: message,
+            next_attempt_at: busyRetryAt(new Date()),
+          })
+          .in(
+            "raw_lead_cache_id",
+            leads.map((l) => l.lead_id),
+          )
+          .eq("status", "processing");
+        if (error) throw error;
+      },
+
+      async bookFind(keys) {
+        if (!keys.length) return [];
+        const { data, error } = await need()
+          .from("people_book")
+          .select("search_key, people, people_count, searched_at")
+          .in("search_key", keys);
+        if (error) throw error;
+        return (data ?? []) as BookEntry[];
+      },
+
+      async bookUsed(keys) {
+        if (!keys.length) return;
+        const { error } = await need().rpc("people_book_touch", { p_keys: keys });
+        if (error) throw error;
+      },
+
+      async saveFromBook(results, keys) {
+        const now = new Date().toISOString();
+        for (const r of results) {
+          const { error } = await need()
+            .from("lead_enrichments")
+            .update({
+              ...resultColumns(r, keys.get(r.leadId), "people_book", now),
+              apify_run_id: null,
+            })
+            .eq("raw_lead_cache_id", r.leadId)
+            .eq("status", "processing")
+            .is("apify_run_id", null);
+          if (error) throw error;
+        }
+      },
+
+      get smart() {
+        if (!smart) throw new Error("Backend configuration unavailable");
+        return smart;
       },
     },
   }),
