@@ -17,7 +17,12 @@ import {
   type PhoneVerdict,
   type SmartPickColumns,
 } from "@/lib/lead-enrichment-ui";
-import { pickWithChecks, type PhoneCheck, type PickResult } from "@/lib/lookup-pick";
+import {
+  AUTO_ACTIVE_CHECK,
+  pickWithChecks,
+  type PhoneCheck,
+  type PickResult,
+} from "@/lib/lookup-pick";
 import type { RankedPerson } from "@/lib/people-match";
 
 const SMART_COLUMNS =
@@ -126,7 +131,12 @@ export function useSmartLookupPick(
           fromServer: true,
         };
       }
-      const result = await pickWithChecks(pick.phones, checkActive);
+      // While the automatic active check is off, the first number is used as
+      // it is (no IPQualityScore call when the lead opens).
+      const result = await pickWithChecks(
+        pick.phones,
+        AUTO_ACTIVE_CHECK ? checkActive : async () => null,
+      );
       // The server ruled every number out: keep its reason.
       const serverStatus = row?.smart_checked_at ? row.line_check?.status : undefined;
       if (!result.phone && serverStatus) {

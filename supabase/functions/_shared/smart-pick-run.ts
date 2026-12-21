@@ -17,6 +17,8 @@ import {
 import type { ClaimedLead, LeadResult } from "./lead-enrichment.ts";
 import { type LineTypeStore, phoneCheckFromLine, veriphoneLineCheck } from "./line-type-check.ts";
 import {
+  AUTO_ACTIVE_CHECK,
+  isWirelessPick,
   MAX_AUTO_CHECKS,
   type PhoneCheck,
   pickSummary,
@@ -69,6 +71,8 @@ export type SmartDeps = {
   fetch: typeof fetch;
   log?: (entry: Record<string, unknown>) => void;
   now?: () => Date;
+  /** Ask IPQualityScore during the pick. Defaults to AUTO_ACTIVE_CHECK (off for now). */
+  activeCheck?: boolean;
 };
 
 /** Ranks one lead's people, picks the number and checks it. */
@@ -136,8 +140,11 @@ export async function smartColumns(
       }
     : null;
   let checkError: ActiveCheckFailure | null = null;
+  const activeCheck = deps.activeCheck ?? AUTO_ACTIVE_CHECK;
   const check = async (digits: string): Promise<PhoneCheck | null> => {
-    if (!checkError) {
+    // IPQualityScore is skipped while the automatic check is off; Veriphone
+    // still gives the line type, so a landline is never picked.
+    if (activeCheck && !checkError) {
       const r = await activeLineCheckResult(ipqs, digits).catch(() => ({
         failure: "unavailable" as const,
       }));
@@ -202,9 +209,21 @@ export async function smartPickRun(
   );
   const errors = picks.map((s) => s?.line_check?.check_error).filter(Boolean);
   if (errors.length) deps.log?.({ component: "smart-pick", runId, checkError: errors[0] });
-  return picks.filter(
-    (s) =>
-      s?.best_match === "Strong" &&
-      (s.line_check?.status === "active" || s.line_check?.status === "verified"),
-  ).length;
+  return picks.filter((s) => (s ? isReadyPick(s) : false)).length;
+}
+
+/**
+ * Same rule as the lead_enrichments.ready column: a Strong match whose number
+ * is active or CS-verified, or, while the automatic active check is off, a
+ * wireless number the check did not rule out.
+ */
+export function isReadyPick(s: SmartColumns): boolean {
+  if (s.best_match !== "Strong" || !s.best_phone) return false;
+  const lc = s.line_check;
+  if (lc?.status === "active" || lc?.status === "verified") return true;
+  return (
+    (lc?.status === "unknown" || lc?.status === "unchecked") &&
+    lc.active !== false &&
+    isWirelessPick(lc.kind, lc.line_type)
+  );
 }

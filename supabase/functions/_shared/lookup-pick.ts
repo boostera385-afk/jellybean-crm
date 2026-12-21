@@ -20,6 +20,24 @@ import { isUsablePhoneKind, phoneKindRank, type RankedPerson } from "./people-ma
 /** Numbers checked automatically per lead, at most. */
 export const MAX_AUTO_CHECKS = 3;
 
+/**
+ * The automatic IPQualityScore active-line check, used by the smart pick in
+ * apify-webhook / batch-enricher and when Lead Details opens. Off for now: the
+ * free plan is used up. While off, a Strong match's best wireless number is
+ * used as it is (Veriphone still gives the line type on the server, so a
+ * landline is never picked) and counts as Ready. The Check line button still
+ * asks IPQualityScore when someone presses it.
+ */
+export const AUTO_ACTIVE_CHECK = false;
+
+/** A picked number of wireless type, from the lookup or from Veriphone. */
+export function isWirelessPick(
+  kind: string | null | undefined,
+  lineType: string | null | undefined,
+): boolean {
+  return /^wireless$/i.test(kind ?? "") || /^wireless$/i.test(lineType ?? "");
+}
+
 export type PickPhone = { digits: string; formatted: string; kind: string | null };
 
 /** What the active-line check said about one number (phone_active_checks row). */

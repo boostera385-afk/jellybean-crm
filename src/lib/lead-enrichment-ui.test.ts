@@ -342,7 +342,7 @@ describe("lookup health", () => {
     expect(lookupHealthWarnings(parseLookupHealth(null), now)).toEqual([]);
   });
 
-  it("warns on a high failure rate, a stuck queue and a broken active check", () => {
+  it("warns on a high failure rate and a stuck queue, not on the active check (off for now)", () => {
     const warnings = lookupHealthWarnings(
       {
         ...healthy,
@@ -354,12 +354,11 @@ describe("lookup health", () => {
       },
       now,
     );
-    expect(warnings).toHaveLength(3);
+    expect(warnings).toHaveLength(2);
     expect(warnings[0]).toMatch(/^40% of automatic lookups failed/);
     expect(warnings[1]).toMatch(
       /No automatic lookup results for over 30 minutes while 3 leads wait/,
     );
-    expect(warnings[2]).toMatch(/IPQualityScore rejected the key \(12 leads today\)/);
   });
 
   it("does not call a paused lookup stuck", () => {
