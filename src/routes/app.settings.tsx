@@ -60,6 +60,7 @@ import { DocumentationTab } from "@/components/settings/documentation-tab";
 import { CrmUpdatesTab } from "@/components/settings/crm-updates-tab";
 import { CrispSettingsTab } from "@/components/settings/crisp-settings-tab";
 import { LeadLookupSettingsCard } from "@/components/settings/lead-lookup-settings-card";
+import { AiMatureSettingsCard } from "@/components/settings/ai-mature-settings-card";
 import { supabase } from "@/integrations/supabase/client";
 import type { Json } from "@/integrations/supabase/types";
 import {
@@ -236,8 +237,9 @@ function Page() {
           {isAdmin && tab === "general" && <GeneralTab />}
           {isAdmin && tab === "updates" && <UpdatesTab />}
           {auth.primaryRole === "sub_admin" && (
-            <div className="mb-5 max-w-2xl">
+            <div className="mb-5 max-w-2xl space-y-4">
               <LeadLookupSettingsCard />
+              <AiMatureSettingsCard />
             </div>
           )}
           {tab === "users" && <UsersTab managerRole={auth.primaryRole as UserManagerRole} />}
@@ -281,6 +283,7 @@ function GeneralTab() {
   return (
     <div className="space-y-4 max-w-2xl">
       <LeadLookupSettingsCard />
+      <AiMatureSettingsCard />
       <div className="crm-section-panel">
         <div className="crm-surface-card p-5">
           <h3 className="text-sm font-semibold mb-1">Authentication</h3>

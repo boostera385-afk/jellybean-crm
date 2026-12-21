@@ -69,3 +69,8 @@ verify_jwt = false
 
 [functions.apify-webhook]
 verify_jwt = false
+
+# AI mature bot. pg_cron calls it with LEAD_ENRICHMENT_KEY (not a JWT); the
+# handler checks that key itself.
+[functions.ai-mature-bot]
+verify_jwt = false

@@ -19,6 +19,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { useAuth } from "@/hooks/use-auth";
 import { PageHeader, PageBody, RoleGate } from "@/components/page";
 import { LeadLookupReportSection } from "@/components/lead-lookup-report";
+import { AiMatureReportSection } from "@/components/ai-mature-report";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { supabase } from "@/integrations/supabase/client";
@@ -799,6 +800,9 @@ function Inner() {
 
       {/* ─── Automatic lookup: found numbers and how they convert ─── */}
       {canSeeForwardedByUser && <LeadLookupReportSection range={range} />}
+
+      {/* ─── AI mature bot trial vs the team ─── */}
+      {canSeeForwardedByUser && <AiMatureReportSection range={range} />}
 
       {/* ─── Number-Not-Found Checks Per User ─── */}
       <Section
