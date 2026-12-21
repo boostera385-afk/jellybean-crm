@@ -1118,8 +1118,17 @@ async function startStopRun() {
     const running = !!(state.autoState && state.autoState.running);
     const paused = !!(state.autoState && state.autoState.paused);
     const action = running ? "stop" : paused ? "continue" : "start";
-    // Every capture is saved with this profile's Account area, and the CRM
-    // uses it to find the poster's city. Ask for it before a new run.
+    // Every capture carries this profile's Incogniton name (the CRM tracks
+    // each profile's JellyJar version by it) and its Account area (the CRM
+    // uses it to find the poster's city). Ask for both before a new run.
+    if (action === "start" && !cleanText(state.config && state.config.incogAccountName)) {
+      setStatus(
+        "Add the Incogniton profile name (exactly as it is named in Incogniton) before starting.",
+        "error",
+      );
+      if (els.incogAccountName) els.incogAccountName.focus();
+      return;
+    }
     if (action === "start" && !cleanText(state.config && state.config.accountArea)) {
       setStatus(
         "Add the Account area (the city this profile searches, like Austin, TX) before starting.",
@@ -1550,6 +1559,8 @@ function cacheElements() {
   els.webhookUrl = $("webhookUrl");
   els.testSheetsBtn = $("testSheetsBtn");
   els.incogAccountName = $("incogAccountName");
+  const versionEl = $("extVersion");
+  if (versionEl) versionEl.textContent = `v${chrome.runtime.getManifest().version}`;
   els.accountArea = $("accountArea");
   els.smartMatch = $("smartMatch");
   els.keywords = $("keywords");

@@ -27,6 +27,24 @@ Every request includes:
 
 The CRM should reject unknown or missing schema versions if you want strict compatibility.
 
+From JellyJar 7.5.0 every request also carries a `client` block (the schema
+version is unchanged; older builds simply don't send it):
+
+```json
+{
+  "client": {
+    "extensionVersion": "7.5.0",
+    "incogAccount": "Austin 12",
+    "accountArea": "Austin, TX"
+  }
+}
+```
+
+The CRM records it per profile name in `public.extension_heartbeats`, and
+Browser Profiles shows which profiles run an old JellyJar. For a build without
+`client`, the profile name is taken from the rows' `incogAccount` and the
+version is unknown. Recording it never blocks the request.
+
 ## Test Connection
 
 Request:

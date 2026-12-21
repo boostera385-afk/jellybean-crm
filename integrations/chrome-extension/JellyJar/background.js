@@ -671,8 +671,33 @@ function createWebhookError(reason, response) {
   return error;
 }
 
+// Who is sending: the extension version and this profile's names, so the CRM
+// can show which Incogniton profiles run an old JellyJar (Browser Profiles).
+// Read straight from storage: getConfig() may write, this must not.
+async function webhookClientInfo() {
+  let cfg = {};
+  try {
+    const stored = await storageGet({ [CONFIG_KEY]: {} });
+    cfg = stored[CONFIG_KEY] || {};
+  } catch {
+    cfg = {};
+  }
+  let version = "";
+  try {
+    version = cleanTextValue(chrome.runtime.getManifest().version || "");
+  } catch {
+    version = "";
+  }
+  return {
+    extensionVersion: version,
+    incogAccount: cleanTextValue(cfg.incogAccountName || ""),
+    accountArea: cleanTextValue(cfg.accountArea || ""),
+  };
+}
+
 async function postWebhookJson(webhookUrl, payload) {
   const startedAt = Date.now();
+  const client = await webhookClientInfo();
   dlog("[CRM] request:start", {
     url: maskUrlForLog(webhookUrl),
     action: cleanTextValue(payload && payload.action),
@@ -683,7 +708,7 @@ async function postWebhookJson(webhookUrl, payload) {
   const res = await fetch(webhookUrl, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ schemaVersion: WEBHOOK_SCHEMA_VERSION, ...payload }),
+    body: JSON.stringify({ schemaVersion: WEBHOOK_SCHEMA_VERSION, ...payload, client }),
   });
 
   const text = await res.text();
@@ -2079,6 +2104,15 @@ async function startAutoCycle(resetSession = false) {
   const config = await getConfig();
   if (!hasActiveFilters(config)) {
     return { ok: false, error: "no_filters_enabled" };
+  }
+  // A new run needs this profile's Incogniton name and Account area: every
+  // capture carries them, and the CRM tracks the profile's JellyJar by name.
+  // Runs already under way (resetSession false) are not interrupted.
+  if (resetSession && !cleanTextValue(config.incogAccountName || "")) {
+    return { ok: false, error: "missing_incogniton_profile_name" };
+  }
+  if (resetSession && !cleanTextValue(config.accountArea || "")) {
+    return { ok: false, error: "missing_account_area" };
   }
   if (String(config.sourceMode || "").toLowerCase() === "neighborhood") {
     return startNeighborhoodRun(resetSession, 0);
