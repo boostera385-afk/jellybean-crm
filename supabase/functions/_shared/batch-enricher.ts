@@ -4,37 +4,51 @@
 //
 // Two callers:
 // - pg_cron (lead-enrichment-batch): "Authorization: Bearer
-//   <LEAD_ENRICHMENT_KEY>", empty body. Claims up to 20 queued leads.
+//   <LEAD_ENRICHMENT_KEY>", empty body. Claims up to ENRICHMENT_BATCH_SIZE
+//   queued leads, and nothing while ENRICHMENT_MAX_RUNS runs are under way.
 // - a signed-in admin, sub_admin or maturing user (Look up / Retry):
 //   "Authorization: Bearer <user JWT>", body { leadIds: string[] } (1-50).
 //
-// One Apify run is started per call, with a webhook back to apify-webhook.
-// Nothing is claimed when Apify is not set up or the month's limit is used,
-// so no retry is spent.
+// Cron leads whose search is in the People Book (same name and place, recent)
+// are answered from it at once: no Apify run, no cost. A manual Look up always
+// searches again. One Apify run is started per call for the rest, with a
+// webhook back to apify-webhook. Nothing is claimed when Apify is not set up
+// or the month's limit is used. A run that cannot start because Apify is busy
+// (402, 429, 5xx, no answer) puts the leads back in the queue for 10 minutes
+// without spending a try.
 
 import {
   ALLOWED_ROLES,
   actorRunInput,
   apifyRunUrl,
   batchSize,
+  type BookEntry,
+  bookEntryUsable,
+  bookResult,
   buildActorInput,
   type ClaimedLead,
   isActorId,
+  isBusyStart,
+  type LeadResult,
   MAX_MANUAL_LEADS,
+  maxRuns,
   monthlyLimit,
   monthStart,
   scraperMode,
+  searchKey,
   type SkippedLead,
   staleBefore,
   storeMaxChargeUsd,
   storeMaxResults,
 } from "./lead-enrichment.ts";
 import { sameSecret } from "./secret.ts";
+import { type SmartStore, smartPickRun } from "./smart-pick-run.ts";
 
 export type EnricherStore = {
   /** The user's roles for a JWT, or null when the session is not valid. */
   userRoles(token: string): Promise<string[] | null>;
-  claimBatch(size: number): Promise<ClaimedLead[]>;
+  /** Claims up to `size` due leads; none while `maxRuns` runs are under way. */
+  claimBatch(size: number, maxRuns: number): Promise<ClaimedLead[]>;
   /** Claims the given leads unless a run for them started after staleBefore. */
   claimByIds(
     ids: string[],
@@ -46,7 +60,18 @@ export type EnricherStore = {
   claimedSince(iso: string): Promise<number>;
   skip(items: SkippedLead[]): Promise<void>;
   started(leadIds: string[], runId: string): Promise<void>;
+  /** The run failed to start: spends a try and waits (back-off). */
   failed(leads: ClaimedLead[], error: string): Promise<void>;
+  /** The service was busy: back to the queue for a while, no try spent. */
+  deferred(leads: ClaimedLead[], error: string): Promise<void>;
+  /** People Book rows for these search keys. */
+  bookFind(keys: string[]): Promise<BookEntry[]>;
+  /** Counts a book answer for these keys. */
+  bookUsed(keys: string[]): Promise<void>;
+  /** Writes book answers to rows still "processing" without a run. */
+  saveFromBook(results: LeadResult[], keys: ReadonlyMap<string, string>): Promise<void>;
+  /** For the smart pick of book answers. */
+  smart: SmartStore;
 };
 
 export type EnricherDeps = {
@@ -54,6 +79,7 @@ export type EnricherDeps = {
   store: EnricherStore;
   fetch: typeof fetch;
   now: () => Date;
+  log?: (entry: Record<string, unknown>) => void;
 };
 
 export const cors = {
@@ -82,6 +108,50 @@ export function parseLeadIds(body: unknown): string[] | string {
 }
 
 export function createBatchEnricherHandler(deps: EnricherDeps) {
+  /**
+   * Answers leads from the People Book and runs their smart pick. Returns the
+   * ids answered. Any failure here only means the leads are searched instead.
+   */
+  async function answerFromBook(
+    claimed: ClaimedLead[],
+    keyByLead: Map<string, string>,
+  ): Promise<Set<string>> {
+    const now = deps.now();
+    let entries: BookEntry[];
+    try {
+      entries = await deps.store.bookFind([...new Set(keyByLead.values())]);
+    } catch {
+      deps.log?.({ component: "batch-enricher", peopleBook: "read_failed" });
+      return new Set();
+    }
+    const usable = new Map(
+      entries.filter((e) => bookEntryUsable(e, now)).map((e) => [e.search_key, e]),
+    );
+    const results: LeadResult[] = [];
+    for (const [leadId, key] of keyByLead) {
+      const entry = usable.get(key);
+      if (entry) results.push(bookResult(leadId, entry));
+    }
+    if (!results.length) return new Set();
+    try {
+      await deps.store.saveFromBook(results, keyByLead);
+    } catch {
+      deps.log?.({ component: "batch-enricher", peopleBook: "save_failed" });
+      return new Set();
+    }
+    try {
+      await deps.store.bookUsed([...new Set(results.map((r) => keyByLead.get(r.leadId)!))]);
+    } catch {
+      // Only the hit counter.
+    }
+    try {
+      await smartPickRun({ ...deps, store: deps.store.smart }, null, results, claimed);
+    } catch {
+      deps.log?.({ component: "batch-enricher", smartPick: "failed" });
+    }
+    return new Set(results.map((r) => r.leadId));
+  }
+
   return async (req: Request): Promise<Response> => {
     if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
     if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
@@ -154,19 +224,38 @@ export function createBatchEnricherHandler(deps: EnricherDeps) {
       } else {
         claimed = await deps.store.claimBatch(
           Math.min(batchSize(deps.env("ENRICHMENT_BATCH_SIZE")), left),
+          maxRuns(deps.env("ENRICHMENT_MAX_RUNS")),
         );
       }
 
-      const { leads, skipped } = buildActorInput(claimed);
-      if (skipped.length) await deps.store.skip(skipped);
-      const summary = { skipped: skipped.length, running, unknown };
-      if (!leads.length) return json({ status: "nothing_to_do", leads: 0, ...summary });
+      const built = buildActorInput(claimed);
+      if (built.skipped.length) await deps.store.skip(built.skipped);
+      const keyByLead = new Map(built.leads.map((l) => [l.leadId, searchKey(l)]));
+
+      // The cron answers repeat searches from the People Book; Look up searches again.
+      const fromBook =
+        !manualIds && built.leads.length ? await answerFromBook(claimed, keyByLead) : new Set();
+      const leads = built.leads.filter((l) => !fromBook.has(l.leadId));
+      const summary = {
+        skipped: built.skipped.length,
+        fromBook: fromBook.size,
+        running,
+        unknown,
+      };
+      if (!leads.length) {
+        return json({
+          status: fromBook.size ? "answered_from_book" : "nothing_to_do",
+          leads: 0,
+          ...summary,
+        });
+      }
 
       const mode = scraperMode(deps.env("SCRAPER_MODE"));
       const searched = new Set(leads.map((l) => l.leadId));
       const searchedRows = claimed.filter((row) => searched.has(row.lead_id));
       let runId: string | null = null;
       let startError = "";
+      let httpStatus: number | null = null;
       try {
         const res = await deps.fetch(
           apifyRunUrl({
@@ -186,6 +275,7 @@ export function createBatchEnricherHandler(deps: EnricherDeps) {
             ),
           },
         );
+        httpStatus = res.status;
         const data = res.ok ? ((await res.json()) as { data?: { id?: unknown } }) : null;
         if (typeof data?.data?.id === "string") runId = data.data.id;
         else startError = `Apify did not start the run (HTTP ${res.status})`;
@@ -194,8 +284,13 @@ export function createBatchEnricherHandler(deps: EnricherDeps) {
       }
 
       if (!runId) {
-        await deps.store.failed(searchedRows, startError);
-        return json({ status: "start_failed", error: startError, ...summary }, 502);
+        const busy = isBusyStart(httpStatus);
+        if (busy) await deps.store.deferred(searchedRows, startError);
+        else await deps.store.failed(searchedRows, startError);
+        return json(
+          { status: busy ? "deferred" : "start_failed", error: startError, ...summary },
+          502,
+        );
       }
       await deps.store.started([...searched], runId);
       return json({ status: "started", runId, mode, leads: leads.length, ...summary });

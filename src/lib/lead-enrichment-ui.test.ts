@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   bestMatchLabel,
   canUseLookup,
+  checkErrorText,
   enrichmentBadge,
+  lookupHealthWarnings,
+  parseLookupHealth,
+  peopleFoundText,
+  strengthSummary,
   enrichmentDetail,
   lookupAction,
   lookupAutoEnabled,
@@ -81,7 +86,10 @@ describe("enrichmentBadge", () => {
       enrichmentBadge(row("skipped", [], { last_error: "Not searched: initial_only" }))?.label,
     ).toBe("Not searched");
     expect(enrichmentBadge(row("failed"))?.label).toBe("Lookup failed, will retry");
-    expect(enrichmentBadge(row("failed", [], { retry_count: 2 }))?.label).toBe("Lookup failed");
+    expect(enrichmentBadge(row("failed", [], { retry_count: 2 }))?.label).toBe(
+      "Lookup failed, will retry",
+    );
+    expect(enrichmentBadge(row("failed", [], { retry_count: 3 }))?.label).toBe("Lookup failed");
     expect(enrichmentBadge(null)).toBeNull();
   });
 });
@@ -272,5 +280,109 @@ describe("smart pick in the UI", () => {
   it("reads stored reasons safely", () => {
     expect(smartPickReasons(["Same last name", 3])).toEqual(["Same last name"]);
     expect(smartPickReasons(null)).toEqual([]);
+  });
+});
+
+describe("people found and where from", () => {
+  it("counts the people TruePeopleSearch returned, including none", () => {
+    expect(peopleFoundText(row("completed", [same], { people_found: 3 }))).toBe(
+      "TruePeopleSearch: 3 people found",
+    );
+    expect(peopleFoundText(row("completed", [same]))).toBe("TruePeopleSearch: 1 person found");
+    expect(peopleFoundText(row("not_found", [], { people_found: 0 }))).toBe(
+      "TruePeopleSearch: no one found for this name and place",
+    );
+    expect(peopleFoundText(row("pending"))).toBeNull();
+    expect(peopleFoundText(null)).toBeNull();
+  });
+
+  it("says when the answer came from the People Book", () => {
+    expect(
+      peopleFoundText(row("completed", [same], { source: "people_book", people_found: 1 })),
+    ).toMatch(/^People Book .*: 1 person found$/);
+    expect(peopleFoundText(row("not_found", [], { source: "people_book" }))).toMatch(
+      /^People Book .*no one found/,
+    );
+  });
+
+  it("explains a lookup waiting after a busy service", () => {
+    expect(
+      enrichmentDetail({ status: "pending", last_error: "Apify did not start the run (HTTP 402)" }),
+    ).toBe("Waiting to try again: Apify did not start the run (HTTP 402).");
+    expect(enrichmentDetail({ status: "pending", last_error: null })).toBeNull();
+  });
+
+  it("labels a verified Ready lead and names the active-check problem", () => {
+    expect(
+      enrichmentBadge(row("completed", [same], { ready: true, line_check: { status: "verified" } }))
+        ?.label,
+    ).toBe("Ready: strong + verified");
+    expect(checkErrorText({ check_error: "key_rejected" })).toBe("IPQualityScore rejected the key");
+    expect(checkErrorText({ check_error: null })).toBeNull();
+    expect(checkErrorText(null)).toBeNull();
+  });
+});
+
+describe("lookup health", () => {
+  const now = new Date("2026-12-21T12:00:00Z");
+  const healthy = parseLookupHealth({
+    finished_last_hour: 20,
+    failed_last_hour: 2,
+    active_runs: 1,
+    waiting: 3,
+    oldest_waiting_at: "2026-12-21T11:55:00Z",
+    last_result_at: "2026-12-21T11:58:00Z",
+    active_checks_24h: 40,
+    check_errors_24h: {},
+    auto_enabled: true,
+  });
+
+  it("has nothing to say when all is well, and survives junk", () => {
+    expect(lookupHealthWarnings(healthy, now)).toEqual([]);
+    expect(lookupHealthWarnings(parseLookupHealth(null), now)).toEqual([]);
+  });
+
+  it("warns on a high failure rate, a stuck queue and a broken active check", () => {
+    const warnings = lookupHealthWarnings(
+      {
+        ...healthy,
+        failedLastHour: 8,
+        oldestWaitingAt: "2026-12-21T11:00:00Z",
+        lastResultAt: "2026-12-21T11:10:00Z",
+        activeChecks24h: 0,
+        checkErrors24h: { key_rejected: 12 },
+      },
+      now,
+    );
+    expect(warnings).toHaveLength(3);
+    expect(warnings[0]).toMatch(/^40% of automatic lookups failed/);
+    expect(warnings[1]).toMatch(
+      /No automatic lookup results for over 30 minutes while 3 leads wait/,
+    );
+    expect(warnings[2]).toMatch(/IPQualityScore rejected the key \(12 leads today\)/);
+  });
+
+  it("does not call a paused lookup stuck", () => {
+    const paused = { ...healthy, autoEnabled: false, oldestWaitingAt: "2026-12-21T08:00:00Z" };
+    expect(lookupHealthWarnings({ ...paused, lastResultAt: null }, now)).toEqual([]);
+  });
+});
+
+describe("report by match strength", () => {
+  it("counts good results and bad numbers per strength, Strong first", () => {
+    const report = parseLeadLookupReport({
+      from_book: 4,
+      by_strength: {
+        Weak: { wrong_number: 1, cx_didnt_replied: 5 },
+        Strong: { cx_interested: 14, undeliver: 4, cx_didnt_replied: 38 },
+        Possible: { need_follow_up: 3, undeliver: 3, cx_didnt_replied: 18 },
+      },
+    });
+    expect(report.fromBook).toBe(4);
+    expect(strengthSummary(report.byStrength)).toEqual([
+      { label: "Strong", total: 56, good: 14, bad: 4 },
+      { label: "Possible", total: 24, good: 3, bad: 3 },
+      { label: "Weak", total: 6, good: 0, bad: 1 },
+    ]);
   });
 });

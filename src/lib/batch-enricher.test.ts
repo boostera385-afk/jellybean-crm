@@ -4,7 +4,12 @@ import {
   type EnricherStore,
   parseLeadIds,
 } from "../../supabase/functions/_shared/batch-enricher";
-import type { ClaimedLead } from "../../supabase/functions/_shared/lead-enrichment";
+import type {
+  BookEntry,
+  ClaimedLead,
+  LeadResult,
+} from "../../supabase/functions/_shared/lead-enrichment";
+import type { SmartColumns } from "../../supabase/functions/_shared/smart-pick-run";
 
 const CRON_KEY = "cron-key-123";
 const USER_JWT = "user.jwt.token";
@@ -37,8 +42,11 @@ function setup(
     used?: number;
     apify?: { status: number; body?: unknown } | "throw";
     auto?: boolean | "throw";
+    book?: BookEntry[] | "throw";
   } = {},
 ) {
+  const fromBook: LeadResult[][] = [];
+  const smart = new Map<string, SmartColumns>();
   const store = {
     userRoles: vi.fn(async () => (options.roles === undefined ? ["maturing"] : options.roles)),
     claimBatch: vi.fn(async () => options.batch ?? [row(ID1)]),
@@ -55,6 +63,26 @@ function setup(
     skip: vi.fn(async () => {}),
     started: vi.fn(async () => {}),
     failed: vi.fn(async () => {}),
+    deferred: vi.fn(async () => {}),
+    bookFind: vi.fn(async (keys: string[]) => {
+      if (options.book === "throw") throw new Error("db");
+      return (options.book ?? []).filter((e) => keys.includes(e.search_key));
+    }),
+    bookUsed: vi.fn(async () => {}),
+    saveFromBook: vi.fn(async (results: LeadResult[]) => {
+      fromBook.push(results);
+    }),
+    smart: {
+      verdicts: vi.fn(async () => new Map()),
+      checks: {
+        cached: vi.fn(async () => null),
+        countSince: vi.fn(async () => 0),
+        save: vi.fn(async () => {}),
+      },
+      saveSmart: vi.fn(async (leadId: string, value: SmartColumns) => {
+        smart.set(leadId, value);
+      }),
+    },
   } satisfies EnricherStore;
   const apify = options.apify ?? { status: 201, body: { data: { id: "Run1" } } };
   const fetch = vi.fn(async () => {
@@ -76,8 +104,27 @@ function setup(
         body: method === "POST" && body !== undefined ? JSON.stringify(body) : undefined,
       }),
     );
-  return { store, fetch, call };
+  return { store, fetch, call, fromBook, smart };
 }
+
+const NOW = new Date("2026-12-18T12:00:00Z");
+const daysAgo = (n: number) => new Date(NOW.getTime() - n * 86_400_000).toISOString();
+const janeInBook = (over: Partial<BookEntry> = {}): BookEntry => ({
+  search_key: "jane doe,austin,tx",
+  people: [
+    {
+      name: "Jane A Doe",
+      age: 52,
+      places: ["Austin, TX"],
+      phones: [{ digits: "5128675309", formatted: "(512) 867-5309", kind: "Wireless" }],
+      emails: [],
+      addresses: [],
+    },
+  ],
+  people_count: 1,
+  searched_at: daysAgo(3),
+  ...over,
+});
 
 describe("parseLeadIds", () => {
   it("accepts 1 to 50 unique uuids", () => {
@@ -96,7 +143,7 @@ describe("batch-enricher: cron", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ status: "started", runId: "Run1", leads: 1 });
     expect(store.userRoles).not.toHaveBeenCalled();
-    expect(store.claimBatch).toHaveBeenCalledWith(5);
+    expect(store.claimBatch).toHaveBeenCalledWith(5, 2);
     const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toContain("/acts/jellybean~lead-enricher/runs?");
     expect(url).not.toContain("apify-token");
@@ -136,7 +183,7 @@ describe("batch-enricher: cron", () => {
 
     const nearly = setup({ used: 9_995 });
     await nearly.call(CRON_KEY);
-    expect(nearly.store.claimBatch).toHaveBeenCalledWith(5);
+    expect(nearly.store.claimBatch).toHaveBeenCalledWith(5, 2);
   });
 
   it("skips unsearchable leads and does not start a run for none", async () => {
@@ -149,17 +196,107 @@ describe("batch-enricher: cron", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it("fails the searched leads, spending a retry, when Apify does not start", async () => {
-    for (const apify of [{ status: 402, body: {} }, "throw" as const]) {
+  it("puts the leads back for later, without spending a try, when Apify is busy", async () => {
+    for (const apify of [
+      { status: 402, body: {} },
+      { status: 429, body: {} },
+      { status: 503, body: {} },
+      "throw" as const,
+    ]) {
       const { store, call } = setup({
         apify,
         batch: [row(ID1), row(ID2, { full_name: "" })],
       });
       const res = await call(CRON_KEY);
       expect(res.status).toBe(502);
-      expect(store.failed).toHaveBeenCalledWith([row(ID1)], expect.any(String));
+      expect(await res.json()).toMatchObject({ status: "deferred" });
+      expect(store.deferred).toHaveBeenCalledWith([row(ID1)], expect.any(String));
+      expect(store.failed).not.toHaveBeenCalled();
       expect(store.started).not.toHaveBeenCalled();
     }
+  });
+
+  it("spends a try when Apify refuses the run for good", async () => {
+    const { store, call } = setup({ apify: { status: 400, body: {} } });
+    expect(await (await call(CRON_KEY)).json()).toMatchObject({ status: "start_failed" });
+    expect(store.failed).toHaveBeenCalledWith([row(ID1)], "Apify did not start the run (HTTP 400)");
+    expect(store.deferred).not.toHaveBeenCalled();
+  });
+
+  it("uses ENRICHMENT_MAX_RUNS within 1 to 10", async () => {
+    const three = setup({ env: { ENRICHMENT_MAX_RUNS: "3" } });
+    await three.call(CRON_KEY);
+    expect(three.store.claimBatch).toHaveBeenCalledWith(5, 3);
+    const bad = setup({ env: { ENRICHMENT_MAX_RUNS: "99" } });
+    await bad.call(CRON_KEY);
+    expect(bad.store.claimBatch).toHaveBeenCalledWith(5, 2);
+  });
+});
+
+describe("batch-enricher: People Book", () => {
+  it("answers a repeat search from the book: no Apify run, smart pick done", async () => {
+    const { store, fetch, call, fromBook, smart } = setup({ book: [janeInBook()] });
+    expect(await (await call(CRON_KEY)).json()).toMatchObject({
+      status: "answered_from_book",
+      fromBook: 1,
+    });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(fromBook[0]).toEqual([
+      expect.objectContaining({ leadId: ID1, status: "completed", peopleFound: 1 }),
+    ]);
+    expect(store.bookUsed).toHaveBeenCalledWith(["jane doe,austin,tx"]);
+    expect(smart.get(ID1)).toMatchObject({ best_match: "Strong", best_phone: "5128675309" });
+    expect(store.smart.saveSmart).toHaveBeenCalledWith(ID1, expect.any(Object), null);
+  });
+
+  it("answers 'nobody found' from a recent empty search", async () => {
+    const { fetch, call, fromBook } = setup({
+      book: [janeInBook({ people: [], people_count: 0, searched_at: daysAgo(5) })],
+    });
+    await call(CRON_KEY);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(fromBook[0][0]).toMatchObject({ status: "not_found", peopleFound: 0 });
+  });
+
+  it("searches again when the book entry is too old", async () => {
+    for (const entry of [
+      janeInBook({ searched_at: daysAgo(91) }),
+      janeInBook({ people: [], people_count: 0, searched_at: daysAgo(15) }),
+    ]) {
+      const { fetch, call, fromBook } = setup({ book: [entry] });
+      expect(await (await call(CRON_KEY)).json()).toMatchObject({ status: "started" });
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(fromBook).toHaveLength(0);
+    }
+  });
+
+  it("searches only the leads the book can't answer", async () => {
+    const { fetch, call } = setup({
+      batch: [row(ID1), row(ID2, { full_name: "Bob Smith" })],
+      book: [janeInBook()],
+    });
+    expect(await (await call(CRON_KEY)).json()).toMatchObject({
+      status: "started",
+      leads: 1,
+      fromBook: 1,
+    });
+    const [, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(init.body as string).leads).toEqual([
+      { leadId: ID2, name: "Bob Smith", location: "Austin, TX" },
+    ]);
+  });
+
+  it("searches as usual when the book cannot be read", async () => {
+    const { call } = setup({ book: "throw" });
+    expect(await (await call(CRON_KEY)).json()).toMatchObject({ status: "started", fromBook: 0 });
+  });
+
+  it("never uses the book for a manual Look up", async () => {
+    const { store, call } = setup({ book: [janeInBook()] });
+    expect(await (await call(USER_JWT, { leadIds: [ID1] })).json()).toMatchObject({
+      status: "started",
+    });
+    expect(store.bookFind).not.toHaveBeenCalled();
   });
 });
 
@@ -229,9 +366,9 @@ describe("batch-enricher: admin switch and batch size", () => {
   it("uses ENRICHMENT_BATCH_SIZE within 1 to 50", async () => {
     const ten = setup({ env: { ENRICHMENT_BATCH_SIZE: "10" } });
     await ten.call(CRON_KEY);
-    expect(ten.store.claimBatch).toHaveBeenCalledWith(10);
+    expect(ten.store.claimBatch).toHaveBeenCalledWith(10, 2);
     const bad = setup({ env: { ENRICHMENT_BATCH_SIZE: "500" } });
     await bad.call(CRON_KEY);
-    expect(bad.store.claimBatch).toHaveBeenCalledWith(5);
+    expect(bad.store.claimBatch).toHaveBeenCalledWith(5, 2);
   });
 });

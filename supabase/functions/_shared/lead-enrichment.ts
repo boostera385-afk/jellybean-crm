@@ -29,6 +29,18 @@ export const STALE_AFTER_MINUTES = 15;
 export const RUN_TIMEOUT_SECS = 600;
 export const DEFAULT_STORE_MAX_RESULTS = 5;
 export const DEFAULT_STORE_MAX_CHARGE_USD = 1;
+/** Tries per lead before the lookup gives up (claim_leads_for_enrichment rule). */
+export const MAX_TRIES = 3;
+/** Wait after the 1st, 2nd and 3rd failed try. */
+export const RETRY_DELAYS_MINUTES = [10, 30, 60] as const;
+/** Wait when Apify or the site was busy and the run did not start (no try spent). */
+export const BUSY_RETRY_MINUTES = 10;
+/** Runs under way at once, at most (ENRICHMENT_MAX_RUNS). */
+export const DEFAULT_MAX_RUNS = 2;
+/** A People Book answer with people is reused for this long. */
+export const BOOK_FOUND_FRESH_DAYS = 90;
+/** A People Book "nobody found" is reused for this long. */
+export const BOOK_EMPTY_FRESH_DAYS = 14;
 export const ALLOWED_ROLES = ["admin", "sub_admin", "maturing"] as const;
 export const WEBHOOK_EVENTS = [
   "ACTOR.RUN.SUCCEEDED",
@@ -81,6 +93,8 @@ export type LeadResult = {
   emails: string[];
   addresses: string[];
   error: string | null;
+  /** People the search returned (0 = nobody); null when the search did not finish. */
+  peopleFound: number | null;
 };
 
 // ---------------------------------------------------------------- settings
@@ -114,6 +128,31 @@ export function storeMaxResults(raw: string | undefined | null): number {
 export function storeMaxChargeUsd(raw: string | undefined | null): number {
   const n = Number.parseFloat(raw ?? "");
   return Number.isFinite(n) && n > 0 && n <= 100 ? n : DEFAULT_STORE_MAX_CHARGE_USD;
+}
+
+/** ENRICHMENT_MAX_RUNS: Apify runs under way at once (1-10, default 2). */
+export function maxRuns(raw: string | undefined | null): number {
+  return wholeNumber(raw, DEFAULT_MAX_RUNS, 1, 10);
+}
+
+/** When a lead that has now failed `failedTries` times may be tried again. */
+export function nextAttemptAt(now: Date, failedTries: number): string {
+  const i = Math.min(Math.max(failedTries, 1), RETRY_DELAYS_MINUTES.length) - 1;
+  return new Date(now.getTime() + RETRY_DELAYS_MINUTES[i] * 60_000).toISOString();
+}
+
+/** When a lead whose run could not start because of a busy service is tried again. */
+export function busyRetryAt(now: Date): string {
+  return new Date(now.getTime() + BUSY_RETRY_MINUTES * 60_000).toISOString();
+}
+
+/**
+ * True when Apify did not start the run for a passing reason: no answer, our
+ * plan's memory or rate limit (402, 429) or an Apify error (5xx). These do not
+ * spend one of the lead's tries.
+ */
+export function isBusyStart(httpStatus: number | null): boolean {
+  return httpStatus === null || httpStatus === 402 || httpStatus === 429 || httpStatus >= 500;
 }
 
 export function monthStart(now: Date): string {
@@ -170,6 +209,11 @@ export function queryKey(value: unknown): string {
         .replace(/\s+/g, " ")
         .trim()
     : "";
+}
+
+/** The People Book key of a lead's search: the same text for the same name and place. */
+export function searchKey(lead: Pick<ActorLead, "name" | "location">): string {
+  return queryKey(storeQuery(lead));
 }
 
 /** The run input for the chosen Actor. */
@@ -374,7 +418,11 @@ export function storeCandidate(raw: unknown): Candidate | null {
   };
 }
 
-function result(leadId: string, candidates: Candidate[]): LeadResult {
+function result(
+  leadId: string,
+  candidates: Candidate[],
+  peopleFound = candidates.length,
+): LeadResult {
   const kept = candidates.slice(0, MAX_CANDIDATES);
   if (!kept.length) return failedOrEmpty(leadId, "not_found", null);
   const allPhones: EnrichedPhone[] = [];
@@ -389,6 +437,7 @@ function result(leadId: string, candidates: Candidate[]): LeadResult {
     emails: uniqueText(kept.flatMap((c) => c.emails)),
     addresses: uniqueText(kept.flatMap((c) => c.addresses)),
     error: null,
+    peopleFound,
   };
 }
 
@@ -397,7 +446,16 @@ function failedOrEmpty(
   status: "not_found" | "failed",
   error: string | null,
 ): LeadResult {
-  return { leadId, status, candidates: [], phones: [], emails: [], addresses: [], error };
+  return {
+    leadId,
+    status,
+    candidates: [],
+    phones: [],
+    emails: [],
+    addresses: [],
+    error,
+    peopleFound: status === "not_found" ? 0 : null,
+  };
 }
 
 /** Every claimed lead as failed, e.g. when the run itself failed. */
@@ -405,8 +463,15 @@ export function failAll(leadIds: string[], error: string): LeadResult[] {
   return leadIds.map((id) => failedOrEmpty(id, "failed", text(error)));
 }
 
-/** Our own Actor: one item per lead. Leads without an item fail (and retry). */
-export function mapCustomResults(items: unknown[], leadIds: string[]): LeadResult[] {
+/**
+ * Our own Actor: one item per lead. Leads without an item fail (and retry),
+ * with `missingError` as the reason (for a run that stopped early).
+ */
+export function mapCustomResults(
+  items: unknown[],
+  leadIds: string[],
+  missingError = "No result returned for this lead",
+): LeadResult[] {
   const byLead = new Map<string, Record<string, unknown>>();
   for (const item of items) {
     if (!item || typeof item !== "object") continue;
@@ -415,7 +480,7 @@ export function mapCustomResults(items: unknown[], leadIds: string[]): LeadResul
   }
   return leadIds.map((id) => {
     const it = byLead.get(id);
-    if (!it) return failedOrEmpty(id, "failed", "No result returned for this lead");
+    if (!it) return failedOrEmpty(id, "failed", missingError);
     if (it.status === "found") {
       const people = list(it.candidates)
         .map(customCandidate)
@@ -475,11 +540,15 @@ export type StoreRunStats = {
  *   record that names no search (format unknown), then failed to be safe.
  * - People came back but none match a search: the echo format changed, so
  *   every lead fails (and retries) rather than being marked not found.
+ * - `unfinished` (the run timed out, failed or was aborted): people already
+ *   found are kept; a lead with none that is not in NO_MATCHES may never have
+ *   been searched, so it fails with this reason instead of "not found".
  */
 export function mapStoreResults(
   items: unknown[],
   leads: ActorLead[],
   records: StoreRunRecords = { errors: null, noMatches: null },
+  unfinished: string | null = null,
 ): { results: LeadResult[]; stats: StoreRunStats } {
   const leadsByQuery = new Map<string, string[]>();
   for (const lead of leads) {
@@ -531,10 +600,70 @@ export function mapStoreResults(
     if (found.length) return result(id, found);
     if (errored.has(id)) return failedOrEmpty(id, "failed", "The search page could not be read");
     if (noMatch.has(id)) return failedOrEmpty(id, "not_found", null);
+    if (unfinished) return failedOrEmpty(id, "failed", unfinished);
     if (errorRecord && errored.size === 0) {
       return failedOrEmpty(id, "failed", "The Actor reported errors for this run");
     }
     return failedOrEmpty(id, "not_found", null);
   });
   return { results, stats };
+}
+
+// ------------------------------------------------------------- People Book
+
+/** A public.people_book row: the people one search returned. */
+export type BookEntry = {
+  search_key: string;
+  people: unknown;
+  people_count: number;
+  searched_at: string;
+};
+
+/** A search's result, to save in the People Book (searched leads only). */
+export type BookWrite = {
+  search_key: string;
+  people: Candidate[];
+  people_count: number;
+  source_run_id: string | null;
+};
+
+/**
+ * True when a book entry can answer a new lead: people found in the last 90
+ * days, or nobody found in the last 14 days (people move and listings change).
+ */
+export function bookEntryUsable(entry: Pick<BookEntry, "people_count" | "searched_at">, now: Date) {
+  const age = now.getTime() - new Date(entry.searched_at).getTime();
+  if (!Number.isFinite(age) || age < 0) return false;
+  const days = entry.people_count > 0 ? BOOK_FOUND_FRESH_DAYS : BOOK_EMPTY_FRESH_DAYS;
+  return age < days * 24 * 60 * 60 * 1000;
+}
+
+/** A lead's result from a book entry; the people are cleaned again as on the way in. */
+export function bookResult(leadId: string, entry: Pick<BookEntry, "people" | "people_count">) {
+  const people = list(entry.people)
+    .map(customCandidate)
+    .filter((c): c is Candidate => !!c);
+  return people.length
+    ? result(leadId, people, Math.max(entry.people_count, people.length))
+    : failedOrEmpty(leadId, "not_found", null);
+}
+
+/** Book writes for the searched leads of a run: found and "nobody found", never failed. */
+export function bookWrites(
+  results: LeadResult[],
+  keyByLead: ReadonlyMap<string, string>,
+  runId: string | null,
+): BookWrite[] {
+  const out = new Map<string, BookWrite>();
+  for (const r of results) {
+    const key = keyByLead.get(r.leadId);
+    if (!key || (r.status !== "completed" && r.status !== "not_found")) continue;
+    out.set(key, {
+      search_key: key,
+      people: r.candidates,
+      people_count: r.peopleFound ?? r.candidates.length,
+      source_run_id: runId,
+    });
+  }
+  return [...out.values()];
 }

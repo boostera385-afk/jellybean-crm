@@ -1222,11 +1222,15 @@ export type Database = {
           enriched_at: string | null
           last_error: string | null
           line_check: Json | null
+          next_attempt_at: string | null
+          people_found: number | null
           phones: NonNullable<Json>
           raw_lead_cache_id: string
           ready: boolean | null
           retry_count: number
+          search_key: string | null
           smart_checked_at: string | null
+          source: string
           status: string
           updated_at: string
         }
@@ -1245,10 +1249,14 @@ export type Database = {
           enriched_at?: string | null
           last_error?: string | null
           line_check?: Json | null
+          next_attempt_at?: string | null
+          people_found?: number | null
           phones?: NonNullable<Json>
           raw_lead_cache_id: string
           retry_count?: number
+          search_key?: string | null
           smart_checked_at?: string | null
+          source?: string
           status?: string
           updated_at?: string
         }
@@ -1266,10 +1274,14 @@ export type Database = {
           enriched_at?: string | null
           last_error?: string | null
           line_check?: Json | null
+          next_attempt_at?: string | null
+          people_found?: number | null
           phones?: NonNullable<Json>
           raw_lead_cache_id?: string
           retry_count?: number
+          search_key?: string | null
           smart_checked_at?: string | null
+          source?: string
           status?: string
           updated_at?: string
         }
@@ -1406,6 +1418,39 @@ export type Database = {
           image_url?: string | null
           snapshot_date?: string
           summary?: Json
+        }
+        Relationships: []
+      }
+      people_book: {
+        Row: {
+          created_at: string
+          hits: number
+          last_used_at: string
+          people: NonNullable<Json>
+          people_count: number
+          search_key: string
+          searched_at: string
+          source_run_id: string | null
+        }
+        Insert: {
+          created_at?: string
+          hits?: number
+          last_used_at?: string
+          people?: NonNullable<Json>
+          people_count?: number
+          search_key: string
+          searched_at?: string
+          source_run_id?: string | null
+        }
+        Update: {
+          created_at?: string
+          hits?: number
+          last_used_at?: string
+          people?: NonNullable<Json>
+          people_count?: number
+          search_key?: string
+          searched_at?: string
+          source_run_id?: string | null
         }
         Relationships: []
       }
@@ -2104,7 +2149,7 @@ export type Database = {
         Returns: number
       }
       claim_leads_for_enrichment: {
-        Args: { batch_size?: number }
+        Args: { batch_size?: number; max_runs?: number }
         Returns: {
           account_area: string
           attempt: number
@@ -2615,6 +2660,17 @@ export type Database = {
       lead_ai_extra_phones: { Args: { p_phones: string[] }; Returns: string[] }
       lead_ai_phone: { Args: { p_phone: string }; Returns: string }
       lead_lookup_bad_numbers: { Args: { p_digits: string[] }; Returns: string[] }
+      lead_lookup_health: { Args: never; Returns: Json }
+      lead_lookup_number_verdicts: {
+        Args: { p_digits: string[] }
+        Returns: { digits: string; verdict: string }[]
+      }
+      lead_lookup_phone_verdicts: {
+        Args: { p_raw_id: string }
+        Returns: { digits: string; verdict: string }[]
+      }
+      people_book_save: { Args: { p_entries: Json }; Returns: number }
+      people_book_touch: { Args: { p_keys: string[] }; Returns: number }
       lead_ai_phone_is_unique: {
         Args: { p_lead_id: string; p_phone: string }
         Returns: boolean

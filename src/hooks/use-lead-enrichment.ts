@@ -9,9 +9,12 @@ import {
   lookupAutoEnabled,
   lookupReplyMessage,
   lookupSwitchMessage,
+  parseLookupHealth,
   smartPickPhones,
   utcMonthStartIso,
   type EnrichmentRow,
+  type LookupHealth,
+  type PhoneVerdict,
   type SmartPickColumns,
 } from "@/lib/lead-enrichment-ui";
 import { pickWithChecks, type PhoneCheck, type PickResult } from "@/lib/lookup-pick";
@@ -19,7 +22,8 @@ import type { RankedPerson } from "@/lib/people-match";
 
 const SMART_COLUMNS =
   "best_phone, best_match, best_score, best_reasons, line_check, smart_checked_at, ready";
-const COLUMNS = `raw_lead_cache_id, status, retry_count, candidates, last_error, enriched_at, updated_at, ${SMART_COLUMNS}`;
+const SOURCE_COLUMNS = "source, people_found, next_attempt_at";
+const COLUMNS = `raw_lead_cache_id, status, retry_count, candidates, last_error, enriched_at, updated_at, ${SMART_COLUMNS}, ${SOURCE_COLUMNS}`;
 
 /** The queue row for one lead, or null when the lead was never queued. */
 export function useLeadEnrichment(rawId: string | null | undefined, enabled: boolean) {
@@ -60,7 +64,7 @@ export function useLeadEnrichmentStatuses(ids: string[], enabled: boolean) {
       const { data, error } = await supabase
         .from("lead_enrichments")
         .select(
-          "raw_lead_cache_id, status, retry_count, candidates, last_error, best_match, line_check, smart_checked_at, ready",
+          "raw_lead_cache_id, status, retry_count, candidates, last_error, best_match, line_check, smart_checked_at, ready, source, people_found",
         )
         .in("raw_lead_cache_id", key);
       if (error) throw error;
@@ -114,6 +118,14 @@ export function useSmartLookupPick(
     staleTime: 5 * 60_000,
     queryFn: async (): Promise<SmartLookupPick | null> => {
       if (!pick) return null;
+      // CS reached the customer on this number before: nothing to check.
+      if (row?.smart_checked_at && row.line_check?.status === "verified" && pick.phones[0]) {
+        return {
+          person: pick.person,
+          result: { phone: pick.phones[0], status: "verified", check: null, skipped: [] },
+          fromServer: true,
+        };
+      }
       const result = await pickWithChecks(pick.phones, checkActive);
       // The server ruled every number out: keep its reason.
       const serverStatus = row?.smart_checked_at ? row.line_check?.status : undefined;
@@ -130,6 +142,46 @@ export function useSmartLookupPick(
         };
       }
       return { person: pick.person, result, fromServer: Boolean(row?.smart_checked_at) };
+    },
+  });
+}
+
+/**
+ * CS verdicts on the lead's found numbers: "verified" (CS reached the
+ * customer on it) or "blocked" (wrong number, undeliverable...). Only the
+ * verdict comes back, never the earlier lead.
+ */
+export function useLeadPhoneVerdicts(rawId: string | null | undefined, enabled: boolean) {
+  return useQuery({
+    queryKey: ["lead-enrichment", "verdicts", rawId],
+    enabled: enabled && Boolean(rawId),
+    staleTime: 5 * 60_000,
+    queryFn: async (): Promise<Map<string, PhoneVerdict>> => {
+      const { data, error } = await supabase.rpc(
+        "lead_lookup_phone_verdicts" as never,
+        { p_raw_id: rawId } as never,
+      );
+      if (error) throw error;
+      const out = new Map<string, PhoneVerdict>();
+      for (const r of (data ?? []) as { digits: string; verdict: string }[]) {
+        if (r.verdict === "verified" || r.verdict === "blocked") out.set(r.digits, r.verdict);
+      }
+      return out;
+    },
+  });
+}
+
+/** Admin health check for the automatic lookup (lead_lookup_health). */
+export function useLeadLookupHealth(enabled: boolean) {
+  return useQuery({
+    queryKey: ["lead-enrichment", "health"],
+    enabled,
+    staleTime: 60_000,
+    refetchInterval: enabled ? 5 * 60_000 : false,
+    queryFn: async (): Promise<LookupHealth> => {
+      const { data, error } = await supabase.rpc("lead_lookup_health" as never);
+      if (error) throw error;
+      return parseLookupHealth(data);
     },
   });
 }

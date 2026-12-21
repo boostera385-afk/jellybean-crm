@@ -5,7 +5,13 @@ import {
   type WebhookStore,
 } from "../../supabase/functions/_shared/apify-webhook";
 import type { ActiveCheck } from "../../supabase/functions/_shared/ipqs";
-import type { ClaimedLead, LeadResult } from "../../supabase/functions/_shared/lead-enrichment";
+import type {
+  BookWrite,
+  ClaimedLead,
+  LeadResult,
+} from "../../supabase/functions/_shared/lead-enrichment";
+import type { NumberVerdict } from "../../supabase/functions/_shared/smart-pick-run";
+import type { LineCheck } from "../../supabase/functions/_shared/veriphone";
 
 const SECRET = "hook-secret";
 const ID1 = "20000000-0000-4000-8000-000000000001";
@@ -39,21 +45,38 @@ function setup(
     records?: Partial<Record<"ERRORS" | "NO_MATCHES", { status: number; body?: unknown }>>;
     /** IPQualityScore answer per number (body of its JSON reply). */
     ipqs?: Record<string, unknown>;
+    /** HTTP status IPQualityScore answers with (default 200). */
+    ipqsStatus?: number;
+    /** Veriphone answer per number (body of its JSON reply). */
+    veriphone?: Record<string, unknown>;
     bad?: string[];
+    verified?: string[];
     smartFails?: boolean;
+    bookFails?: boolean;
   } = {},
 ) {
   const saved: LeadResult[][] = [];
   const smart = new Map<string, SmartColumns>();
   const cache = new Map<string, ActiveCheck>();
+  const lineCache = new Map<string, LineCheck>();
+  const book: BookWrite[][] = [];
   const store = {
     rowsForRun: vi.fn(async () => options.rows ?? [row(ID1), row(ID2)]),
     save: vi.fn(async (_runId: string, results: LeadResult[]) => {
       saved.push(results);
     }),
-    badNumbers: vi.fn(async (digits: string[]) => {
+    saveBook: vi.fn(async (entries: BookWrite[]) => {
+      if (options.bookFails) throw new Error("db down");
+      book.push(entries);
+    }),
+    verdicts: vi.fn(async (digits: string[]) => {
       if (options.smartFails) throw new Error("db down");
-      return new Set(digits.filter((d) => options.bad?.includes(d)));
+      const out = new Map<string, NumberVerdict>();
+      for (const d of digits) {
+        if (options.bad?.includes(d)) out.set(d, "blocked");
+        if (options.verified?.includes(d)) out.set(d, "verified");
+      }
+      return out;
     }),
     checks: {
       cached: vi.fn(async (digits: string) => cache.get(digits) ?? null),
@@ -62,7 +85,14 @@ function setup(
         cache.set(check.digits, check);
       }),
     },
-    saveSmart: vi.fn(async (_runId: string, leadId: string, value: SmartColumns) => {
+    lineTypes: {
+      cached: vi.fn(async (digits: string) => lineCache.get(digits) ?? null),
+      countSince: vi.fn(async () => lineCache.size),
+      save: vi.fn(async (check: LineCheck) => {
+        lineCache.set(check.digits, check);
+      }),
+    },
+    saveSmart: vi.fn(async (leadId: string, value: SmartColumns, _runId: string | null) => {
       smart.set(leadId, value);
     }),
   } satisfies WebhookStore;
@@ -92,6 +122,11 @@ function setup(
     const ipqs = url.match(/ipqualityscore\.com\/api\/json\/phone\/[^/]+\/1(\d{10})/)?.[1];
     if (ipqs) {
       const body = options.ipqs?.[ipqs] ?? { success: true, valid: true, active: null };
+      return new Response(JSON.stringify(body), { status: options.ipqsStatus ?? 200 });
+    }
+    const veriphone = url.match(/api\.veriphone\.io\/v3\/verify\?phone=%2B1(\d{10})/)?.[1];
+    if (veriphone) {
+      const body = options.veriphone?.[veriphone] ?? { status: "error" };
       return new Response(JSON.stringify(body), { status: 200 });
     }
     const r = record
@@ -121,7 +156,7 @@ function setup(
         body: typeof body === "string" ? body : JSON.stringify(body),
       }),
     );
-  return { store, fetch, call, saved, log, smart };
+  return { store, fetch, call, saved, log, smart, book };
 }
 
 const event = { eventType: "ACTOR.RUN.SUCCEEDED", resource: { id: "Run1" } };
@@ -154,21 +189,73 @@ describe("apify-webhook", () => {
     for (const c of fetch.mock.calls as unknown as [string, RequestInit][]) {
       expect((c[1].headers as Record<string, string>).Authorization).toBe("Bearer apify-token");
     }
-    expect(store.save).toHaveBeenCalledWith("Run1", expect.any(Array), expect.any(Array));
+    expect(store.save).toHaveBeenCalledWith(
+      "Run1",
+      expect.any(Array),
+      expect.any(Array),
+      expect.any(Map),
+    );
     expect(saved[0][0]).toMatchObject({ leadId: ID1, status: "completed" });
     expect(saved[0][0].phones[0].digits).toBe("5128675309");
   });
 
-  it("ignores data in the webhook body: a forged SUCCEEDED for a failed run fails the leads", async () => {
-    const { call, saved } = setup({
+  it("ignores data in the webhook body: status and dataset come from Apify", async () => {
+    const { call, saved, fetch } = setup({
       run: { status: 200, body: { data: { status: "FAILED", defaultDatasetId: "Ds1" } } },
+      items: { status: 200, body: [{ leadId: ID1, status: "found", candidates: [person] }] },
     });
     await call({
       ...event,
       resource: { id: "Run1", status: "SUCCEEDED", defaultDatasetId: "Evil" },
     });
-    expect(saved[0].map((r) => r.status)).toEqual(["failed", "failed"]);
-    expect(saved[0][0].error).toBe("Apify run failed");
+    const urls = fetch.mock.calls.map((c) => String(c[0]));
+    expect(urls.some((u) => u.includes("Evil"))).toBe(false);
+    expect(urls.some((u) => u.includes("/datasets/Ds1/"))).toBe(true);
+    // The failed run's people are kept; the lead it never answered fails with the reason.
+    expect(saved[0].map((r) => [r.leadId, r.status])).toEqual([
+      [ID1, "completed"],
+      [ID2, "failed"],
+    ]);
+    expect(saved[0][1].error).toBe("Apify run failed");
+  });
+
+  it("keeps the people a timed-out store-mode run found and fails only the rest", async () => {
+    const { call, saved, book } = setup({
+      env: { SCRAPER_MODE: "store" },
+      rows: [row(ID1), row(ID2, { full_name: "Bob Smith" })],
+      run: {
+        status: 200,
+        body: {
+          data: { status: "TIMED-OUT", defaultDatasetId: "Ds1", defaultKeyValueStoreId: "Kv1" },
+        },
+      },
+      items: {
+        status: 200,
+        body: [
+          {
+            searchInput: "Jane Doe, Austin, TX",
+            name: "Jane A Doe",
+            phones: [{ e164: "+15128675309", type: "Wireless" }],
+          },
+        ],
+      },
+    });
+    await call(event);
+    expect(saved[0].map((r) => [r.leadId, r.status, r.error])).toEqual([
+      [ID1, "completed", null],
+      [ID2, "failed", "Apify run timed-out"],
+    ]);
+    // Only the finished search goes into the People Book.
+    expect(book[0].map((b) => [b.search_key, b.people_count])).toEqual([["jane doe,austin,tx", 1]]);
+  });
+
+  it("fails the leads of an unfinished run whose results cannot be read, without a retry loop", async () => {
+    const { call, saved } = setup({
+      run: { status: 200, body: { data: { status: "TIMED-OUT", defaultDatasetId: "Ds1" } } },
+      items: { status: 500 },
+    });
+    expect((await call(event)).status).toBe(200);
+    expect(saved[0].every((r) => r.status === "failed")).toBe(true);
   });
 
   it("does nothing for an unknown or already saved run (repeat delivery)", async () => {
@@ -231,6 +318,48 @@ describe("apify-webhook", () => {
     const { call } = setup();
     expect((await call({ resource: { id: "../x" } })).status).toBe(400);
     expect((await call("not json")).status).toBe(400);
+  });
+
+  it("records how many people each search returned", async () => {
+    const { call, saved } = setup();
+    await call(event);
+    expect(saved[0].map((r) => [r.leadId, r.peopleFound])).toEqual([
+      [ID1, 1],
+      [ID2, 0],
+    ]);
+  });
+});
+
+describe("apify-webhook: People Book", () => {
+  it("saves found and nobody-found searches, never failed ones", async () => {
+    const { call, book } = setup({
+      rows: [row(ID1), row(ID2, { full_name: "Bob Smith" }), row("x", { full_name: "Al Gore" })],
+      items: {
+        status: 200,
+        body: [
+          { leadId: ID1, status: "found", candidates: [person] },
+          { leadId: ID2, status: "not_found", candidates: [] },
+          { leadId: "x", status: "blocked" },
+        ],
+      },
+    });
+    await call(event);
+    expect(book[0]).toEqual([
+      {
+        search_key: "jane doe,austin,tx",
+        people: [expect.objectContaining({ name: "Jane A Doe" })],
+        people_count: 1,
+        source_run_id: "Run1",
+      },
+      { search_key: "bob smith,austin,tx", people: [], people_count: 0, source_run_id: "Run1" },
+    ]);
+  });
+
+  it("still saves the results when the People Book cannot be written", async () => {
+    const { call, saved, log } = setup({ bookFails: true });
+    expect((await call(event)).status).toBe(200);
+    expect(saved).toHaveLength(1);
+    expect(log).toHaveBeenCalledWith(expect.objectContaining({ peopleBook: "failed" }));
   });
 });
 
@@ -383,8 +512,68 @@ describe("apify-webhook: smart pick", () => {
     expect(await (await call(event)).json()).toMatchObject({ ready: 0 });
     expect(smart.get(ID1)).toMatchObject({
       best_phone: "5124420002",
-      line_check: { status: "unchecked", checked: 0 },
+      line_check: { status: "unchecked", checked: 0, check_error: "no_key" },
     });
+    expect(smart.get(ID1)?.line_check?.summary).toContain("IPQualityScore key is not set");
+  });
+
+  it("records why IPQualityScore refused, and uses Veriphone's line type instead", async () => {
+    const { call, smart, fetch } = setup({
+      env: { ...ipqsEnv, VERIPHONE_API_KEY: "veri-key" },
+      rows: [row(ID1)],
+      items: found([ph("5124420001", "Wireless"), ph("5124420002", "Wireless")]),
+      ipqs: { "5124420001": { success: false, message: "Invalid or unauthorized key." } },
+      veriphone: {
+        "5124420001": { status: "success", phone_valid: true, phone_type: "fixed_line" },
+        "5124420002": {
+          status: "success",
+          phone_valid: true,
+          phone_type: "mobile",
+          carrier: "T-Mobile",
+        },
+      },
+    });
+    expect(await (await call(event)).json()).toMatchObject({ ready: 0 });
+    expect(smart.get(ID1)).toMatchObject({
+      best_phone: "5124420002",
+      line_check: {
+        status: "unknown",
+        check_error: "key_rejected",
+        check_source: "veriphone",
+        line_type: "Wireless",
+        carrier: "T-Mobile",
+        skipped: ["(512) 442-0001"],
+      },
+    });
+    // IPQualityScore is asked once; after it refused, it is not asked again.
+    const ipqsCalls = fetch.mock.calls.filter((c) => String(c[0]).includes("ipqualityscore"));
+    expect(ipqsCalls).toHaveLength(1);
+  });
+
+  it("treats an IPQualityScore HTTP 402 as the limit, not as an outage", async () => {
+    const { call, smart } = setup({
+      env: ipqsEnv,
+      rows: [row(ID1)],
+      items: found([ph("5124420002", "Wireless")]),
+      ipqsStatus: 402,
+    });
+    await call(event);
+    expect(smart.get(ID1)?.line_check?.check_error).toBe("limit_reached");
+  });
+
+  it("uses a number CS reached the customer on before, without checking it, as Ready", async () => {
+    const { call, smart, fetch } = setup({
+      env: ipqsEnv,
+      rows: [row(ID1)],
+      items: found([ph("5124420001", "Wireless"), ph("5124420002", "Wireless")]),
+      verified: ["5124420002"],
+    });
+    expect(await (await call(event)).json()).toMatchObject({ ready: 1 });
+    expect(smart.get(ID1)).toMatchObject({
+      best_phone: "5124420002",
+      line_check: { status: "verified", check_source: "cs", checked: 0 },
+    });
+    expect(fetch.mock.calls.some((c) => String(c[0]).includes("ipqualityscore"))).toBe(false);
   });
 
   it("does not pick a number for a match that is not Strong", async () => {

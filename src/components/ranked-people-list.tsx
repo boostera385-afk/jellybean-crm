@@ -12,12 +12,15 @@ export function RankedPeopleList({
   onTakePhone,
   noPhonesText,
   showContact = false,
+  verdicts,
 }: {
   people: RankedPersonWithContact[];
   onTakePhone: (formatted: string) => void;
   noPhonesText: string;
   /** Also list emails and addresses (the lookup has them; pasted text does not). */
   showContact?: boolean;
+  /** CS verdicts per number: verified (reached before) or blocked (CS marked it bad). */
+  verdicts?: ReadonlyMap<string, "verified" | "blocked">;
 }) {
   return (
     <>
@@ -46,6 +49,7 @@ export function RankedPeopleList({
               {person.phones.map((p) => {
                 // Landlines and pagers are listed but not used: CS texts customers.
                 const usable = isUsablePhoneKind(p.kind);
+                const verdict = verdicts?.get(p.digits);
                 return (
                   <Button
                     key={p.digits}
@@ -54,19 +58,34 @@ export function RankedPeopleList({
                     size="sm"
                     className={cn(
                       "h-6 px-2 text-[11px]",
-                      !usable && "border-dashed text-muted-foreground",
+                      (!usable || verdict === "blocked") && "border-dashed text-muted-foreground",
+                      verdict === "verified" && "border-success/50",
                     )}
                     onClick={() => onTakePhone(p.formatted)}
                     title={
                       usPhoneProblem(p.formatted) ??
-                      (usable
-                        ? "Put this number in the phone box"
-                        : "Landline: not used. Put it in the phone box anyway")
+                      (verdict === "blocked"
+                        ? "CS marked this number wrong or undeliverable before. Put it in the phone box anyway"
+                        : verdict === "verified"
+                          ? "CS reached a customer on this number before. Put it in the phone box"
+                          : usable
+                            ? "Put this number in the phone box"
+                            : "Landline: not used. Put it in the phone box anyway")
                     }
                   >
                     {p.formatted}
                     {p.kind ? ` · ${p.kind}` : ""}
                     {!usable && " (not used)"}
+                    {verdict === "verified" && (
+                      <span className="ml-1 rounded bg-success/15 px-1 text-[9.5px] font-medium text-success">
+                        Verified
+                      </span>
+                    )}
+                    {verdict === "blocked" && (
+                      <span className="ml-1 rounded bg-destructive/10 px-1 text-[9.5px] font-medium text-destructive">
+                        CS: bad number
+                      </span>
+                    )}
                   </Button>
                 );
               })}

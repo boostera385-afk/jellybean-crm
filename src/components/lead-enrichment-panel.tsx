@@ -8,11 +8,14 @@ import {
   useEnrichLeads,
   useLeadEnrichment,
   useLeadLookupSettings,
+  useLeadPhoneVerdicts,
 } from "@/hooks/use-lead-enrichment";
 import {
+  checkErrorText,
   enrichmentBadge,
   enrichmentDetail,
   lookupAction,
+  peopleFoundText,
   rankedCandidates,
   type BadgeTone,
 } from "@/lib/lead-enrichment-ui";
@@ -98,12 +101,16 @@ export function LeadEnrichmentPanel({
   const paused = settings.data?.autoEnabled === false;
   const row = query.data ?? null;
   const people = useMemo(() => rankedCandidates(row, lead), [row, lead]);
+  const verdicts = useLeadPhoneVerdicts(rawId, people.length > 0).data;
 
   if (query.isLoading) return null;
   if (!row && hasPhone) return null;
 
   const badge = enrichmentBadge(row, lead);
   const detail = enrichmentDetail(row);
+  const found = peopleFoundText(row);
+  const checkError = row?.best_match === "Strong" ? checkErrorText(row.line_check) : null;
+  const onlyWeak = people.length > 0 && people.every((p) => p.label === "Weak");
   const action = lookupAction(row);
   const busy = enrich.isPending || row?.status === "processing";
 
@@ -145,7 +152,28 @@ export function LeadEnrichmentPanel({
           Not looked up yet. Leads marked Yes are looked up automatically.
         </div>
       )}
+      {found && (
+        <div
+          className={cn(
+            "mt-1 text-[11px]",
+            row?.status === "not_found" ? "font-medium text-foreground" : "text-muted-foreground",
+          )}
+        >
+          {found}
+        </div>
+      )}
       {detail && <div className="mt-1 text-[11px] text-muted-foreground">{detail}</div>}
+      {checkError && (
+        <div className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">
+          Active-line check didn&apos;t run: {checkError}. Use Check line before forwarding.
+        </div>
+      )}
+      {onlyWeak && (
+        <div className="mt-1 rounded border border-warning/40 bg-warning/10 px-2 py-1 text-[11px] text-amber-800 dark:text-amber-200">
+          Weak matches only: these are probably different people with the same name. Search by hand
+          before using any of these numbers.
+        </div>
+      )}
       {people.length > 0 && (
         <div className="mt-2 space-y-2">
           <RankedPeopleList
@@ -153,6 +181,7 @@ export function LeadEnrichmentPanel({
             onTakePhone={onTakePhone}
             noPhonesText="No numbers found for this person."
             showContact
+            verdicts={verdicts}
           />
           <div className="text-[11px] text-muted-foreground">
             Found by automatic lookup. It can be a different person with the same name. Check the

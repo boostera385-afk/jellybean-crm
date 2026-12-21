@@ -10,6 +10,7 @@ import {
 } from "@/hooks/use-lead-enrichment";
 import { DEFAULT_MONTHLY_LOOKUPS } from "@/lib/lead-enrichment-ui";
 import { formatPKT } from "@/lib/timezone";
+import { LeadLookupHealthSummary } from "@/components/lead-lookup-health";
 
 export function LeadLookupSettingsCard() {
   const settings = useLeadLookupSettings();
@@ -64,6 +65,7 @@ export function LeadLookupSettingsCard() {
             </span>
           )}
         </div>
+        <LeadLookupHealthSummary enabled />
       </div>
     </div>
   );
