@@ -222,7 +222,19 @@ Not found, Wrong or Duplicate. The choice is remembered in the browser.
 - Sponsored posts are skipped and logged as "sponsored_post".
 - A run can't start without the **Account area** (the city the profile
   searches). About 57% of captures in the last 14 days had none, which left the
-  lookup without a city. Reload the extension after updating.
+  lookup without a city.
+
+### JellyJar 7.5.0 (version tracking)
+
+- A run also can't start without the **Incogniton profile name**, typed exactly
+  as in Incogniton. JellyJar sends its version with it, and Browser Profiles
+  shows each profile's version, when it was last seen and a **JellyJar to
+  update** tab.
+- JellyJar is an unpacked extension in each Incogniton profile, so every
+  profile is updated by hand: replace the files in the same folder and press
+  **Reload** in each profile, never Remove. Step by step:
+  `integrations/chrome-extension/README.md`, "Updating JellyJar in the
+  Incogniton profiles".
 
 ---
 

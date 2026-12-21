@@ -10,6 +10,7 @@ import { extractNextdoorPostId, canonicalizeLeadLink } from "./lead-link-canonic
 import { formatPhone } from "./crm-lite";
 import { extractPostPhone } from "./post-phone";
 import { cleanCapture } from "./capture-cleanup";
+import { heartbeatFromBody } from "./extension-heartbeat";
 
 const SCHEMA_VERSION = "2026-04-08.nd.v1";
 
@@ -218,6 +219,23 @@ async function fillPhonesFromEarlierLeads(
   }
 }
 
+async function recordHeartbeat(body: Record<string, unknown>) {
+  const heartbeat = heartbeatFromBody(body);
+  if (!heartbeat) return;
+  try {
+    const supabaseAdmin = await loadSupabaseAdmin();
+    const { error } = await supabaseAdmin.rpc("record_extension_heartbeat", {
+      p_incog_account: heartbeat.incogAccount,
+      p_version: heartbeat.version,
+      p_account_area: heartbeat.accountArea,
+      p_captures: heartbeat.captures,
+    });
+    if (error) console.warn("[Nextdoor webhook] heartbeat not recorded:", error.message);
+  } catch (error) {
+    console.warn("[Nextdoor webhook] heartbeat not recorded:", errorReason(error));
+  }
+}
+
 function isLegacyExtensionRequest(
   request: Request,
   body: Record<string, unknown>,
@@ -352,6 +370,10 @@ export async function handleNextdoorLeadsPost(request: Request) {
     }
 
     const action = String(body.action ?? "");
+
+    // Which JellyJar this profile runs (Browser Profiles shows it). Never
+    // blocks the request: a failure here only costs the report.
+    await recordHeartbeat(body);
 
     if (action === "test_connection") {
       const supabaseAdmin = await loadSupabaseAdmin();
