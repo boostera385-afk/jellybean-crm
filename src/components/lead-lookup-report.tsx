@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Bot } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { parseLeadLookupReport, shareText } from "@/lib/lead-enrichment-ui";
+import { parseLeadLookupReport, shareText, strengthSummary } from "@/lib/lead-enrichment-ui";
 import { STATUS_LABEL } from "@/lib/lead-statuses";
 
 function Tile({ label, value, caption }: { label: string; value: string; caption?: string }) {
@@ -37,6 +37,7 @@ export function LeadLookupReportSection({
 
   const report = query.data;
   const forwardedTotal = report ? report.forwarded.autoLookup + report.forwarded.other : 0;
+  const strengths = report ? strengthSummary(report.byStrength) : [];
   const statuses = report
     ? [
         ...new Set([
@@ -71,7 +72,7 @@ export function LeadLookupReportSection({
         <div className="text-xs text-muted-foreground">Loading…</div>
       ) : (
         <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
             <Tile label="Looked up" value={report.lookups.total.toLocaleString()} />
             <Tile
               label="People found"
@@ -84,14 +85,50 @@ export function LeadLookupReportSection({
             <Tile
               label="Failed / waiting"
               value={`${report.lookups.failed.toLocaleString()} / ${report.lookups.waiting.toLocaleString()}`}
-              caption="Failed lookups are retried once"
+              caption="Failed lookups are tried 3 times, 10 to 60 minutes apart"
             />
             <Tile
               label="Forwarded with a looked-up number"
               value={shareText(report.forwarded.autoLookup, forwardedTotal)}
               caption={`of ${forwardedTotal.toLocaleString()} forwarded`}
             />
+            <Tile
+              label="From the People Book"
+              value={shareText(report.fromBook, report.lookups.total)}
+              caption="Repeat posters answered from an earlier search, at no cost"
+            />
           </div>
+
+          {strengths.length > 0 && (
+            <div className="crm-surface-card overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead className="bg-muted/20 text-muted-foreground">
+                  <tr>
+                    <th className="px-3 py-2 text-left font-medium">Looked-up number by match</th>
+                    <th className="px-3 py-2 text-right font-medium">Forwarded</th>
+                    <th className="px-3 py-2 text-right font-medium">Good result</th>
+                    <th className="px-3 py-2 text-right font-medium">Bad number</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {strengths.map((s) => (
+                    <tr key={s.label} className="border-t border-border">
+                      <td className="px-3 py-1.5">{s.label}</td>
+                      <td className="px-3 py-1.5 text-right tabular-nums">
+                        {s.total.toLocaleString()}
+                      </td>
+                      <td className="px-3 py-1.5 text-right tabular-nums">
+                        {shareText(s.good, s.total)}
+                      </td>
+                      <td className="px-3 py-1.5 text-right tabular-nums">
+                        {shareText(s.bad, s.total)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
 
           {statuses.length > 0 && (
             <div className="crm-surface-card overflow-x-auto">

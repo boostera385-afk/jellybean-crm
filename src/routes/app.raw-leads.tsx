@@ -113,6 +113,7 @@ import {
   LeadEnrichmentPanel,
 } from "@/components/lead-enrichment-panel";
 import { RankedPeopleList } from "@/components/ranked-people-list";
+import { HEALTH_ROLES, LeadLookupHealthBanner } from "@/components/lead-lookup-health";
 import {
   useLeadEnrichment,
   useLeadEnrichmentStatuses,
@@ -646,6 +647,9 @@ function Page() {
         description="Live feed from your scraper extension. Stored in Supabase — shared across all your devices."
       />
       <PageBody className="!pt-5">
+        <LeadLookupHealthBanner
+          enabled={auth.roles.some((role) => (HEALTH_ROLES as readonly string[]).includes(role))}
+        />
         <RoleGate
           allow={["admin", "sub_admin", "scraping", "maturing", "acc_handler"]}
           current={auth.primaryRole}
@@ -2530,7 +2534,7 @@ function SmartPickNotice({
     );
   }
   const inBox = phoneDigits === result.phone.digits;
-  const sure = result.status === "active";
+  const sure = result.status === "active" || result.status === "verified";
   return (
     <div
       className={cn(
@@ -2719,6 +2723,31 @@ function LeadDetailDialog({
   }, [smart, entry.phone]);
   const phoneSource =
     lookupPhoneDigits && lookupPhoneDigits === phoneDigits ? AUTO_LOOKUP_PHONE_SOURCE : null;
+  // Match strength of a looked-up number in the phone box: Weak and Possible
+  // numbers ask for a confirmation before forwarding.
+  const lookupRow = useLeadEnrichment(entry.id, showLookup).data ?? null;
+  const lookupMatch = phoneSource ? matchLabelForNumber(lookupRow, leadFields, phoneDigits) : null;
+
+  async function confirmLookupMatch(): Promise<boolean> {
+    if (lookupMatch === "Weak") {
+      return confirmDialog({
+        title: "Weak lookup match",
+        description:
+          "This number belongs to a Weak match: probably a different person with the same name. Weak matches have had the most wrong numbers.\n\nForward anyway?",
+        confirmText: "Forward anyway",
+        tone: "destructive",
+      });
+    }
+    if (lookupMatch === "Possible") {
+      return confirmDialog({
+        title: "Possible lookup match",
+        description:
+          "This number belongs to a Possible match, not a Strong one. Check the name and city, and use Check line, before forwarding.\n\nForward this number?",
+        confirmText: "Forward",
+      });
+    }
+    return true;
+  }
 
   async function handleNotFound() {
     setBusy(true);
@@ -2746,6 +2775,7 @@ function LeadDetailDialog({
   }
   async function handleForward() {
     const p = phone.trim();
+    if (!(await confirmLookupMatch())) return;
     if (entry.duplicate_detected) {
       const reason = entry.duplicate_reason || "Same post ID already exists in the system.";
       const ok = await confirmDialog({

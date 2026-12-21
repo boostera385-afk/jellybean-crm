@@ -5,6 +5,10 @@
 
 import { rankPeople, type MatchLabel, type PastedPerson, type RankedPerson } from "./people-match";
 import { smartPick, type PickPhone, type PickStatus } from "./lookup-pick";
+import {
+  ACTIVE_CHECK_FAILURE_TEXT,
+  type ActiveCheckFailure,
+} from "../../supabase/functions/_shared/active-line-check";
 
 export type EnrichmentStatus =
   | "pending"
@@ -24,7 +28,16 @@ export type EnrichmentRow = {
   last_error: string | null;
   enriched_at: string | null;
   updated_at: string | null;
-} & Partial<SmartPickColumns>;
+} & Partial<SmartPickColumns> &
+  Partial<LookupSourceColumns>;
+
+/** Where the results came from (lead_lookup_robust_people_book migration). */
+export type LookupSourceColumns = {
+  source: "apify" | "people_book";
+  /** People TruePeopleSearch returned; 0 = nobody, null = not searched. */
+  people_found: number | null;
+  next_attempt_at: string | null;
+};
 
 /** The smart pick apify-webhook stores (lead_enrichment_smart_pick migration). */
 export type SmartPickColumns = {
@@ -44,10 +57,46 @@ export type LineCheckSummary = {
   active?: boolean | null;
   carrier?: string | null;
   skipped?: string[];
+  check_source?: "ipqs" | "veriphone" | "cs" | null;
+  check_error?: string | null;
 };
 
 /** The lookup gives up on a lead after this many failed tries (claim RPC rule). */
-export const MAX_LOOKUP_TRIES = 2;
+export const MAX_LOOKUP_TRIES = 3;
+
+/** CS verdict on a found number (lead_lookup_phone_verdicts). */
+export type PhoneVerdict = "verified" | "blocked";
+
+/** Why the active-line check did not run, in words, or null. */
+export function checkErrorText(lineCheck: LineCheckSummary | null | undefined): string | null {
+  const code = lineCheck?.check_error;
+  if (!code) return null;
+  return ACTIVE_CHECK_FAILURE_TEXT[code as ActiveCheckFailure] ?? "the active-line check failed";
+}
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/**
+ * How many people the search returned, and from where: "TruePeopleSearch: 3
+ * people found", "TruePeopleSearch: no one found", or the People Book
+ * equivalents. Null while nothing was searched.
+ */
+export function peopleFoundText(
+  row:
+    | (Pick<EnrichmentRow, "status" | "candidates"> & Partial<LookupSourceColumns>)
+    | null
+    | undefined,
+): string | null {
+  if (!row) return null;
+  const book = row.source === "people_book";
+  const where = book ? "People Book (an earlier search, nothing spent)" : "TruePeopleSearch";
+  if (row.status === "completed") {
+    const n = Math.max(row.people_found ?? 0, candidateCount(row));
+    return `${where}: ${plural(n, "person", "people")} found`;
+  }
+  if (row.status === "not_found") return `${where}: no one found for this name and place`;
+  return null;
+}
 
 /** Roles that can read the queue and start a lookup (RLS and batch-enricher). */
 export const LOOKUP_ROLES = ["admin", "sub_admin", "maturing"] as const;
@@ -122,7 +171,11 @@ export function enrichmentBadge(
     case "processing":
       return { label: "Looking up…", tone: "info" };
     case "completed": {
-      if (row.ready) return { label: "Ready: strong + active", tone: "success" };
+      if (row.ready) {
+        return row.line_check?.status === "verified"
+          ? { label: "Ready: strong + verified", tone: "success" }
+          : { label: "Ready: strong + active", tone: "success" };
+      }
       const status = row.smart_checked_at ? row.line_check?.status : undefined;
       if (row.best_match === "Strong" && (status === "none_active" || status === "no_mobile")) {
         return { label: "Strong, no active mobile", tone: "warning" };
@@ -160,8 +213,9 @@ export function enrichmentDetail(
     return reason ? `Not searched: ${reason}.` : "Not searched automatically.";
   }
   if (row.status === "failed") return row.last_error || "The lookup did not finish.";
-  if (row.status === "not_found")
-    return "The automatic lookup found nobody for this name and place.";
+  if (row.status === "pending" && row.last_error) {
+    return `Waiting to try again: ${row.last_error}.`;
+  }
   return null;
 }
 
@@ -262,6 +316,12 @@ export function lookupReplyMessage(
   if (status === "start_failed") {
     return { tone: "error", text: "The lookup service didn't start. Try again in a minute." };
   }
+  if (status === "deferred") {
+    return {
+      tone: "info",
+      text: "The lookup service is busy. The lead will be looked up in about 10 minutes.",
+    };
+  }
   const error = typeof b.error === "string" ? b.error : "";
   return { tone: "error", text: error || "Could not start the lookup." };
 }
@@ -340,8 +400,12 @@ export type NumberSourceFilter = (typeof NUMBER_SOURCE_FILTERS)[number];
 
 export type LeadLookupReport = {
   lookups: { total: number; found: number; noMatch: number; failed: number; waiting: number };
+  /** Lookups answered from the People Book (no new search). */
+  fromBook: number;
   forwarded: { autoLookup: number; other: number };
   outcomes: { autoLookup: Record<string, number>; other: Record<string, number> };
+  /** CS outcomes of looked-up numbers by match strength (Strong, Possible, Weak, Unknown). */
+  byStrength: Record<string, Record<string, number>>;
   byUser: { userId: string; name: string; autoLookup: number; other: number }[];
 };
 
@@ -373,8 +437,12 @@ export function parseLeadLookupReport(raw: unknown): LeadLookupReport {
       failed: lookups.failed ?? 0,
       waiting: (lookups.pending ?? 0) + (lookups.processing ?? 0),
     },
+    fromBook: num(r.from_book),
     forwarded: { autoLookup: forwarded.auto_lookup ?? 0, other: forwarded.other ?? 0 },
     outcomes: { autoLookup: counts(outcomes.auto_lookup), other: counts(outcomes.other) },
+    byStrength: Object.fromEntries(
+      Object.entries(obj(r.by_strength)).map(([label, statuses]) => [label, counts(statuses)]),
+    ),
     byUser: (Array.isArray(r.by_user) ? r.by_user : [])
       .map(obj)
       .filter((u) => typeof u.user_id === "string")
@@ -387,8 +455,120 @@ export function parseLeadLookupReport(raw: unknown): LeadLookupReport {
   };
 }
 
+/** CS outcomes that mean a good contact (interested, converted, follow-up). */
+export const GOOD_OUTCOMES = [
+  "cx_interested",
+  "interested",
+  "converted",
+  "closed_won",
+  "need_follow_up",
+  "follow_up",
+] as const;
+/** CS outcomes that mean the number was wrong (same list as the number verdicts). */
+export const BAD_NUMBER_OUTCOMES = [
+  "wrong_number",
+  "undeliver",
+  "wrong_person",
+  "wrong_lead",
+  "service_provider_himself",
+] as const;
+
+/** Forwarded, good and bad-number counts per match strength, Strong first. */
+export function strengthSummary(byStrength: LeadLookupReport["byStrength"]) {
+  const order = ["Strong", "Possible", "Weak", "Unknown"];
+  const sum = (s: Record<string, number>, keys: readonly string[]) =>
+    keys.reduce((n, k) => n + (s[k] ?? 0), 0);
+  return Object.entries(byStrength)
+    .map(([label, s]) => ({
+      label,
+      total: Object.values(s).reduce((a, b) => a + b, 0),
+      good: sum(s, GOOD_OUTCOMES),
+      bad: sum(s, BAD_NUMBER_OUTCOMES),
+    }))
+    .filter((r) => r.total > 0)
+    .sort((a, b) => {
+      const ia = order.indexOf(a.label);
+      const ib = order.indexOf(b.label);
+      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+    });
+}
+
 /** "12 (34.5%)" style share, or "0" when the total is zero. */
 export function shareText(value: number, total: number): string {
   if (!total) return String(value);
   return `${value.toLocaleString()} (${((value / total) * 100).toFixed(1)}%)`;
+}
+
+// ------------------------------------------------------------ health check
+
+export type LookupHealth = {
+  finishedLastHour: number;
+  failedLastHour: number;
+  activeRuns: number;
+  waiting: number;
+  oldestWaitingAt: string | null;
+  lastResultAt: string | null;
+  fromBook24h: number;
+  activeChecks24h: number;
+  checkErrors24h: Record<string, number>;
+  autoEnabled: boolean;
+};
+
+const isoOrNull = (value: unknown) =>
+  typeof value === "string" && !Number.isNaN(Date.parse(value)) ? value : null;
+
+/** The lead_lookup_health JSON, with every field safe. */
+export function parseLookupHealth(raw: unknown): LookupHealth {
+  const r = obj(raw);
+  return {
+    finishedLastHour: num(r.finished_last_hour),
+    failedLastHour: num(r.failed_last_hour),
+    activeRuns: num(r.active_runs),
+    waiting: num(r.waiting),
+    oldestWaitingAt: isoOrNull(r.oldest_waiting_at),
+    lastResultAt: isoOrNull(r.last_result_at),
+    fromBook24h: num(r.from_book_24h),
+    activeChecks24h: num(r.active_checks_24h),
+    checkErrors24h: counts(r.check_errors_24h),
+    autoEnabled: r.auto_enabled !== false,
+  };
+}
+
+/** A failure rate above this in the last hour is worth a warning (with 5+ lookups). */
+export const HEALTH_FAILURE_RATE = 0.2;
+/** No result for this long while leads wait means the lookup is stuck. */
+export const HEALTH_STUCK_MINUTES = 30;
+
+/** Plain-language problems for the admin banner; empty when all is well. */
+export function lookupHealthWarnings(h: LookupHealth, now: Date): string[] {
+  const out: string[] = [];
+  if (h.finishedLastHour >= 5 && h.failedLastHour / h.finishedLastHour > HEALTH_FAILURE_RATE) {
+    const pct = Math.round((h.failedLastHour / h.finishedLastHour) * 100);
+    out.push(
+      `${pct}% of automatic lookups failed in the last hour (${h.failedLastHour} of ${h.finishedLastHour}). The search site may be busy; failed leads are tried again later.`,
+    );
+  }
+  const waitingSince = h.oldestWaitingAt ? Date.parse(h.oldestWaitingAt) : null;
+  const lastResult = h.lastResultAt ? Date.parse(h.lastResultAt) : null;
+  const stuckMs = HEALTH_STUCK_MINUTES * 60_000;
+  if (
+    h.autoEnabled &&
+    h.waiting > 0 &&
+    waitingSince !== null &&
+    now.getTime() - waitingSince > stuckMs &&
+    (lastResult === null || now.getTime() - lastResult > stuckMs)
+  ) {
+    out.push(
+      `No automatic lookup results for over ${HEALTH_STUCK_MINUTES} minutes while ${h.waiting} lead${h.waiting === 1 ? " waits" : "s wait"}.`,
+    );
+  }
+  const errors = Object.entries(h.checkErrors24h).sort((a, b) => b[1] - a[1]);
+  if (errors.length && h.activeChecks24h === 0) {
+    const [code, n] = errors[0];
+    const text = ACTIVE_CHECK_FAILURE_TEXT[code as ActiveCheckFailure] ?? code;
+    out.push(
+      `The active-line check is not working: ${text} (${n} lead${n === 1 ? "" : "s"} today). Strong matches can't become Ready until it is fixed.`,
+    );
+  }
+  return out;
 }

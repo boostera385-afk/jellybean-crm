@@ -294,10 +294,50 @@ found.
      was already done, so it costs nothing again. Typing or picking another
      number is never overwritten. **Nothing is forwarded automatically:** read
      the post and press Forward.
-5. A failed lookup is retried once. **Look up again** in the box starts a new
-   one at once (admin, sub_admin and maturing).
-6. Clicking a found number fills the phone box. When that number is forwarded,
-   the lead's **Phone Source** is set to _Automatic lookup_.
+5. **Retries with a wait.** A failed lookup is tried up to 3 times: 10, 30
+   then 60 minutes apart. When Apify or the site is busy (HTTP 402, 429, 5xx
+   or no answer) the run doesn't start; the leads go back to the queue for 10
+   minutes and no try is spent. At most 2 runs are under way at once (secret
+   `ENRICHMENT_MAX_RUNS`), so runs no longer pile up and get us blocked. A run
+   that times out keeps the people it already found; only the leads it never
+   answered are tried again. **Look up again** in the box starts a new one at
+   once and resets the tries (admin, sub_admin and maturing).
+6. **How many people.** The box says how many people TruePeopleSearch
+   returned ("TruePeopleSearch: 3 people found"), and says plainly when there
+   were none ("TruePeopleSearch: no one found for this name and place").
+7. **People Book.** Every search (name + city + state) and the people it found
+   are kept in `public.people_book`. When the same person posts again, the
+   lookup is answered from the book at once: no Apify run, no cost. The box
+   then says "People Book (an earlier search, nothing spent)". People found
+   are reused for 90 days, "no one found" for 14 days, then searched again.
+   **Look up again** always searches afresh. Searches unused for 12 months
+   are deleted nightly. The book is service-role only: there is no screen to
+   browse or export it.
+8. **Verified and bad numbers.** CS results teach the lookup. A number CS
+   reached a customer on in the last 12 months (interested, not interested,
+   follow-up, already got someone...) shows a **Verified** chip and is picked
+   first, with no check needed; such a Strong lead shows **Ready: strong +
+   verified**. A number whose latest CS result was wrong number,
+   undeliverable, wrong person, wrong lead or service provider shows **CS: bad
+   number** and is never picked.
+9. **Active-line check problems are shown.** When IPQualityScore can't answer
+   (key not set, key rejected, monthly limit used, service down), the reason is
+   saved on the lead and shown in the box, and Veriphone gives the line type
+   instead (its own cap: `VERIPHONE_AUTO_MONTHLY_LIMIT`, default 600 a month),
+   so a landline is still never picked. Veriphone can't say a line is active,
+   so those leads are not Ready.
+10. **Weak and Possible numbers ask first.** Forwarding a looked-up number from
+    a Weak or Possible match asks for a confirmation. A box with only Weak
+    matches says to search by hand.
+11. **Ready leads are claimed first,** right after leads that already have a
+    phone.
+12. **Health.** Admins and sub-admins see a banner on Raw Leads when over 20%
+    of the last hour's lookups failed, no results came for 30 minutes while
+    leads wait, or the active-line check has failed all day. Settings shows
+    the same figures, and Reports shows the CS results of looked-up numbers by
+    match strength and how many lookups the People Book answered.
+13. Clicking a found number fills the phone box. When that number is forwarded,
+    the lead's **Phone Source** is set to _Automatic lookup_.
 
 Rules:
 
@@ -369,6 +409,19 @@ Ranked by expected time saved; none built yet. Smaller claim batches and a
 - Active-line check: Edge Function `supabase/functions/ipqs-check`, helpers in
   `supabase/functions/_shared/ipqs.ts`. The key is part of the request URL, so
   the URL is never logged.
+- Reliability, People Book and verdicts:
+  `supabase/migrations/20261221120000_lead_lookup_robust_people_book.sql`
+  - `claim_leads_for_enrichment(batch_size, max_runs)`: back-off
+    (`next_attempt_at`), 3 tries, run cap, advisory lock.
+  - `public.people_book` with `people_book_save` / `people_book_touch`
+    (service role only) and the nightly `people-book-cleanup` job.
+  - `lead_lookup_number_verdicts` (service role), `lead_lookup_phone_verdicts`
+    (Lead Details chips), `lead_lookup_health` (admin banner),
+    `report_lead_lookup` by match strength.
+  - Shared code: `supabase/functions/_shared/smart-pick-run.ts` (smart pick for
+    both functions), `line-type-check.ts` (Veriphone fallback),
+    `enrichment-db.ts` (the queries). Backfill:
+    `scripts/backfill-people-book.ts`.
 - Paste helper: `src/lib/people-match.ts`. Capture clean-up:
   `src/lib/capture-cleanup.ts`, used by `src/lib/nextdoor-leads-webhook.ts`.
 - Optional Chrome extension: `integrations/chrome-extension/Maturing/`. Its
