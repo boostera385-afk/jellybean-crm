@@ -3,6 +3,11 @@
 Captures Nextdoor posts and sends them to the CRM at
 `/api/public/nextdoor-leads` (see `JellyJar/CRM_WEBHOOK_CONTRACT.md`).
 
+JellyJar is **not** on the Chrome Web Store. It runs as an **unpacked**
+extension inside each Incogniton browser profile, loaded from a folder on the
+PC. So it never updates by itself: every profile has to be updated by hand
+when a new version is released (see below).
+
 ## Searches and keywords come from the CRM
 
 Admins edit what the extension searches in **Browser Profiles → Extension
@@ -27,12 +32,96 @@ In this repository `crm-config.js` is `null`, so a copy loaded straight from
 here uses the built-in searches and keyword lists (`background.js`,
 `defaults.js`, `include-defaults.js`).
 
-## Releasing a new version
+## Before a run: two fields in the popup
 
-1. Raise `version` in `JellyJar/manifest.json`.
-2. Zip the `JellyJar` folder (the zip must contain `JellyJar/manifest.json`).
-3. Upload it to Supabase Storage as `crm-downloads/JellyJar.zip`,
-   replacing the old file.
+A run will not start until both are filled in, in every profile:
 
-Load it in Chrome from `chrome://extensions` → Developer mode → Load unpacked
-(or Reload on an existing copy).
+| Field                       | What to type                                                            | Why                                                                              |
+| --------------------------- | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| **Incogniton profile name** | The profile's name **exactly** as in Incogniton and on Browser Profiles | Browser Profiles shows each profile's JellyJar version by this name (from 7.5.0) |
+| **Account area**            | The city this profile searches, like `Austin, TX`                       | The automatic lookup uses it to find the poster's city (from 7.4.0)              |
+
+Both are saved inside the profile and survive a Reload.
+
+## Which version each profile runs
+
+From 7.5.0 JellyJar sends its version, profile name and Account area with
+every request. **Browser Profiles** shows, per profile:
+
+- a **JellyJar** column: `v7.5.0` (green), `v7.5.0 · update to v7.6.0` or
+  `Older than 7.5.0` (amber), or **Not reporting** (grey: no capture in 7
+  days, or the name typed in JellyJar doesn't match the profile name);
+- when it was last seen and how many posts it captured today;
+- a **JellyJar to update** tab listing the profiles that need an update.
+
+"Latest" is the version in `JellyJar/manifest.json` of the deployed CRM, so
+release the zip (below) before merging a version bump, or every profile shows
+as out of date. Reports are stored in `public.extension_heartbeats`
+(migration `20261222120000_extension_heartbeats.sql`).
+
+## Updating JellyJar in the Incogniton profiles
+
+Chrome remembers an unpacked extension **by its folder path**. Its saved
+settings (Incogniton profile name, Account area, popup edits) belong to that
+path. So the rule is: **same folder, new files, press Reload. Never Remove.**
+
+### First time on a PC: one fixed folder
+
+1. Make one folder for JellyJar, for example `C:\JellyJar\`.
+2. In Browser Profiles press **Extension** and unzip the download there, so
+   you have `C:\JellyJar\JellyJar\manifest.json`.
+3. In each Incogniton profile: open `chrome://extensions`, turn on
+   **Developer mode**, press **Load unpacked** and pick
+   `C:\JellyJar\JellyJar`.
+4. Open the JellyJar popup and fill in **Incogniton profile name** and
+   **Account area**.
+
+A profile that already loads JellyJar from another folder can keep it: just
+update that folder instead (its path shows on the JellyJar card under
+"Loaded from"). Moving a profile to a new folder loses its saved fields.
+
+### Every update
+
+1. **Close all Incogniton profiles** on the PC.
+2. In Browser Profiles press **Extension** to download the new version (it
+   carries the team's current searches and keywords).
+3. Unzip it and **replace the files** in the same folder
+   (`C:\JellyJar\JellyJar`). Keep the folder path and name.
+4. Open **one** profile, go to `chrome://extensions`, and press **Reload**
+   (the round arrow) on the JellyJar card. Do **not** press Remove.
+5. Check the card shows the new version, then open the popup: the profile
+   name and Account area should still be there.
+6. Start a run and check new leads arrive in Raw Leads, and the profile turns
+   green in the **JellyJar** column of Browser Profiles.
+7. Repeat steps 4 to 6 in every other profile on the PC. Each Incogniton
+   profile is its own browser, so each one needs its own Reload.
+
+If Incogniton dropped the extension from a profile (some setups don't keep
+unpacked extensions), use **Load unpacked** again on the **same** folder: the
+path is the same, so it is the same extension and the saved fields come back.
+
+### When something looks wrong
+
+| You see                                   | Do this                                                                                     |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------- |
+| "Add the Incogniton profile name…"        | Type the name exactly as in Incogniton, then Start again.                                   |
+| "Add the Account area…"                   | Type the city this profile searches, like `Austin, TX`.                                     |
+| Two JellyJar cards                        | One was loaded from another folder. Keep the one under your fixed folder, remove the other. |
+| Profile still "Not reporting" after a run | The popup name doesn't match Browser Profiles. Fix the spelling in the popup.               |
+| Card shows an old version after Reload    | The files weren't replaced in the folder this card loads from. Check "Loaded from".         |
+
+## Releasing a new version (admin)
+
+1. Raise `version` in `JellyJar/manifest.json`, and merge it once the zip is
+   uploaded (the CRM compares profiles with this version).
+2. Zip the `JellyJar` folder so the zip contains `JellyJar/manifest.json` at
+   the top, with forward slashes in the paths (the CRM rewrites
+   `JellyJar/crm-config.js` inside it). About 0.6 MB; a much bigger file
+   usually means a zip inside a zip or extra folders.
+3. Upload it to Supabase Storage as `crm-downloads/JellyJar.zip`, replacing the
+   old file.
+4. **Check what is served**: press **Extension** in Browser Profiles, open the
+   zip and check the version in `JellyJar/manifest.json`. The bucket has
+   Storage Object Versioning (Public Alpha) on, and its version list in the
+   dashboard has shown copies that were not the file being served.
+5. Update every profile (above).

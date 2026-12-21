@@ -49,19 +49,34 @@ function query(table: string) {
   return builder;
 }
 
+const rpcCalls: { fn: string; args: Record<string, unknown> }[] = [];
+let rpcFails = false;
+
 vi.mock("@/integrations/supabase/client.server", () => ({
-  supabaseAdmin: { from: (table: string) => query(table) },
+  supabaseAdmin: {
+    from: (table: string) => query(table),
+    rpc: async (fn: string, args: Record<string, unknown>) => {
+      if (rpcFails) throw new Error("db down");
+      rpcCalls.push({ fn, args });
+      return { data: null, error: null };
+    },
+  },
 }));
 
 const { captureSource, handleNextdoorLeadsPost } = await import("./nextdoor-leads-webhook");
 const { extractPostPhone } = await import("./post-phone");
 
-function post(rows: Array<Record<string, unknown>>) {
+function post(rows: Array<Record<string, unknown>>, extra: Record<string, unknown> = {}) {
   return handleNextdoorLeadsPost(
     new Request("https://crm.test/api/public/nextdoor-leads", {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Webhook-Secret": "s3cret" },
-      body: JSON.stringify({ schemaVersion: "2026-04-08.nd.v1", action: "append_rows", rows }),
+      body: JSON.stringify({
+        schemaVersion: "2026-04-08.nd.v1",
+        action: "append_rows",
+        rows,
+        ...extra,
+      }),
     }),
   );
 }
@@ -76,6 +91,8 @@ const row = (postId: string) => ({
 describe("nextdoor leads webhook", () => {
   beforeEach(() => {
     calls.length = 0;
+    rpcCalls.length = 0;
+    rpcFails = false;
     existingRaw = [];
     earlierProfilePhones = [];
     process.env.NEXTDOOR_WEBHOOK_SECRET = "s3cret";
@@ -144,5 +161,35 @@ describe("nextdoor leads webhook", () => {
     expect(stored[0].phone).toBe("(214) 555-0100");
     expect(stored[0].data["Phone Source"]).toBe("Earlier lead, same profile");
     expect(stored[1].phone).toBeNull();
+  });
+
+  it("records which JellyJar the profile runs", async () => {
+    await post([row("GGG"), row("HHH")], {
+      client: { extensionVersion: "7.5.0", incogAccount: "Austin 12", accountArea: "Austin, TX" },
+    });
+    expect(rpcCalls).toEqual([
+      {
+        fn: "record_extension_heartbeat",
+        args: {
+          p_incog_account: "Austin 12",
+          p_version: "7.5.0",
+          p_account_area: "Austin, TX",
+          p_captures: 2,
+        },
+      },
+    ]);
+  });
+
+  it("names an older build's profile from its rows, version unknown", async () => {
+    await post([{ ...row("III"), incogAccount: "Dallas 3" }]);
+    expect(rpcCalls[0].args).toMatchObject({ p_incog_account: "Dallas 3", p_version: null });
+  });
+
+  it("still stores the leads when the report can't be saved", async () => {
+    rpcFails = true;
+    const res = await post([row("JJJ")], {
+      client: { incogAccount: "A", extensionVersion: "7.5.0" },
+    });
+    expect((await res.json()).acceptedIds).toEqual(["client-JJJ"]);
   });
 });

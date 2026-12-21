@@ -58,6 +58,13 @@ import { launchIncognitonProfile } from "@/lib/incogniton";
 import { pktDayKey, pktNextMidnight, pktTodayKey } from "@/lib/timezone";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
+  accountKey,
+  type HeartbeatRow,
+  jellyJarStatus,
+  jellyJarSummary,
+  LATEST_JELLYJAR_VERSION,
+} from "@/lib/extension-heartbeat";
+import {
   Dialog,
   DialogContent,
   DialogHeader,
@@ -90,6 +97,7 @@ type ProfileView =
   | "second"
   | "other"
   | "launched_today"
+  | "jellyjar_update"
   | "groups"
   | "performance";
 type PerformancePreset = "today" | "week" | "month" | "custom";
@@ -283,6 +291,36 @@ function Inner() {
     [profiles.data],
   );
 
+  // Which JellyJar each profile runs, from the webhook's reports, by name.
+  const heartbeats = useQuery({
+    queryKey: ["extension_heartbeats"],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("extension_heartbeats")
+        .select(
+          "account_key, incog_account, extension_version, account_area, last_seen_at, last_capture_at, captures_day, captures_today",
+        );
+      if (error) throw error;
+      return new Map(
+        ((data ?? []) as unknown as HeartbeatRow[]).map((h) => [h.account_key, h] as const),
+      );
+    },
+    staleTime: 60_000,
+    refetchInterval: 5 * 60_000,
+  });
+  const jellyJarOf = useMemo(() => {
+    const now = new Date();
+    const map = heartbeats.data;
+    return (p: Profile) => {
+      const hb = map?.get(accountKey(p.profile_name)) ?? null;
+      return { hb, ...jellyJarStatus(hb, now) };
+    };
+  }, [heartbeats.data]);
+  const jellyJarCounts = useMemo(
+    () => jellyJarSummary((profiles.data ?? []).map((p) => jellyJarOf(p).status)),
+    [jellyJarOf, profiles.data],
+  );
+
   const filtered = useMemo(() => {
     if (profileView === "performance") return [];
     const q = query.trim().toLowerCase();
@@ -299,6 +337,7 @@ function Inner() {
       if (profileView === "launched_today" && pktDayKey(p.last_launched_at) !== todayKey) {
         return false;
       }
+      if (profileView === "jellyjar_update" && jellyJarOf(p).status !== "outdated") return false;
       if (!q) return true;
       return (
         p.profile_name.toLowerCase().includes(q) ||
@@ -307,7 +346,7 @@ function Inner() {
       );
     });
     return [...list].sort((a, b) => compareProfiles(a, b, profileSort));
-  }, [addedDateFilter, profileSort, profileView, profiles.data, query, todayKey]);
+  }, [addedDateFilter, jellyJarOf, profileSort, profileView, profiles.data, query, todayKey]);
 
   const profileCounts = useMemo(() => {
     const all = profiles.data ?? [];
@@ -709,6 +748,13 @@ function Inner() {
               {profileCounts.launchedToday}
             </span>
           </TabsTrigger>
+          <TabsTrigger value="jellyjar_update" className="gap-2">
+            <RefreshCw className="h-3.5 w-3.5 text-amber-600" />
+            JellyJar to update
+            <span className="rounded-full bg-amber-500/10 px-1.5 py-0.5 text-[10px] tabular-nums text-amber-700 dark:text-amber-300">
+              {jellyJarCounts.outdated}
+            </span>
+          </TabsTrigger>
           <TabsTrigger value="groups" className="gap-2">
             <Layers className="h-3.5 w-3.5 text-primary" />
             Groups
@@ -723,6 +769,17 @@ function Inner() {
         </TabsList>
       </Tabs>
 
+      {profileView !== "performance" && profileView !== "groups" && heartbeats.data && (
+        <p className="text-[12px] text-muted-foreground">
+          JellyJar: {jellyJarCounts.current} on v{LATEST_JELLYJAR_VERSION} ·{" "}
+          <span className={cn(jellyJarCounts.outdated > 0 && "text-amber-700 dark:text-amber-300")}>
+            {jellyJarCounts.outdated} out of date
+          </span>{" "}
+          · {jellyJarCounts.not_reporting} not reporting (no capture in 7 days, or the profile name
+          in JellyJar doesn&apos;t match this page)
+        </p>
+      )}
+
       {profileView === "performance" ? (
         <ProfilePerformance todayKey={todayKey} />
       ) : profileView === "groups" ? (
@@ -733,7 +790,7 @@ function Inner() {
         />
       ) : (
         <div className="bg-card border rounded-lg overflow-x-auto">
-          <table className="crm-table min-w-[1220px]">
+          <table className="crm-table min-w-[1340px]">
             <thead>
               <tr>
                 <th className="w-10">
@@ -800,6 +857,7 @@ function Inner() {
                     onClick={() => toggleProfileSort("last_launched")}
                   />
                 </th>
+                <th>JellyJar</th>
                 <th>Priority</th>
                 <th>Status</th>
                 <th>Notes</th>
@@ -809,22 +867,24 @@ function Inner() {
             <tbody>
               {profiles.isLoading && !profiles.data && (
                 <tr>
-                  <td colSpan={12} className="text-center py-6 text-muted-foreground">
+                  <td colSpan={13} className="text-center py-6 text-muted-foreground">
                     Loading…
                   </td>
                 </tr>
               )}
               {!profiles.isLoading && filtered.length === 0 && (
                 <tr>
-                  <td colSpan={12} className="text-center py-10 text-muted-foreground">
+                  <td colSpan={13} className="text-center py-10 text-muted-foreground">
                     <Globe className="h-5 w-5 inline mr-2 opacity-50" />
                     {profileView === "all"
                       ? "No browser profiles found."
-                      : profileView === "launched_today"
-                        ? "No profiles launched today."
-                        : profileView === "other"
-                          ? "No accounts without a priority."
-                          : `No ${profileView === "first" ? "1st" : "2nd"} Priority profiles.`}
+                      : profileView === "jellyjar_update"
+                        ? "Every reporting profile runs the latest JellyJar."
+                        : profileView === "launched_today"
+                          ? "No profiles launched today."
+                          : profileView === "other"
+                            ? "No accounts without a priority."
+                            : `No ${profileView === "first" ? "1st" : "2nd"} Priority profiles.`}
                   </td>
                 </tr>
               )}
@@ -896,6 +956,42 @@ function Inner() {
                           Never launched
                         </span>
                       )}
+                    </td>
+                    <td className="whitespace-nowrap">
+                      {(() => {
+                        const jj = jellyJarOf(p);
+                        return (
+                          <div className="flex flex-col gap-0.5">
+                            <span
+                              className={cn(
+                                "text-[10.5px] px-2 py-0.5 rounded-full border w-fit",
+                                jj.status === "current" &&
+                                  "bg-success/10 text-success border-success/30",
+                                jj.status === "outdated" &&
+                                  "bg-amber-500/10 text-amber-700 border-amber-400/40 dark:text-amber-300",
+                                jj.status === "not_reporting" &&
+                                  "bg-muted text-muted-foreground border-border",
+                              )}
+                            >
+                              {jj.label}
+                            </span>
+                            {jj.hb && (
+                              <span className="text-[10px] text-muted-foreground pl-0.5">
+                                Seen{" "}
+                                {new Date(jj.hb.last_seen_at).toLocaleString(undefined, {
+                                  month: "short",
+                                  day: "numeric",
+                                  hour: "2-digit",
+                                  minute: "2-digit",
+                                })}
+                                {jj.hb.captures_day === todayKey && jj.hb.captures_today > 0
+                                  ? ` · ${jj.hb.captures_today} today`
+                                  : ""}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </td>
                     <td className="min-w-[145px]">
                       <Select
