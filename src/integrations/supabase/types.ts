@@ -933,6 +933,42 @@ export type Database = {
           },
         ]
       }
+      extension_heartbeats: {
+        Row: {
+          account_area: string | null
+          account_key: string
+          captures_day: string | null
+          captures_today: number
+          extension_version: string | null
+          first_seen_at: string
+          incog_account: string
+          last_capture_at: string | null
+          last_seen_at: string
+        }
+        Insert: {
+          account_area?: string | null
+          account_key: string
+          captures_day?: string | null
+          captures_today?: number
+          extension_version?: string | null
+          first_seen_at?: string
+          incog_account: string
+          last_capture_at?: string | null
+          last_seen_at?: string
+        }
+        Update: {
+          account_area?: string | null
+          account_key?: string
+          captures_day?: string | null
+          captures_today?: number
+          extension_version?: string | null
+          first_seen_at?: string
+          incog_account?: string
+          last_capture_at?: string | null
+          last_seen_at?: string
+        }
+        Relationships: []
+      }
       extension_settings: {
         Row: {
           exclude_keywords: string[]
@@ -2671,6 +2707,15 @@ export type Database = {
       }
       people_book_save: { Args: { p_entries: Json }; Returns: number }
       people_book_touch: { Args: { p_keys: string[] }; Returns: number }
+      record_extension_heartbeat: {
+        Args: {
+          p_account_area: string | null
+          p_captures?: number
+          p_incog_account: string
+          p_version: string | null
+        }
+        Returns: undefined
+      }
       lead_ai_phone_is_unique: {
         Args: { p_lead_id: string; p_phone: string }
         Returns: boolean
