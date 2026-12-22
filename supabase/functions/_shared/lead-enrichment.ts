@@ -22,8 +22,9 @@ import { usPhoneProblem } from "./phone-validity.ts";
 
 export const APIFY_API = "https://api.apify.com/v2";
 /**
- * Leads per Apify run. The Actor is fixed at 128 MB, so more leads in a run make
- * it slow: about 1 minute for one lead, and the 10-minute limit for three or more.
+ * Leads per Apify run. On Apify's free plan the Actor loads about 3 pages a
+ * minute for all runs together, so grouping leads saves no time, and runs of
+ * several leads reach the 10-minute limit. A paid plan removes the slowdown.
  */
 export const DEFAULT_BATCH_SIZE = 1;
 export const MAX_MANUAL_LEADS = 50;

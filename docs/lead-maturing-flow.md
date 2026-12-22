@@ -281,8 +281,9 @@ found.
    No leads are never looked up.
 2. Every 2 minutes the queued leads fill the free places: up to 4 Apify runs at
    once (secret `ENRICHMENT_MAX_RUNS`), with 1 lead in each (secret
-   `ENRICHMENT_BATCH_SIZE`). The Actor's memory is fixed at 128 MB by its
-   author, so several leads in one run are slow. Each is searched as
+   `ENRICHMENT_BATCH_SIZE`). On Apify's free plan the Actor loads only about 3
+   pages a minute, all runs together (about 60 leads an hour), and runs of
+   several leads can time out. Only a paid Apify plan is faster. Each is searched as
    "First Last, City, ST" (the same name and place as the Search button).
    Leads that cannot be searched are marked **Not searched**: one-word names,
    last initial only, business names, or no city or state.
