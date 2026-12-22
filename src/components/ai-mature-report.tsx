@@ -48,6 +48,9 @@ export function AiMatureReportSection({
         { label: "Team, Strong lookups", data: r.teamStrong },
         { label: "Team, all forwards", data: r.team },
         { label: "Left for team, then forwarded", data: r.leftForTeam.outcomes },
+        ...(r.backlog.forwarded > 0
+          ? [{ label: "Old leads sent by the bot (not in the trial)", data: r.backlog }]
+          : []),
       ]
     : [];
   const statuses = r

@@ -172,9 +172,11 @@ export function enrichmentBadge(
       return { label: "Looking up…", tone: "info" };
     case "completed": {
       if (row.ready) {
-        return row.line_check?.status === "verified"
-          ? { label: "Ready: strong + verified", tone: "success" }
-          : { label: "Ready: strong + active", tone: "success" };
+        // "active" only when the active-line check really said so.
+        const checked = row.line_check?.status;
+        if (checked === "verified") return { label: "Ready: strong + verified", tone: "success" };
+        if (checked === "active") return { label: "Ready: strong + active", tone: "success" };
+        return { label: "Ready: strong + wireless", tone: "success" };
       }
       const status = row.smart_checked_at ? row.line_check?.status : undefined;
       if (row.best_match === "Strong" && (status === "none_active" || status === "no_mobile")) {
@@ -265,6 +267,25 @@ export function smartPickPhones(
     return { person: { ...person, label: "Strong" }, phones: phone ? [phone] : [] };
   }
   return smartPick(ranked);
+}
+
+/** What to say before a lead is closed as "Number not found". */
+export type NotFoundWarning = { kind: "number"; phone: PickPhone } | { kind: "running" };
+
+/**
+ * A usable Strong number, or a lookup still running, that the operator should
+ * see before closing the lead as "Number not found". Null when there is neither.
+ */
+export function notFoundWarning(
+  row:
+    | (Pick<EnrichmentRow, "status" | "candidates"> & Partial<SmartPickColumns>)
+    | null
+    | undefined,
+  lead: LeadFields,
+): NotFoundWarning | null {
+  if (row?.status === "pending" || row?.status === "processing") return { kind: "running" };
+  const phone = smartPickPhones(row, lead)?.phones[0];
+  return phone ? { kind: "number", phone } : null;
 }
 
 /** Reasons the smart pick stored, as text. */

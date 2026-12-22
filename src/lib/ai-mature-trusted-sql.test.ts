@@ -1,0 +1,327 @@
+import { PGlite } from "@electric-sql/pglite";
+import { readFileSync, readdirSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+/**
+ * ai_mature_trusted_numbers: confirmed numbers, queued old leads, Ready without
+ * VoIP and "Assign N to me". Runs the real migrations on an in-memory Postgres,
+ * with the real name, place and CS status helpers.
+ */
+
+const BOT = "10000000-0000-4000-8000-000000000001";
+const ADMIN = "10000000-0000-4000-8000-000000000002";
+const raw = (n: number) => `20000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const EARLIER = "Earlier lead, same name and place";
+
+function migration(name: string) {
+  const files = readdirSync("supabase/migrations").filter((f) => f.endsWith(`_${name}.sql`));
+  expect(files).toHaveLength(1);
+  return readFileSync(`supabase/migrations/${files[0]}`, "utf8");
+}
+function sqlFunction(source: string, name: string) {
+  const start = source.indexOf(`CREATE OR REPLACE FUNCTION ${name}(`);
+  expect(start).toBeGreaterThan(-1);
+  return source.slice(start, source.indexOf("\n$$;", start) + 4);
+}
+
+const BASE = `
+  CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
+  CREATE SCHEMA auth; CREATE SCHEMA private;
+  CREATE TABLE public.test_user(id uuid);
+  CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql AS $$ SELECT id FROM public.test_user LIMIT 1 $$;
+  CREATE FUNCTION public.current_user_has_role_text(_role text) RETURNS boolean LANGUAGE sql AS
+    $$ SELECT _role = 'admin' AND auth.uid() = '${ADMIN}' $$;
+  CREATE FUNCTION private.us_phone_digits(p_value text) RETURNS text LANGUAGE sql IMMUTABLE AS $$
+    SELECT CASE WHEN length(d) = 10 THEN d WHEN length(d) = 11 AND left(d, 1) = '1' THEN substr(d, 2) END
+      FROM (SELECT regexp_replace(coalesce(p_value, ''), '\\D', '', 'g') AS d) x $$;
+  CREATE FUNCTION public.lead_ai_phone(p text) RETURNS text LANGUAGE sql IMMUTABLE AS
+    $$ SELECT '+1' || private.us_phone_digits(p) $$;
+  CREATE TABLE public.shared_state(key text PRIMARY KEY, value jsonb NOT NULL,
+    updated_at timestamptz, updated_by uuid);
+  CREATE TABLE public.profiles(user_id uuid PRIMARY KEY, full_name text, email text);
+  CREATE TABLE public.raw_lead_cache(
+    id uuid PRIMARY KEY, row_key text, data jsonb NOT NULL DEFAULT '{}', lead text, phone text,
+    category text, lead_link text, assigned_to uuid, assigned_myself_at timestamptz,
+    categorized_by uuid, categorized_at timestamptz, duplicate_detected boolean,
+    canonical_post_id text, canonical_lead_link text, captured_at timestamptz DEFAULT now(),
+    created_at timestamptz NOT NULL DEFAULT now());
+  CREATE TABLE public.lead_enrichments(
+    raw_lead_cache_id uuid PRIMARY KEY, status text NOT NULL DEFAULT 'completed',
+    enriched_at timestamptz DEFAULT now(), best_match text, best_phone text, line_check jsonb,
+    people_found integer, candidates jsonb NOT NULL DEFAULT '[]',
+    created_at timestamptz NOT NULL DEFAULT now());
+  CREATE TABLE public.qualified_leads(
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(), customer_name text NOT NULL,
+    customer_number text NOT NULL, customer_number_2 text, extra_numbers text[], post_text text,
+    context text, service text, pass_it_to text, reference text, sub_area text, main_area text,
+    original_lead_link text, canonical_post_id text, canonical_lead_link text,
+    raw_lead_cache_id uuid, assigned_by uuid, created_by uuid, cs_status text DEFAULT 'new',
+    is_landline boolean, is_important boolean, pinned_important boolean,
+    submitted_by_role text, lookup_match text, number_source text, quo_first_reply_at timestamptz,
+    created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now());
+  CREATE TABLE public.activity_logs(id serial, actor_id uuid, actor_name text, actor_role text,
+    action text, entity_type text, entity_id uuid, metadata jsonb);
+  INSERT INTO public.profiles VALUES ('${BOT}', 'Bot', 'aimature@gmail.com'), ('${ADMIN}', 'Admin', 'a@example.com');
+  INSERT INTO public.test_user VALUES ('${ADMIN}');
+  INSERT INTO public.shared_state VALUES ('lead_enrichment_settings', '{"autoEnabled": true}');
+`;
+
+let db: PGlite;
+const exec = (sql: string) => db.exec(sql);
+const one = async <T>(sql: string) => (await db.query<T>(sql)).rows[0];
+
+type LeadOptions = {
+  category?: string;
+  phone?: string;
+  source?: string;
+  match?: string;
+  best?: string;
+  found?: string;
+  line?: Record<string, unknown>;
+  status?: string;
+  lookup?: boolean;
+};
+const text = (v: string | undefined) => (v === undefined ? "NULL" : `'${v}'`);
+async function addLead(n: number, o: LeadOptions = {}) {
+  const data = JSON.stringify({
+    "Account Name": "Jane Doe",
+    "Post Text": "Dryer broken",
+    "Account Area": "Austin, TX",
+    "Sub Area / Neighborhood": "Hyde Park",
+    ...(o.source ? { "Phone Source": o.source } : {}),
+  });
+  await exec(`INSERT INTO public.raw_lead_cache(id, row_key, data, lead, phone, category, canonical_post_id)
+    VALUES ('${raw(n)}', 'rk${n}', '${data}', 'yes', ${text(o.phone)}, ${text(o.category)}, 'post${n}')`);
+  if (o.lookup === false) return;
+  const digits = o.found ?? o.best;
+  const candidates = digits ? [{ name: "Jane Doe", phones: [{ digits }] }] : [];
+  await exec(`INSERT INTO public.lead_enrichments(raw_lead_cache_id, status, best_match, best_phone, line_check, candidates)
+    VALUES ('${raw(n)}', '${o.status ?? "completed"}', ${text(o.match)}, ${text(o.best)},
+      '${JSON.stringify(o.line ?? { status: "unchecked", kind: "Wireless" })}', '${JSON.stringify(candidates)}')`);
+}
+/** An earlier CS lead for the number, a month ago. */
+const history = (
+  phone: string,
+  status: string,
+  o: { name?: string; area?: string; replied?: boolean; age?: string } = {},
+) =>
+  exec(`INSERT INTO public.qualified_leads(customer_name, customer_number, sub_area, cs_status,
+      quo_first_reply_at, created_at, updated_at)
+    VALUES ('${o.name ?? "Jane  DOE"}', '${phone}', '${o.area ?? "Austin, TX"}', '${status}',
+      ${o.replied ? "now()" : "NULL"}, now() - interval '${o.age ?? "30 days"}', now() - interval '${o.age ?? "30 days"}')`);
+const trusted = async (n: number) =>
+  (await one<{ t: string | null }>(`SELECT private.ai_mature_trusted_phone('${raw(n)}') AS t`)).t;
+const candidates = async () =>
+  (
+    await db.query<{ id: string; source: string; trusted_phone: string | null }>(
+      `SELECT raw_lead_cache_id AS id, source, trusted_phone FROM public.ai_mature_candidates(10)`,
+    )
+  ).rows;
+const forward = async (n: number, phone: string) =>
+  (
+    await one<{ r: Record<string, unknown> }>(
+      `SELECT public.ai_mature_forward('${raw(n)}', '${phone}', 'Appliance Repair', 'Needs a dryer repaired.', '{}') AS r`,
+    )
+  ).r;
+const queue = async (kind: string, limit: number, dryRun: boolean) =>
+  (
+    await one<{ r: Record<string, unknown> }>(
+      `SELECT public.ai_mature_queue_backlog('${kind}', ${limit}, ${dryRun}) AS r`,
+    )
+  ).r;
+
+beforeEach(async () => {
+  db = new PGlite();
+  await exec(BASE);
+  const known = migration("raw_lead_known_phone_and_city");
+  const robust = migration("lead_lookup_robust_people_book");
+  await exec(sqlFunction(known, "private.raw_lead_name_key"));
+  await exec(sqlFunction(known, "private.raw_lead_place_key"));
+  await exec(sqlFunction(robust, "private.cs_status_reached"));
+  await exec(sqlFunction(robust, "private.cs_status_bad_number"));
+  await exec(migration("ai_mature_bot"));
+  await exec(migration("ai_mature_trusted_numbers"));
+  await exec(`SELECT public.set_ai_mature_bot(true, 1)`);
+});
+
+afterEach(async () => {
+  await db?.close();
+});
+
+describe("ai_mature_trusted_phone", () => {
+  const P = "5124420101";
+
+  it("trusts a number the same person answered on, from the lead or the lookup", async () => {
+    await history(P, "already_got_someone");
+    await addLead(1, { phone: "(512) 442-0101" });
+    await addLead(2, { found: P, match: "Possible" });
+    expect(await trusted(1)).toBe(P);
+    expect(await trusted(2)).toBe(P);
+  });
+
+  it("does not trust converted without a reply, but does with one", async () => {
+    await history(P, "converted");
+    await addLead(1, { phone: P });
+    expect(await trusted(1)).toBeNull();
+    await history(P, "converted", { replied: true });
+    expect(await trusted(1)).toBe(P);
+  });
+
+  it("never trusts a number CS ever marked bad, even after a reply", async () => {
+    await history(P, "interested", { replied: true });
+    await history(P, "wrong_number", { age: "200 days" });
+    await addLead(1, { phone: P });
+    expect(await trusted(1)).toBeNull();
+  });
+
+  it("needs the same name, the same place and an answer from the last 12 months", async () => {
+    await history(P, "interested", { name: "John Smith" });
+    await history(P, "interested", { area: "Dallas, TX" });
+    await history(P, "interested", { age: "400 days" });
+    await history(P, "cx_didnt_replied");
+    await addLead(1, { phone: P });
+    expect(await trusted(1)).toBeNull();
+  });
+});
+
+describe("live leads", () => {
+  it("offers a number filled in from an earlier lead, but not one a person typed", async () => {
+    await history("5124420101", "interested");
+    await addLead(1, { phone: "5124420101", source: EARLIER, lookup: false });
+    await addLead(2, { phone: "5124420101", lookup: false });
+    expect(await candidates()).toEqual([
+      { id: raw(1), source: "live", trusted_phone: "5124420101" },
+    ]);
+  });
+
+  it("forwards a confirmed number and says so; an unconfirmed one on the lead is refused", async () => {
+    await history("5124420101", "interested");
+    await addLead(1, { phone: "(512) 442-0101", source: EARLIER });
+    await addLead(2, { phone: "(512) 442-0102", source: EARLIER });
+    expect(await forward(2, "5124420102")).toEqual({ ok: false, reason: "taken" });
+    expect(await forward(1, "5124420101")).toMatchObject({ ok: true, forwarded: 1 });
+    expect(await one(`SELECT source, reason FROM public.ai_mature_decisions`)).toEqual({
+      source: "live",
+      reason: "confirmed_number",
+    });
+  });
+
+  it("never sends a Strong number CS marked bad", async () => {
+    await history("5124420101", "undeliver");
+    await addLead(1, { match: "Strong", best: "5124420101" });
+    expect(await forward(1, "5124420101")).toEqual({ ok: false, reason: "number_marked_bad" });
+  });
+});
+
+describe("old leads", () => {
+  const strong = { category: "not_found", match: "Strong" };
+
+  it("counts without queueing by default, then queues up to the limit", async () => {
+    await addLead(1, { ...strong, best: "5124420101" });
+    await addLead(2, { ...strong, best: "5124420102" });
+    await addLead(3, { ...strong, best: "5124420103", phone: "5129990000" });
+    await addLead(4, { ...strong, best: "5124420104" });
+    await history("5124420104", "cx_didnt_replied");
+    await addLead(5, { category: "not_found", match: "Possible", best: "5124420105" });
+    const dry = await one<{ r: unknown }>(
+      `SELECT public.ai_mature_queue_backlog('strong', 10) AS r`,
+    );
+    expect(dry.r).toEqual({ kind: "strong", eligible: 2, queued: 0 });
+    expect(await candidates()).toEqual([]);
+    expect(await queue("strong", 1, false)).toEqual({ kind: "strong", eligible: 2, queued: 1 });
+    expect(await queue("strong", 10, true)).toMatchObject({ eligible: 1 });
+    expect(await candidates()).toHaveLength(1);
+  });
+
+  it("queues confirmed numbers and rejects other kinds", async () => {
+    await history("5124420101", "need_follow_up");
+    await addLead(1, { category: "not_found", phone: "5124420101", lookup: false });
+    await addLead(2, { category: "not_found", phone: "5124420102", lookup: false });
+    expect(await queue("confirmed", 10, true)).toMatchObject({ eligible: 1 });
+    await expect(queue("all", 10, true)).rejects.toThrow(/p_kind/);
+  });
+
+  it("stays outside the limit and the comparison, and keeps who closed the lead", async () => {
+    await addLead(1, { match: "Strong", best: "5124420101" });
+    await addLead(2, { ...strong, best: "5124420102" });
+    await exec(`UPDATE public.raw_lead_cache SET assigned_to = '${ADMIN}', categorized_by = '${ADMIN}'
+      WHERE id = '${raw(2)}'`);
+    expect(await forward(2, "5124420102")).toEqual({ ok: false, reason: "taken" });
+    await queue("strong", 10, false);
+    expect((await candidates()).map((c) => c.source)).toEqual(["live", "backlog"]);
+
+    expect(await forward(1, "5124420101")).toMatchObject({ ok: true, forwarded: 1, limit: 1 });
+    // The limit of 1 is reached: only the queued lead is left, and it still goes.
+    expect((await candidates()).map((c) => c.id)).toEqual([raw(2)]);
+    expect(await forward(2, "5124420102")).toMatchObject({ ok: true, forwarded: 1 });
+
+    const log = await one<{ metadata: Record<string, unknown> }>(
+      `SELECT metadata FROM public.activity_logs WHERE entity_id = '${raw(2)}'`,
+    );
+    expect(log.metadata).toMatchObject({
+      backlog: true,
+      previous_category: "not_found",
+      previous_categorized_by: ADMIN,
+    });
+    const s = await one<{ r: unknown }>(`SELECT public.ai_mature_bot_status() AS r`);
+    expect(s.r).toMatchObject({ forwarded: 1, backlogForwarded: 1, backlogWaiting: 0 });
+    const c = await one<{ r: unknown }>(
+      `SELECT public.report_ai_mature_comparison(NULL, NULL) AS r`,
+    );
+    expect(c.r).toMatchObject({
+      bot: { forwarded: 1 },
+      backlog: { forwarded: 1 },
+      team: { forwarded: 0 },
+    });
+  });
+
+  it("records an old lead left for the team as backlog", async () => {
+    await addLead(1, { ...strong, best: "5124420101" });
+    await queue("strong", 10, false);
+    await exec(`SELECT public.ai_mature_record('${raw(1)}', 'no_post_text', '{}')`);
+    const s = await one<{ r: unknown }>(`SELECT public.ai_mature_bot_status() AS r`);
+    expect(s.r).toMatchObject({ leftForTeam: 0, backlogWaiting: 0 });
+  });
+});
+
+describe("ready", () => {
+  it("is false when the line check says VoIP, unless the number is confirmed active", async () => {
+    const line = (status: string) => ({ status, kind: "Wireless", line_type: "VoIP" });
+    await addLead(1, { match: "Strong", best: "5124420101", line: line("unknown") });
+    await addLead(2, { match: "Strong", best: "5124420102", line: line("active") });
+    await addLead(3, { match: "Strong", best: "5124420103" });
+    const { rows } = await db.query<{ ready: boolean }>(
+      `SELECT ready FROM public.lead_enrichments ORDER BY raw_lead_cache_id`,
+    );
+    expect(rows.map((r) => r.ready)).toEqual([false, true, true]);
+  });
+});
+
+describe("assign_raw_leads_to_me", () => {
+  const assigned = async () =>
+    (
+      await db.query<{ id: string }>(
+        `SELECT id FROM public.raw_lead_cache WHERE assigned_to IS NOT NULL ORDER BY id`,
+      )
+    ).rows.map((r) => r.id);
+
+  it("leaves leads whose lookup is running, for 30 minutes at most", async () => {
+    await addLead(1, { status: "pending" });
+    await addLead(2, { status: "processing" });
+    await addLead(3, { status: "pending", phone: "5124420103" });
+    await addLead(4, { status: "not_found" });
+    await addLead(5, { lookup: false });
+    await exec(`UPDATE public.lead_enrichments SET created_at = now() - interval '31 minutes'
+      WHERE raw_lead_cache_id = '${raw(2)}'`);
+    await exec(`SELECT public.assign_raw_leads_to_me(10)`);
+    expect(await assigned()).toEqual([raw(2), raw(3), raw(4), raw(5)]);
+  });
+
+  it("holds nothing back while automatic lookup is off", async () => {
+    await exec(`UPDATE public.shared_state SET value = '{"autoEnabled": false}'
+      WHERE key = 'lead_enrichment_settings'`);
+    await addLead(1, { status: "pending" });
+    await exec(`SELECT public.assign_raw_leads_to_me(10)`);
+    expect(await assigned()).toEqual([raw(1)]);
+  });
+});

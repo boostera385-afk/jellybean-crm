@@ -120,6 +120,12 @@ export function AiMatureSettingsCard() {
               {s.lastDecisionAt ? ` · last lead ${formatPKT(s.lastDecisionAt)}` : ""}
             </span>
           )}
+          {s && s.backlogForwarded + s.backlogWaiting > 0 && (
+            <span>
+              Old leads (not counted in the limit): {s.backlogForwarded.toLocaleString()} sent ·{" "}
+              {s.backlogWaiting.toLocaleString()} waiting
+            </span>
+          )}
           {s?.startedAt && <span>Trial started {formatPKT(s.startedAt)}</span>}
         </div>
       </div>

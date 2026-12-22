@@ -124,6 +124,7 @@ import {
   AUTO_LOOKUP_PHONE_SOURCE,
   canUseLookup,
   enrichmentBadge,
+  notFoundWarning,
   matchLabelForNumber,
 } from "@/lib/lead-enrichment-ui";
 import { usPhoneProblem } from "@/lib/phone-validity";
@@ -1329,10 +1330,12 @@ function Inner() {
       }
       const assigned = typeof data === "number" ? data : Number(data ?? 0);
       if (!assigned) {
-        toast.info('No unassigned "Yes" leads available to assign right now.');
+        toast.info(
+          'No unassigned "Yes" leads available right now. Leads still being looked up are skipped for up to 30 minutes.',
+        );
       } else if (assigned < assignCount) {
         toast.success(
-          `Assigned ${assigned} lead${assigned === 1 ? "" : "s"} to you — only ${assigned} were available.`,
+          `Assigned ${assigned} lead${assigned === 1 ? "" : "s"} to you — only ${assigned} were available (leads still being looked up are skipped).`,
         );
       } else {
         toast.success(`Assigned ${assigned} leads to you.`);
@@ -1594,7 +1597,7 @@ function Inner() {
               <SelectContent>
                 <SelectItem value="all">Any lookup</SelectItem>
                 <SelectItem value="found">Lookup found</SelectItem>
-                <SelectItem value="ready">Ready: strong + active</SelectItem>
+                <SelectItem value="ready">Ready: strong + usable number</SelectItem>
               </SelectContent>
             </Select>
           )}
@@ -2749,7 +2752,21 @@ function LeadDetailDialog({
     return true;
   }
 
+  const [notFoundAsk, setNotFoundAsk] = useState<ReturnType<typeof notFoundWarning>>(null);
+
+  /** Shows a found number, or a running lookup, before the lead is closed. */
+  function askNotFound() {
+    if (notFoundAsk) return;
+    const warning = notFoundWarning(lookupRow, leadFields);
+    // Nothing new to show when the found number is the one already on the lead.
+    const sameNumber =
+      warning?.kind === "number" && warning.phone.digits === normalizePhone(entry.phone ?? "");
+    if (warning && !sameNumber) setNotFoundAsk(warning);
+    else void handleNotFound();
+  }
+
   async function handleNotFound() {
+    setNotFoundAsk(null);
     setBusy(true);
     try {
       await onNotFound();
@@ -2830,7 +2847,7 @@ function LeadDetailDialog({
           // Alt + letter, so typing in the phone box never triggers one.
           if (!e.altKey || e.ctrlKey || e.metaKey || busy) return;
           const action: Record<string, () => void> = {
-            KeyN: () => void handleNotFound(),
+            KeyN: () => askNotFound(),
             KeyF: () => void handleForward(),
             KeyD: () => void handleDuplicate(),
             KeyW: () => void handleWrong(),
@@ -3198,7 +3215,7 @@ function LeadDetailDialog({
 
         <DialogFooter className="flex-col-reverse gap-2 sm:flex-row sm:flex-wrap sm:justify-between">
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" onClick={handleNotFound} disabled={busy} title="Alt+N">
+            <Button variant="outline" onClick={askNotFound} disabled={busy} title="Alt+N">
               <PhoneOff className="h-4 w-4 mr-2" />
               <span className="sm:hidden">Not found</span>
               <span className="hidden sm:inline">Number not found</span>
@@ -3241,6 +3258,34 @@ function LeadDetailDialog({
           </div>
         </DialogFooter>
       </DialogContent>
+
+      <AlertDialog open={notFoundAsk !== null} onOpenChange={(o) => !o && setNotFoundAsk(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {notFoundAsk?.kind === "number"
+                ? "The lookup found a Strong number"
+                : "The lookup is still running"}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {notFoundAsk?.kind === "number"
+                ? `${notFoundAsk.phone.formatted} belongs to a Strong match for this lead. Use it, or close the lead as "Number not found"?`
+                : 'It may find a number in a few minutes. Close the lead as "Number not found" anyway?'}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Go back</AlertDialogCancel>
+            <Button variant="outline" onClick={() => void handleNotFound()}>
+              Mark not found
+            </Button>
+            {notFoundAsk?.kind === "number" && (
+              <AlertDialogAction onClick={() => takeLookupPhone(notFoundAsk.phone.formatted)}>
+                Use this number
+              </AlertDialogAction>
+            )}
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {duplicateConfirmOpen && (
         <Suspense fallback={null}>
@@ -3515,6 +3560,30 @@ function QualifyDialog({
             onSubmit={send}
             onSaveDraft={handleSaveDraft}
             onNumberNotFound={async () => {
+              const warning = notFoundWarning(enrichment.data, {
+                name: row["Account Name"],
+                neighborhood: row["Sub Area / Neighborhood"],
+                posterCity: row["Poster City"],
+                accountArea: row["Account Area"],
+              });
+              if (
+                warning &&
+                !(await confirmDialog({
+                  title:
+                    warning.kind === "number"
+                      ? "The lookup found a Strong number"
+                      : "The lookup is still running",
+                  description:
+                    warning.kind === "number"
+                      ? `${warning.phone.formatted} belongs to a Strong match for this lead. Close the lead as "Number not found" anyway?`
+                      : 'It may find a number in a few minutes. Close the lead as "Number not found" anyway?',
+                  confirmText: "Mark not found",
+                  cancelText: "Go back",
+                  tone: "destructive",
+                }))
+              ) {
+                return;
+              }
               if (actorId) {
                 await deleteDraftForSource({
                   userId: actorId,
