@@ -435,7 +435,7 @@ forwards leads by itself so its CS results can be compared with the team's.
   `target` in `shared_state` `ai_mature_bot`), fresh Yes leads waiting for their
   lookup are assigned to it every 20 seconds, so other maturing users don't see
   them. A lead goes back to the team when the bot leaves it for them, when its
-  lookup can't finish, after 45 minutes, or when the bot reaches its target or
+  lookup can't finish, after 2 hours, or when the bot reaches its target or
   limit or is turned off. Leads a person claimed are never touched.
 - **The whole record:** every lead the bot looked at has one row in
   `public.ai_mature_decisions` (forwarded or left for the team, and why).
