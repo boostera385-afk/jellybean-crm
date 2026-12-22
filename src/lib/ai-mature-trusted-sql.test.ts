@@ -142,6 +142,7 @@ beforeEach(async () => {
   await exec(migration("ai_mature_bot"));
   await exec(migration("ai_mature_trusted_numbers"));
   await exec(migration("ai_mature_reserve_fresh"));
+  await exec(migration("ai_mature_hold_two_hours"));
   await exec(`SELECT public.set_ai_mature_bot(true, 1)`);
 });
 
@@ -388,11 +389,35 @@ describe("ai_mature_reserve", () => {
     await addLead(3, { status: "pending" });
     await reserve();
     await exec(`
-      UPDATE public.ai_mature_reservations SET reserved_at = now() - interval '46 minutes' WHERE raw_lead_cache_id = '${raw(1)}';
+      UPDATE public.ai_mature_reservations SET reserved_at = now() - interval '121 minutes' WHERE raw_lead_cache_id = '${raw(1)}';
       UPDATE public.lead_enrichments SET status = 'skipped' WHERE raw_lead_cache_id = '${raw(2)}'`);
     expect(await reserve()).toEqual({ on: true, released: 2, reserved: 0 });
     expect(await Promise.all([1, 2, 3].map(owner))).toEqual([null, null, BOT]);
     expect(await reserve()).toMatchObject({ reserved: 0 });
+  });
+
+  it("holds a lead for 2 hours", async () => {
+    await addLead(1, { status: "pending" });
+    await reserve();
+    await exec(
+      `UPDATE public.ai_mature_reservations SET reserved_at = now() - interval '119 minutes'`,
+    );
+    expect(await reserve()).toMatchObject({ released: 0 });
+    expect(await owner(1)).toBe(BOT);
+  });
+
+  it("the 2-hour migration lets returned, unclaimed leads be reserved again", async () => {
+    await addLead(1, { status: "pending" });
+    await addLead(2, { status: "pending" });
+    await addLead(3, { status: "pending" });
+    await reserve();
+    await exec(`
+      UPDATE public.raw_lead_cache SET assigned_to = NULL, assigned_myself_at = NULL WHERE id = '${raw(1)}';
+      UPDATE public.raw_lead_cache SET assigned_to = '${ADMIN}' WHERE id = '${raw(2)}'`);
+    expect(await reserve()).toMatchObject({ reserved: 0 });
+    await exec(migration("ai_mature_hold_two_hours"));
+    expect(await reserve()).toEqual({ on: true, released: 0, reserved: 1 });
+    expect(await Promise.all([1, 2, 3].map(owner))).toEqual([BOT, ADMIN, BOT]);
   });
 
   it("gives everything back when the target is reached or the bot is off", async () => {
