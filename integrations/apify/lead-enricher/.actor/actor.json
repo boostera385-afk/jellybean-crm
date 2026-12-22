@@ -1,0 +1,12 @@
+{
+  "actorSpecification": 1,
+  "name": "jellybean-lead-enricher",
+  "title": "JellyBean lead enricher (spike)",
+  "description": "Private. Measures block rate, time and bandwidth of people searches through our own proxy. Phase 4 spike of CLAUDE_BUILD_PLAN.md.",
+  "version": "0.1",
+  "input": "./input_schema.json",
+  "dockerfile": "../Dockerfile",
+  "environmentVariables": {
+    "PROXY_URL": "@proxyUrl"
+  }
+}

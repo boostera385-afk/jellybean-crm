@@ -1,0 +1,9 @@
+node_modules
+storage
+# The Apify image ships its own Playwright and Chrome; without a lockfile the
+# build uses them (playwright "*"), exactly as the Web IDE build did.
+package-lock.json
+# Local-only files: credentials, dev output, docs.
+.env*
+dev/out
+README.md
