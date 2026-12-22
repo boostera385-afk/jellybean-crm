@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 /**
  * ai_mature_trusted_numbers: confirmed numbers, queued old leads, Ready without
- * VoIP and "Assign N to me". Runs the real migrations on an in-memory Postgres,
+ * VoIP, "Assign N to me", and fresh leads reserved for the bot. Runs the real migrations on an in-memory Postgres,
  * with the real name, place and CS status helpers.
  */
 
@@ -48,7 +48,7 @@ const BASE = `
   CREATE TABLE public.lead_enrichments(
     raw_lead_cache_id uuid PRIMARY KEY, status text NOT NULL DEFAULT 'completed',
     enriched_at timestamptz DEFAULT now(), best_match text, best_phone text, line_check jsonb,
-    people_found integer, candidates jsonb NOT NULL DEFAULT '[]',
+    people_found integer, candidates jsonb NOT NULL DEFAULT '[]', retry_count integer NOT NULL DEFAULT 0,
     created_at timestamptz NOT NULL DEFAULT now());
   CREATE TABLE public.qualified_leads(
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(), customer_name text NOT NULL,
@@ -141,6 +141,7 @@ beforeEach(async () => {
   await exec(sqlFunction(robust, "private.cs_status_bad_number"));
   await exec(migration("ai_mature_bot"));
   await exec(migration("ai_mature_trusted_numbers"));
+  await exec(migration("ai_mature_reserve_fresh"));
   await exec(`SELECT public.set_ai_mature_bot(true, 1)`);
 });
 
@@ -323,5 +324,102 @@ describe("assign_raw_leads_to_me", () => {
     await addLead(1, { status: "pending" });
     await exec(`SELECT public.assign_raw_leads_to_me(10)`);
     expect(await assigned()).toEqual([raw(1)]);
+  });
+});
+
+describe("ai_mature_reserve", () => {
+  const reserve = async () =>
+    (await one<{ r: Record<string, unknown> }>(`SELECT public.ai_mature_reserve() AS r`)).r;
+  const owner = async (n: number) =>
+    (
+      await one<{ o: string | null }>(
+        `SELECT assigned_to AS o FROM public.raw_lead_cache WHERE id = '${raw(n)}'`,
+      )
+    ).o;
+  const finish = (n: number, match: string, best: string | null) =>
+    exec(`UPDATE public.lead_enrichments SET status = 'completed', enriched_at = now(),
+      best_match = '${match}', best_phone = ${best ? `'${best}'` : "NULL"} WHERE raw_lead_cache_id = '${raw(n)}'`);
+
+  it("reserves only fresh, unclaimed leads waiting for their lookup", async () => {
+    await addLead(1, { status: "pending" });
+    await addLead(2, { status: "processing" });
+    await addLead(3, { status: "pending" });
+    await addLead(4, { status: "completed", match: "Possible" });
+    await addLead(5, { status: "pending", category: "wrong" });
+    await addLead(6, { status: "pending" });
+    await exec(`UPDATE public.raw_lead_cache SET assigned_to = '${ADMIN}', assigned_myself_at = now() WHERE id = '${raw(3)}';
+      UPDATE public.raw_lead_cache SET created_at = now() - interval '1 day' WHERE id = '${raw(6)}'`);
+    expect(await reserve()).toEqual({ on: true, released: 0, reserved: 2 });
+    expect(await Promise.all([1, 2, 3, 4, 5, 6].map(owner))).toEqual([
+      BOT,
+      BOT,
+      ADMIN,
+      null,
+      null,
+      null,
+    ]);
+  });
+
+  it("lets the bot forward its own reserved lead, and gives a weaker match back at once", async () => {
+    await addLead(1, { status: "pending" });
+    await addLead(2, { status: "pending" });
+    await reserve();
+    await finish(1, "Strong", "5124420101");
+    await finish(2, "Possible", null);
+    expect((await candidates()).map((c) => c.id)).toEqual([raw(1), raw(2)]);
+    await exec(`SELECT public.ai_mature_record('${raw(2)}', 'possible_match', '{}')`);
+    expect(await owner(2)).toBeNull();
+    expect(await forward(1, "5124420101")).toMatchObject({ ok: true });
+    expect(await owner(1)).toBe(BOT);
+  });
+
+  it("gives a refused lead back too", async () => {
+    await history("5124420101", "undeliver");
+    await addLead(1, { status: "pending" });
+    await reserve();
+    await finish(1, "Strong", "5124420101");
+    expect(await forward(1, "5124420101")).toEqual({ ok: false, reason: "number_marked_bad" });
+    expect(await owner(1)).toBeNull();
+  });
+
+  it("gives stuck and unsearchable leads back, and never reserves them again", async () => {
+    await addLead(1, { status: "pending" });
+    await addLead(2, { status: "pending" });
+    await addLead(3, { status: "pending" });
+    await reserve();
+    await exec(`
+      UPDATE public.ai_mature_reservations SET reserved_at = now() - interval '46 minutes' WHERE raw_lead_cache_id = '${raw(1)}';
+      UPDATE public.lead_enrichments SET status = 'skipped' WHERE raw_lead_cache_id = '${raw(2)}'`);
+    expect(await reserve()).toEqual({ on: true, released: 2, reserved: 0 });
+    expect(await Promise.all([1, 2, 3].map(owner))).toEqual([null, null, BOT]);
+    expect(await reserve()).toMatchObject({ reserved: 0 });
+  });
+
+  it("gives everything back when the target is reached or the bot is off", async () => {
+    await addLead(1, { status: "pending" });
+    await reserve();
+    await exec(
+      `UPDATE public.shared_state SET value = value || '{"target": 0}' WHERE key = 'ai_mature_bot'`,
+    );
+    expect(await reserve()).toEqual({ on: false, released: 1, reserved: 0 });
+    await exec(
+      `UPDATE public.shared_state SET value = value - 'target' WHERE key = 'ai_mature_bot'`,
+    );
+    await addLead(2, { status: "pending" });
+    await reserve();
+    expect(await owner(2)).toBe(BOT);
+    await exec(`SELECT public.set_ai_mature_bot(false, NULL)`);
+    expect(await reserve()).toMatchObject({ on: false, released: 1 });
+    expect(await owner(2)).toBeNull();
+  });
+
+  it("never touches a lead a person claimed", async () => {
+    await addLead(1, { status: "pending" });
+    await reserve();
+    await exec(`UPDATE public.raw_lead_cache SET assigned_to = '${ADMIN}' WHERE id = '${raw(1)}';
+      SELECT public.set_ai_mature_bot(false, NULL)`);
+    await reserve();
+    expect(await owner(1)).toBe(ADMIN);
+    expect(await forward(1, "5124420101")).toMatchObject({ ok: false });
   });
 });
