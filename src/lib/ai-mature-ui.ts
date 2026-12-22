@@ -16,6 +16,8 @@ export type AiMatureComparison = {
   bot: AiMatureOutcomes;
   team: AiMatureOutcomes;
   teamStrong: AiMatureOutcomes;
+  /** Old leads an admin queued, outside the trial. */
+  backlog: AiMatureOutcomes;
   leftForTeam: {
     total: number;
     byReason: Record<string, number>;
@@ -32,6 +34,9 @@ export type AiMatureStatus = {
   botName: string | null;
   forwarded: number;
   leftForTeam: number;
+  /** Old leads: sent, and queued but not looked at yet. */
+  backlogForwarded: number;
+  backlogWaiting: number;
   lastDecisionAt: string | null;
   updatedAt: string | null;
 };
@@ -68,6 +73,7 @@ export function parseAiMatureComparison(data: unknown): AiMatureComparison {
     bot: outcomes(o.bot),
     team: outcomes(o.team),
     teamStrong: outcomes(o.teamStrong),
+    backlog: outcomes(o.backlog),
     leftForTeam: {
       total: num(left.total),
       byReason: counts(left.byReason),
@@ -88,6 +94,8 @@ export function parseAiMatureStatus(data: unknown): AiMatureStatus {
     botName: str(o.botName),
     forwarded: num(o.forwarded),
     leftForTeam: num(o.leftForTeam),
+    backlogForwarded: num(o.backlogForwarded),
+    backlogWaiting: num(o.backlogWaiting),
     lastDecisionAt: str(o.lastDecisionAt),
     updatedAt: str(o.updatedAt),
   };
@@ -108,6 +116,8 @@ export const LEFT_REASON_LABEL: Record<string, string> = {
   no_active_number: "Strong, no active number",
   not_active: "Number not active",
   not_wireless: "Strong, but not a wireless number",
+  number_marked_bad: "CS marked the number bad before",
+  known_not_confirmed: "Number from an earlier lead, not confirmed by CS",
   bad_number: "Number can't be a real US number",
   no_post_text: "No post text",
   no_name: "No name on the lead",

@@ -298,7 +298,8 @@ found.
    - The first number is checked with IPQualityScore. If it is not active,
      invalid or a landline, the next one is checked (up to 3). The first
      active number wins.
-   - The list shows **Ready: strong + active** for these leads, and the
+   - The list shows **Ready: strong + active** for these leads
+     (**strong + wireless** when the number was not checked for activity), and the
      **Ready** filter shows only them. A Strong match whose numbers are all
      inactive shows **Strong, no active mobile**.
    - Opening the lead fills the phone box with that number and says why
@@ -407,9 +408,24 @@ forwards leads by itself so its CS results can be compared with the team's.
     days) and writes a one-line context. The lead is forwarded to CS as the bot,
     with reference ND and the area from the lead. It is routed to CS by state or
     service like any lead, and copied to Google Sheets.
+  - **Number CS already confirmed** (a customer replied on it, or CS recorded a
+    real answer such as interested or already got someone, in the last 12
+    months, for the same name and place): forwarded with no line check, even for
+    a Possible or Weak match, and also when the CRM filled the number in from an
+    earlier lead. "Converted" alone does not count, because most of those leads
+    have no reply recorded. A number CS ever marked bad is never sent.
   - **Everything else** (Weak, Possible, no match, VoIP or no mobile, number
     forwarded in the last 48 hours, post already forwarded): left in the queue
     for the team, untouched, with the reason recorded.
+- **Old leads (backlog):** leads the team closed as "Number not found" although
+  a good number is known. Nothing is sent until they are queued in SQL. The
+  first call only counts, the second queues them:
+  `SELECT public.ai_mature_queue_backlog('confirmed', 10);`
+  `SELECT public.ai_mature_queue_backlog('confirmed', 10, false);`
+  Use `'strong'` for Ready lookup numbers never used in CS. The bot then sends
+  them with the same checks. They have `source = 'backlog'`, do not count toward
+  the limit, and have their own column in the report. To cancel queued ones,
+  delete their rows from `public.ai_mature_backlog`.
 - **The whole record:** every lead the bot looked at has one row in
   `public.ai_mature_decisions` (forwarded or left for the team, and why).
 - **Comparison:** Reports > **AI mature vs team**. It shows CS results
@@ -418,7 +434,8 @@ forwards leads by itself so its CS results can be compared with the team's.
   all of the team's forwards, and the leads the bot left for the team, with what
   the team did with them.
 - Code: `supabase/functions/ai-mature-bot`, `supabase/functions/_shared/ai-mature-bot.ts`,
-  `supabase/migrations/20261222130000_ai_mature_bot.sql`. The cron job reuses
+  `supabase/migrations/20261222130000_ai_mature_bot.sql`,
+  `supabase/migrations/20261222150000_ai_mature_trusted_numbers.sql`. The cron job reuses
   the lookup's Vault secrets (`lead_enrichment_url` with `/batch-enricher`
   replaced by `/ai-mature-bot`, and `lead_enrichment_key`).
 

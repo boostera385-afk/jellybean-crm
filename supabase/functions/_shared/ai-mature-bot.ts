@@ -1,10 +1,12 @@
 // AI mature: the bot maturing user. Called every 2 minutes by pg_cron
 // (ai-mature-bot) while the bot is on. It reads unworked Yes leads whose
-// automatic lookup has finished, forwards Strong matches with a picked number
+// automatic lookup has finished (or whose number came from an earlier lead),
+// forwards numbers CS already confirmed and Strong matches with a picked number
 // to CS as the bot, and leaves every other lead in the queue for the team,
-// recording why. The database is passed in, so vitest covers it
+// recording why. Old leads an admin queued come through the same way. The database is passed in, so vitest covers it
 // (src/lib/ai-mature-bot.test.ts). The SQL side is
-// supabase/migrations/20261222130000_ai_mature_bot.sql.
+// supabase/migrations/20261222130000_ai_mature_bot.sql and
+// 20261222150000_ai_mature_trusted_numbers.sql.
 
 import { sameSecret } from "./secret.ts";
 import { isWirelessPick } from "./lookup-pick.ts";
@@ -35,6 +37,10 @@ export type Candidate = {
     line_type?: string | null;
   } | null;
   people_found: number | null;
+  /** The number already on the lead, filled in from an earlier lead. */
+  known_phone?: string | null;
+  /** The number a customer answered on, or CS confirmed, for this same person. */
+  trusted_phone?: string | null;
 };
 
 export type BotSettings = {
@@ -88,14 +94,26 @@ export type BotDeps = {
   log?: (entry: Record<string, unknown>) => void;
 };
 
+const tenDigits = (phone: string | null | undefined) =>
+  (phone ?? "").replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "");
+
 /** Line-check results that rule a number out. */
 const NOT_USABLE: Record<string, string> = {
   none_active: "no_active_number",
   no_mobile: "no_mobile",
 };
 
-/** What the bot does with one lead. Weak and Possible matches go to a person. */
+/**
+ * What the bot does with one lead. A number CS history confirms is forwarded
+ * with no line check, whatever the match. Otherwise only Strong matches are;
+ * Weak and Possible go to a person.
+ */
 export function decide(c: Candidate, settings: BotSettings): Decision {
+  const trusted = tenDigits(c.trusted_phone);
+  if (trusted && !usPhoneProblem(trusted)) {
+    return { action: "forward", phone: trusted, lineStatus: "verified" };
+  }
+  if (c.known_phone?.trim()) return { action: "human_review", reason: "known_not_confirmed" };
   if (!c.best_match) return { action: "human_review", reason: "no_match" };
   if (!settings.matches.includes(c.best_match)) {
     return { action: "human_review", reason: `${c.best_match.toLowerCase()}_match` };
@@ -103,7 +121,7 @@ export function decide(c: Candidate, settings: BotSettings): Decision {
   const status = c.line_check?.status ?? null;
   if (status && NOT_USABLE[status]) return { action: "human_review", reason: NOT_USABLE[status] };
   if (c.line_check?.active === false) return { action: "human_review", reason: "not_active" };
-  const digits = (c.best_phone ?? "").replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "");
+  const digits = tenDigits(c.best_phone);
   if (!digits) return { action: "human_review", reason: "no_mobile" };
   if (digits.length !== 10 || usPhoneProblem(digits)) {
     return { action: "human_review", reason: "bad_number" };
@@ -257,7 +275,7 @@ export async function runBot(deps: BotDeps): Promise<RunSummary> {
       decision.phone,
       filled.service,
       filled.context,
-      snapshot,
+      { ...snapshot, lineStatus: decision.lineStatus },
     );
     if (!reply.ok) {
       if (reply.reason === "limit_reached" || reply.reason === "off") {

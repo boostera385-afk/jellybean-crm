@@ -4,6 +4,7 @@ import {
   canUseLookup,
   checkErrorText,
   enrichmentBadge,
+  notFoundWarning,
   lookupHealthWarnings,
   parseLookupHealth,
   peopleFoundText,
@@ -228,12 +229,43 @@ describe("skipped leads that were handled", () => {
   });
 });
 
+describe("notFoundWarning", () => {
+  it("shows a Strong number before the lead is closed", () => {
+    const strong = row("completed", [same], {
+      smart_checked_at: "2026-12-19T00:00:00Z",
+      best_match: "Strong",
+      best_phone: "6034420199",
+    });
+    expect(notFoundWarning(strong, lead)).toMatchObject({
+      kind: "number",
+      phone: { digits: "6034420199" },
+    });
+  });
+
+  it("warns while the lookup is queued or running", () => {
+    expect(notFoundWarning(row("pending", []), lead)).toEqual({ kind: "running" });
+    expect(notFoundWarning(row("processing", []), lead)).toEqual({ kind: "running" });
+  });
+
+  it("says nothing for a weaker match, no match or no lookup", () => {
+    const possible = row("completed", [same], {
+      smart_checked_at: "2026-12-19T00:00:00Z",
+      best_match: "Possible",
+    });
+    expect(notFoundWarning(possible, lead)).toBeNull();
+    expect(notFoundWarning(row("not_found", []), lead)).toBeNull();
+    expect(notFoundWarning(null, lead)).toBeNull();
+  });
+});
+
 describe("smart pick in the UI", () => {
   it("shows Ready for a Strong match with an active mobile number", () => {
-    expect(enrichmentBadge(row("completed", [same], { ready: true }), lead)).toEqual({
-      label: "Ready: strong + active",
-      tone: "success",
-    });
+    const badge = (status: "active" | "unknown" | "unchecked") =>
+      enrichmentBadge(row("completed", [same], { ready: true, line_check: { status } }), lead);
+    expect(badge("active")).toEqual({ label: "Ready: strong + active", tone: "success" });
+    // Not checked for activity: the badge must not claim it.
+    expect(badge("unknown")?.label).toBe("Ready: strong + wireless");
+    expect(badge("unchecked")?.label).toBe("Ready: strong + wireless");
   });
 
   it("warns when a Strong match has no active mobile number", () => {

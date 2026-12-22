@@ -30,11 +30,15 @@ export const MAX_AUTO_CHECKS = 3;
  */
 export const AUTO_ACTIVE_CHECK = false;
 
-/** A picked number of wireless type, from the lookup or from Veriphone. */
+/**
+ * A picked number of wireless type, from the lookup or from Veriphone. The line
+ * check wins when it says VoIP: the lookup site's own type can be out of date.
+ */
 export function isWirelessPick(
   kind: string | null | undefined,
   lineType: string | null | undefined,
 ): boolean {
+  if (/voip/i.test(lineType ?? "")) return false;
   return /^wireless$/i.test(kind ?? "") || /^wireless$/i.test(lineType ?? "");
 }
 

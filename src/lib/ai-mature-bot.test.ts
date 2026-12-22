@@ -62,6 +62,33 @@ describe("decide", () => {
     );
   });
 
+  it("leaves a number the line check calls VoIP for a person, whatever the site said", () => {
+    const line_check = { status: "unknown", kind: "Wireless", line_type: "VoIP" };
+    expect(decide(lead(ID1, { line_check }), STRONG)).toEqual({
+      action: "human_review",
+      reason: "not_wireless",
+    });
+  });
+
+  it("forwards a number CS confirmed with no line check, whatever the match", () => {
+    for (const best_match of ["Strong", "Possible", "Weak", null]) {
+      const over = { best_match, best_phone: null, line_check: null, trusted_phone: "6034420199" };
+      expect(decide(lead(ID1, over), STRONG)).toEqual({
+        action: "forward",
+        phone: "6034420199",
+        lineStatus: "verified",
+      });
+    }
+  });
+
+  it("leaves a number from an earlier lead that CS never confirmed for a person", () => {
+    const over = { best_match: null, known_phone: "(603) 442-0199", trusted_phone: null };
+    expect(decide(lead(ID1, over), STRONG)).toEqual({
+      action: "human_review",
+      reason: "known_not_confirmed",
+    });
+  });
+
   it("leaves Weak, Possible and no-match leads for a person", () => {
     expect(decide(lead(ID1, { best_match: "Weak" }), STRONG)).toEqual({
       action: "human_review",
