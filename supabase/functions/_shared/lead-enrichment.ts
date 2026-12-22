@@ -21,8 +21,11 @@ import { isBusinessName, isInitialOnlyName, lookupLocation, lookupName } from ".
 import { usPhoneProblem } from "./phone-validity.ts";
 
 export const APIFY_API = "https://api.apify.com/v2";
-/** Leads per cron run. Small batches: the store Actor was blocked on 16 of 19 searches in a batch of 20. */
-export const DEFAULT_BATCH_SIZE = 5;
+/**
+ * Leads per Apify run. The Actor is fixed at 128 MB, so more leads in a run make
+ * it slow: about 1 minute for one lead, and the 10-minute limit for three or more.
+ */
+export const DEFAULT_BATCH_SIZE = 1;
 export const MAX_MANUAL_LEADS = 50;
 export const DEFAULT_MONTHLY_LIMIT = 10_000;
 export const STALE_AFTER_MINUTES = 15;
@@ -36,7 +39,14 @@ export const RETRY_DELAYS_MINUTES = [10, 30, 60] as const;
 /** Wait when Apify or the site was busy and the run did not start (no try spent). */
 export const BUSY_RETRY_MINUTES = 10;
 /** Runs under way at once, at most (ENRICHMENT_MAX_RUNS). */
-export const DEFAULT_MAX_RUNS = 2;
+export const DEFAULT_MAX_RUNS = 4;
+/** Runs at once while many lookups fail (the site is blocking or slow). */
+export const SLOW_MAX_RUNS = 2;
+/** Lookups finished in this window decide whether to slow down. */
+export const SLOW_WINDOW_MINUTES = 15;
+/** Pages the store Actor loads at once: a one-lead run, and any other run. */
+export const FAST_PAGES = 5;
+export const SLOW_PAGES = 2;
 /** A People Book answer with people is reused for this long. */
 export const BOOK_FOUND_FRESH_DAYS = 90;
 /** A People Book "nobody found" is reused for this long. */
@@ -109,7 +119,7 @@ function wholeNumber(raw: string | undefined | null, fallback: number, min: numb
   return Number.isFinite(n) && n >= min && n <= max ? n : fallback;
 }
 
-/** ENRICHMENT_BATCH_SIZE: leads per cron run (1-50, default 5). */
+/** ENRICHMENT_BATCH_SIZE: leads per Apify run (1-50, default 1). */
 export function batchSize(raw: string | undefined | null): number {
   return wholeNumber(raw, DEFAULT_BATCH_SIZE, 1, 50);
 }
@@ -130,9 +140,27 @@ export function storeMaxChargeUsd(raw: string | undefined | null): number {
   return Number.isFinite(n) && n > 0 && n <= 100 ? n : DEFAULT_STORE_MAX_CHARGE_USD;
 }
 
-/** ENRICHMENT_MAX_RUNS: Apify runs under way at once (1-10, default 2). */
+/** ENRICHMENT_MAX_RUNS: Apify runs under way at once (1-10, default 4). */
 export function maxRuns(raw: string | undefined | null): number {
   return wholeNumber(raw, DEFAULT_MAX_RUNS, 1, 10);
+}
+
+/** How the lookups are doing right now. */
+export type RunState = {
+  /** Apify runs under way. */
+  active: number;
+  /** Lookups that ended in the last SLOW_WINDOW_MINUTES, and how many failed. */
+  finished: number;
+  failed: number;
+};
+
+/** True when at least 3 recent lookups, and 3 in 10 of them, failed. */
+export function shouldSlowDown(state: Pick<RunState, "finished" | "failed">): boolean {
+  return state.failed >= 3 && state.failed / Math.max(state.finished, 1) >= 0.3;
+}
+
+export function slowWindowStart(now: Date): string {
+  return new Date(now.getTime() - SLOW_WINDOW_MINUTES * 60_000).toISOString();
 }
 
 /** When a lead that has now failed `failedTries` times may be tried again. */
@@ -220,14 +248,14 @@ export function searchKey(lead: Pick<ActorLead, "name" | "location">): string {
 export function actorRunInput(
   mode: ScraperMode,
   leads: ActorLead[],
-  options: { maxResults?: number } = {},
+  options: { maxResults?: number; pages?: number } = {},
 ): Record<string, unknown> {
   if (mode === "custom") return { leads };
   return {
     names: [...new Set(leads.map(storeQuery))],
     maxResultsPerSearch: options.maxResults ?? DEFAULT_STORE_MAX_RESULTS,
     includeDetails: true,
-    maxConcurrency: 2,
+    maxConcurrency: options.pages ?? SLOW_PAGES,
   };
 }
 

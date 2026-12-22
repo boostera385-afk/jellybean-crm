@@ -43,12 +43,15 @@ function setup(
     apify?: { status: number; body?: unknown } | "throw";
     auto?: boolean | "throw";
     book?: BookEntry[] | "throw";
+    state?: { active: number; finished: number; failed: number };
+    runs?: (n: number) => Response;
   } = {},
 ) {
   const fromBook: LeadResult[][] = [];
   const smart = new Map<string, SmartColumns>();
   const store = {
     userRoles: vi.fn(async () => (options.roles === undefined ? ["maturing"] : options.roles)),
+    runState: vi.fn(async () => options.state ?? { active: 0, finished: 0, failed: 0 }),
     claimBatch: vi.fn(async () => options.batch ?? [row(ID1)]),
     claimByIds: vi.fn(async (ids: string[]) => ({
       claimed: ids.map((id) => row(id)),
@@ -85,7 +88,10 @@ function setup(
     },
   } satisfies EnricherStore;
   const apify = options.apify ?? { status: 201, body: { data: { id: "Run1" } } };
+  let calls = 0;
   const fetch = vi.fn(async () => {
+    calls++;
+    if (options.runs) return options.runs(calls);
     if (apify === "throw") throw new Error("network");
     return new Response(JSON.stringify(apify.body ?? {}), { status: apify.status });
   });
@@ -143,7 +149,7 @@ describe("batch-enricher: cron", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ status: "started", runId: "Run1", leads: 1 });
     expect(store.userRoles).not.toHaveBeenCalled();
-    expect(store.claimBatch).toHaveBeenCalledWith(5, 2);
+    expect(store.claimBatch).toHaveBeenCalledWith(4, 4);
     const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toContain("/acts/jellybean~lead-enricher/runs?");
     expect(url).not.toContain("apify-token");
@@ -165,7 +171,7 @@ describe("batch-enricher: cron", () => {
       names: ["Jane Doe, Austin, TX"],
       maxResultsPerSearch: 5,
       includeDetails: true,
-      maxConcurrency: 2,
+      maxConcurrency: 5,
     });
   });
 
@@ -181,9 +187,9 @@ describe("batch-enricher: cron", () => {
     expect(await (await full.call(CRON_KEY)).json()).toMatchObject({ status: "limit_reached" });
     expect(full.store.claimBatch).not.toHaveBeenCalled();
 
-    const nearly = setup({ used: 9_995 });
+    const nearly = setup({ used: 9_998 });
     await nearly.call(CRON_KEY);
-    expect(nearly.store.claimBatch).toHaveBeenCalledWith(5, 2);
+    expect(nearly.store.claimBatch).toHaveBeenCalledWith(2, 4);
   });
 
   it("skips unsearchable leads and does not start a run for none", async () => {
@@ -226,10 +232,84 @@ describe("batch-enricher: cron", () => {
   it("uses ENRICHMENT_MAX_RUNS within 1 to 10", async () => {
     const three = setup({ env: { ENRICHMENT_MAX_RUNS: "3" } });
     await three.call(CRON_KEY);
-    expect(three.store.claimBatch).toHaveBeenCalledWith(5, 3);
+    expect(three.store.claimBatch).toHaveBeenCalledWith(3, 3);
     const bad = setup({ env: { ENRICHMENT_MAX_RUNS: "99" } });
     await bad.call(CRON_KEY);
-    expect(bad.store.claimBatch).toHaveBeenCalledWith(5, 2);
+    expect(bad.store.claimBatch).toHaveBeenCalledWith(4, 4);
+  });
+});
+
+describe("batch-enricher: runs at once", () => {
+  const ids = [1, 2, 3, 4].map((n) => `20000000-0000-4000-8000-00000000000${n}`);
+  const four = ids.map((id, i) => row(id, { full_name: `Jane Doe${"abcd"[i]}` }));
+  const created = (n: number) =>
+    new Response(JSON.stringify({ data: { id: `Run${n}` } }), { status: 201 });
+  const bodies = (fetch: ReturnType<typeof setup>["fetch"]) =>
+    fetch.mock.calls.map((c) =>
+      JSON.parse(String((c as unknown as [string, RequestInit])[1].body)),
+    );
+
+  it("starts one run per lead, and saves each lead's own run", async () => {
+    const { store, fetch, call } = setup({ batch: four, runs: created });
+    expect(await (await call(CRON_KEY)).json()).toMatchObject({
+      status: "started",
+      runs: 4,
+      leads: 4,
+    });
+    expect(bodies(fetch).map((b) => b.leads.length)).toEqual([1, 1, 1, 1]);
+    ids.forEach((id, i) => expect(store.started).toHaveBeenCalledWith([id], `Run${i + 1}`));
+  });
+
+  it("fills only the free places and claims nothing when all are taken", async () => {
+    const some = setup({ state: { active: 3, finished: 0, failed: 0 } });
+    await some.call(CRON_KEY);
+    expect(some.store.claimBatch).toHaveBeenCalledWith(1, 4);
+    const full = setup({ state: { active: 4, finished: 0, failed: 0 } });
+    expect(await (await full.call(CRON_KEY)).json()).toMatchObject({ status: "nothing_to_do" });
+    expect(full.store.claimBatch).not.toHaveBeenCalled();
+    expect(full.fetch).not.toHaveBeenCalled();
+  });
+
+  it("slows down to 2 runs and fewer pages while lookups fail", async () => {
+    const { store, fetch, call } = setup({
+      state: { active: 0, finished: 10, failed: 3 },
+      env: { SCRAPER_MODE: "store", APIFY_ACTOR_ID: "scrapeunblocker~truepeoplesearch-scraper" },
+    });
+    expect(await (await call(CRON_KEY)).json()).toMatchObject({ slowedDown: true });
+    expect(store.claimBatch).toHaveBeenCalledWith(2, 2);
+    expect(bodies(fetch)[0].maxConcurrency).toBe(2);
+  });
+
+  it("keeps its speed after a few failures among many lookups", async () => {
+    for (const state of [
+      { active: 0, finished: 2, failed: 2 },
+      { active: 0, finished: 40, failed: 4 },
+    ]) {
+      const { store, call } = setup({ state });
+      await call(CRON_KEY);
+      expect(store.claimBatch).toHaveBeenCalledWith(4, 4);
+    }
+  });
+
+  it("puts back only the lead whose run did not start", async () => {
+    const { store, call } = setup({
+      batch: four,
+      runs: (n) => (n === 2 ? new Response("{}", { status: 402 }) : created(n)),
+    });
+    const res = await call(CRON_KEY);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ status: "started", runs: 3 });
+    expect(store.started).toHaveBeenCalledTimes(3);
+    expect(store.deferred).toHaveBeenCalledTimes(1);
+    expect(store.deferred).toHaveBeenCalledWith([four[1]], expect.stringContaining("402"));
+    expect(store.failed).not.toHaveBeenCalled();
+  });
+
+  it("keeps a manual Look up of several leads in one run", async () => {
+    const { store, fetch, call } = setup();
+    await call(USER_JWT, { leadIds: [ID1, ID2] });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(store.runState).not.toHaveBeenCalled();
   });
 });
 
@@ -366,9 +446,9 @@ describe("batch-enricher: admin switch and batch size", () => {
   it("uses ENRICHMENT_BATCH_SIZE within 1 to 50", async () => {
     const ten = setup({ env: { ENRICHMENT_BATCH_SIZE: "10" } });
     await ten.call(CRON_KEY);
-    expect(ten.store.claimBatch).toHaveBeenCalledWith(10, 2);
+    expect(ten.store.claimBatch).toHaveBeenCalledWith(40, 4);
     const bad = setup({ env: { ENRICHMENT_BATCH_SIZE: "500" } });
     await bad.call(CRON_KEY);
-    expect(bad.store.claimBatch).toHaveBeenCalledWith(5, 2);
+    expect(bad.store.claimBatch).toHaveBeenCalledWith(4, 4);
   });
 });

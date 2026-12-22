@@ -41,6 +41,29 @@ Deno.serve(
         return (roles.data ?? []).map((r) => String(r.role));
       },
 
+      async runState(staleBefore, windowStart) {
+        const [running, ended] = await Promise.all([
+          need()
+            .from("lead_enrichments")
+            .select("apify_run_id")
+            .eq("status", "processing")
+            .gte("claimed_at", staleBefore),
+          need()
+            .from("lead_enrichments")
+            .select("status")
+            .in("status", ["completed", "not_found", "failed"])
+            .eq("source", "apify")
+            .gte("updated_at", windowStart),
+        ]);
+        if (running.error) throw running.error;
+        if (ended.error) throw ended.error;
+        const results = ended.data ?? [];
+        return {
+          active: new Set((running.data ?? []).map((r) => r.apify_run_id ?? "")).size,
+          finished: results.length,
+          failed: results.filter((r) => r.status === "failed").length,
+        };
+      },
       async claimBatch(size, maxRuns) {
         const { data, error } = await need().rpc("claim_leads_for_enrichment", {
           batch_size: size,
