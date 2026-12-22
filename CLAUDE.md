@@ -104,9 +104,9 @@ build step. _Applying_ it is a separate action that needs approval.
 Use the `/supabase-deploy` skill for the full checklist. In short:
 
 ```bash
-supabase migration list                       # what is applied vs local
-supabase db push --dry-run                    # show exactly what would run
-supabase db push                              # apply (after approval)
+supabase migration list --remote              # what is applied vs local
+supabase db push --dry-run --remote           # show exactly what would run
+supabase db push --remote                     # apply (after approval)
 supabase functions deploy <name>              # deploy one edge function
 supabase secrets list                         # names only, never print values
 ```
@@ -121,15 +121,23 @@ Rules:
 - Edge functions are **Deno** (`supabase/functions/`), not Node. `verify_jwt`
   per function is set in `supabase/config.toml`. Keep it as is unless the
   task is about auth.
+- CLI v3 targets a **local** database by default. Always pass `--remote` for
+  the live project. Production changes also need `--yes` once the user has
+  approved them (the CLI cannot ask in agent mode).
+- Change the schema **only** through migration files and `db push`. SQL Editor
+  changes or tools that apply SQL with a new version break the migration
+  history (see `docs/migration-history.md`, repaired 18 Dec 2026).
 - After `db push`, regenerate the types if the schema changed:
-  `supabase gen types typescript --project-id fjscqsatzsmfivpczaud > src/integrations/supabase/types.ts`
-  and commit them.
+  `supabase gen types typescript --remote=fjscqsatzsmfivpczaud --schema public > src/integrations/supabase/types.ts`
+  and commit them. Note: a full regeneration currently also pulls in older
+  drift that breaks a few type checks; until that is fixed, add only the new
+  entries from the generated output.
 
-One-time setup on this PC: the Supabase CLI is **not installed yet**. The first
-time it's needed, install it (`scoop install supabase`, or
-`npm i -g supabase --allow-scripts=supabase`), then run `supabase login`, which
-the user does interactively (`! supabase login`), and
-`supabase link --project-ref fjscqsatzsmfivpczaud`.
+Setup on this PC: the Supabase CLI **v3.7.0** is installed globally
+(`npm i -g supabase --allow-scripts=supabase`; update the same way), the user
+is logged in (`! supabase login`) and the repo is linked to
+`fjscqsatzsmfivpczaud`. `supabase db dump` needs Docker, which is not
+installed; use `supabase db query --remote --read-only` for read-only exports.
 
 ---
 
