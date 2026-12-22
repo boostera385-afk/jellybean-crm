@@ -279,7 +279,11 @@ found.
 1. When a lead is marked **Yes** and has no phone, no category and is not a
    duplicate, the database queues it (`lead_enrichments`, status _queued_).
    No leads are never looked up.
-2. Every 2 minutes up to 5 queued leads (secret `ENRICHMENT_BATCH_SIZE`) are searched through an Apify run as
+2. Every 2 minutes the queued leads fill the free places: up to 4 Apify runs at
+   once (secret `ENRICHMENT_MAX_RUNS`), with 1 lead in each (secret
+   `ENRICHMENT_BATCH_SIZE`). On Apify's free plan the Actor loads only about 3
+   pages a minute, all runs together (about 60 leads an hour), and runs of
+   several leads can time out. Only a paid Apify plan is faster. Each is searched as
    "First Last, City, ST" (the same name and place as the Search button).
    Leads that cannot be searched are marked **Not searched**: one-word names,
    last initial only, business names, or no city or state.
@@ -310,8 +314,9 @@ found.
 5. **Retries with a wait.** A failed lookup is tried up to 3 times: 10, 30
    then 60 minutes apart. When Apify or the site is busy (HTTP 402, 429, 5xx
    or no answer) the run doesn't start; the leads go back to the queue for 10
-   minutes and no try is spent. At most 2 runs are under way at once (secret
-   `ENRICHMENT_MAX_RUNS`), so runs no longer pile up and get us blocked. A run
+   minutes and no try is spent. When at least 3 lookups, and 3 in 10, failed in
+   the last 15 minutes, only 2 runs go at once and each loads fewer pages, until
+   the failures pass. A run
    that times out keeps the people it already found; only the leads it never
    answered are tried again. **Look up again** in the box starts a new one at
    once and resets the tries (admin, sub_admin and maturing).

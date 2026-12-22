@@ -47,10 +47,10 @@ describe("retry timing", () => {
   });
 
   it("reads ENRICHMENT_MAX_RUNS within 1 to 10", () => {
-    expect(maxRuns(undefined)).toBe(2);
-    expect(maxRuns("4")).toBe(4);
-    expect(maxRuns("0")).toBe(2);
-    expect(maxRuns("11")).toBe(2);
+    expect(maxRuns(undefined)).toBe(4);
+    expect(maxRuns("3")).toBe(3);
+    expect(maxRuns("0")).toBe(4);
+    expect(maxRuns("11")).toBe(4);
   });
 });
 

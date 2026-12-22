@@ -4,14 +4,15 @@
 //
 // Two callers:
 // - pg_cron (lead-enrichment-batch): "Authorization: Bearer
-//   <LEAD_ENRICHMENT_KEY>", empty body. Claims up to ENRICHMENT_BATCH_SIZE
-//   queued leads, and nothing while ENRICHMENT_MAX_RUNS runs are under way.
+//   <LEAD_ENRICHMENT_KEY>", empty body. Fills the free places up to
+//   ENRICHMENT_MAX_RUNS runs, ENRICHMENT_BATCH_SIZE leads in each. While many
+//   lookups fail it keeps to SLOW_MAX_RUNS runs and loads fewer pages at once.
 // - a signed-in admin, sub_admin or maturing user (Look up / Retry):
 //   "Authorization: Bearer <user JWT>", body { leadIds: string[] } (1-50).
 //
 // Cron leads whose search is in the People Book (same name and place, recent)
 // are answered from it at once: no Apify run, no cost. A manual Look up always
-// searches again. One Apify run is started per call for the rest, with a
+// searches again. The rest are searched in Apify runs started together, each with a
 // webhook back to apify-webhook. Nothing is claimed when Apify is not set up
 // or the month's limit is used. A run that cannot start because Apify is busy
 // (402, 429, 5xx, no answer) puts the leads back in the queue for 10 minutes
@@ -19,6 +20,7 @@
 
 import {
   ALLOWED_ROLES,
+  type ActorLead,
   actorRunInput,
   apifyRunUrl,
   batchSize,
@@ -27,6 +29,7 @@ import {
   bookResult,
   buildActorInput,
   type ClaimedLead,
+  FAST_PAGES,
   isActorId,
   isBusyStart,
   type LeadResult,
@@ -34,9 +37,14 @@ import {
   maxRuns,
   monthlyLimit,
   monthStart,
+  type RunState,
   scraperMode,
   searchKey,
+  shouldSlowDown,
   type SkippedLead,
+  SLOW_MAX_RUNS,
+  SLOW_PAGES,
+  slowWindowStart,
   staleBefore,
   storeMaxChargeUsd,
   storeMaxResults,
@@ -49,6 +57,8 @@ export type EnricherStore = {
   userRoles(token: string): Promise<string[] | null>;
   /** Claims up to `size` due leads; none while `maxRuns` runs are under way. */
   claimBatch(size: number, maxRuns: number): Promise<ClaimedLead[]>;
+  /** Runs under way (claimed after staleBefore) and recent results (since windowStart). */
+  runState(staleBefore: string, windowStart: string): Promise<RunState>;
   /** Claims the given leads unless a run for them started after staleBefore. */
   claimByIds(
     ids: string[],
@@ -96,6 +106,11 @@ const json = (body: unknown, status = 200) =>
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_BODY_BYTES = 8 * 1024;
+
+const chunks = <T>(items: T[], size: number): T[][] =>
+  Array.from({ length: Math.ceil(items.length / size) }, (_, i) =>
+    items.slice(i * size, (i + 1) * size),
+  );
 
 /** The lead ids of a manual request, or an error message. */
 export function parseLeadIds(body: unknown): string[] | string {
@@ -219,13 +234,19 @@ export function createBatchEnricherHandler(deps: EnricherDeps) {
       let claimed: ClaimedLead[];
       let running: string[] = [];
       let unknown: string[] = [];
+      let slow = false;
+      const perRun = batchSize(deps.env("ENRICHMENT_BATCH_SIZE"));
       if (manualIds) {
         ({ claimed, running, unknown } = await deps.store.claimByIds(manualIds, staleBefore(now)));
       } else {
-        claimed = await deps.store.claimBatch(
-          Math.min(batchSize(deps.env("ENRICHMENT_BATCH_SIZE")), left),
-          maxRuns(deps.env("ENRICHMENT_MAX_RUNS")),
-        );
+        const state = await deps.store.runState(staleBefore(now), slowWindowStart(now));
+        slow = shouldSlowDown(state);
+        const allowed = maxRuns(deps.env("ENRICHMENT_MAX_RUNS"));
+        const runLimit = slow ? Math.min(allowed, SLOW_MAX_RUNS) : allowed;
+        const free = runLimit - state.active;
+        // The claim checks the run limit again, under its lock.
+        claimed =
+          free > 0 ? await deps.store.claimBatch(Math.min(free * perRun, left, 50), runLimit) : [];
       }
 
       const built = buildActorInput(claimed);
@@ -251,49 +272,84 @@ export function createBatchEnricherHandler(deps: EnricherDeps) {
       }
 
       const mode = scraperMode(deps.env("SCRAPER_MODE"));
-      const searched = new Set(leads.map((l) => l.leadId));
-      const searchedRows = claimed.filter((row) => searched.has(row.lead_id));
-      let runId: string | null = null;
-      let startError = "";
-      let httpStatus: number | null = null;
-      try {
-        const res = await deps.fetch(
-          apifyRunUrl({
-            actorId,
-            supabaseUrl,
-            webhookSecret,
-            mode,
-            maxChargeUsd: storeMaxChargeUsd(deps.env("APIFY_MAX_CHARGE_USD")),
-          }),
-          {
-            method: "POST",
-            headers: { Authorization: `Bearer ${apifyToken}`, "Content-Type": "application/json" },
-            body: JSON.stringify(
-              actorRunInput(mode, leads, {
-                maxResults: storeMaxResults(deps.env("ENRICHMENT_MAX_RESULTS")),
-              }),
-            ),
-          },
-        );
-        httpStatus = res.status;
-        const data = res.ok ? ((await res.json()) as { data?: { id?: unknown } }) : null;
-        if (typeof data?.data?.id === "string") runId = data.data.id;
-        else startError = `Apify did not start the run (HTTP ${res.status})`;
-      } catch {
-        startError = "Could not reach Apify";
-      }
-
-      if (!runId) {
+      const rowById = new Map(claimed.map((row) => [row.lead_id, row]));
+      const startRun = async (group: ActorLead[]) => {
+        let runId: string | null = null;
+        let error = "";
+        let httpStatus: number | null = null;
+        try {
+          const res = await deps.fetch(
+            apifyRunUrl({
+              actorId,
+              supabaseUrl,
+              webhookSecret,
+              mode,
+              maxChargeUsd: storeMaxChargeUsd(deps.env("APIFY_MAX_CHARGE_USD")),
+            }),
+            {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${apifyToken}`,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify(
+                actorRunInput(mode, group, {
+                  maxResults: storeMaxResults(deps.env("ENRICHMENT_MAX_RESULTS")),
+                  pages: group.length === 1 && !slow ? FAST_PAGES : SLOW_PAGES,
+                }),
+              ),
+            },
+          );
+          httpStatus = res.status;
+          const data = res.ok ? ((await res.json()) as { data?: { id?: unknown } }) : null;
+          if (typeof data?.data?.id === "string") runId = data.data.id;
+          else error = `Apify did not start the run (HTTP ${res.status})`;
+        } catch {
+          error = "Could not reach Apify";
+        }
+        if (runId) {
+          await deps.store.started(
+            group.map((l) => l.leadId),
+            runId,
+          );
+          return { runId, busy: false, error };
+        }
+        const rows = group.flatMap((l) => rowById.get(l.leadId) ?? []);
         const busy = isBusyStart(httpStatus);
-        if (busy) await deps.store.deferred(searchedRows, startError);
-        else await deps.store.failed(searchedRows, startError);
+        if (busy) await deps.store.deferred(rows, error);
+        else await deps.store.failed(rows, error);
+        return { runId, busy, error };
+      };
+
+      // A manual Look up stays one run; the cron starts one run per group. Every
+      // run is settled before answering, so one failure never loses another.
+      const settled = await Promise.allSettled(
+        (manualIds ? [leads] : chunks(leads, perRun)).map(startRun),
+      );
+      const runs = settled.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
+      if (runs.length < settled.length) throw new Error("A run could not be saved");
+      const runIds = runs.flatMap((r) => r.runId ?? []);
+      const problem = runs.find((r) => !r.runId);
+      if (!runIds.length) {
         return json(
-          { status: busy ? "deferred" : "start_failed", error: startError, ...summary },
+          {
+            status: problem?.busy ? "deferred" : "start_failed",
+            error: problem?.error ?? "",
+            ...summary,
+          },
           502,
         );
       }
-      await deps.store.started([...searched], runId);
-      return json({ status: "started", runId, mode, leads: leads.length, ...summary });
+      return json({
+        status: "started",
+        runId: runIds[0],
+        runs: runIds.length,
+        mode,
+        leads: leads.length,
+        ...(slow ? { slowedDown: true } : {}),
+        ...(problem ? { error: problem.error } : {}),
+        ...summary,
+      });
     } catch {
       return json({ error: "Lead lookup failed" }, 503);
     }
