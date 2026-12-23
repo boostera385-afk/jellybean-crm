@@ -34,6 +34,7 @@ Included services are ONLY:
 - Drywall Patch Repair
 - Painting
 - Garage Door Repair
+- Sliding Door / Patio Door / Glass Door Repair, Replacement and Installation (rollers, track, lock, handle, glass, screen; also called a "slider"). House doors only, not vehicle doors or shower doors
 
 NO means:
 
@@ -59,6 +60,9 @@ Important:
 - “I need someone to clean my carpet” is YES.
 - “I need regular house cleaning” is NO.
 - “My garage door won't open” is YES.
+- “My sliding glass door is stuck, who can fix it?” is YES.
+- “Anyone know who replaces the rollers on a patio slider?” is YES.
+- “The sliding door on my van won't close” is NO.
 - “I need a plumber to fix my leaking pipes” is NO.
 - Asking others FOR a recommendation for an included service is YES. Do not confuse someone asking for a recommendation with someone giving one.
 - “Can anyone recommend a reliable garage door repair company?” is YES.
