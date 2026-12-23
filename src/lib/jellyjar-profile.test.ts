@@ -28,6 +28,9 @@ const CRM_CONFIG = buildCrmConfigJs(
 type Reply = Record<string, unknown> & { config?: Record<string, unknown> };
 
 function backgroundWorker(crmConfig = CRM_CONFIG) {
+  const files: Record<string, string> = {};
+  let reloads = 0;
+  let onAlarm: (alarm: { name: string }) => Promise<void> = async () => {};
   const store: Record<string, unknown> = {};
   const sent: Array<Record<string, unknown>> = [];
   let handler: (m: unknown, s: unknown, reply: (r: Reply) => void) => unknown = () => {};
@@ -38,6 +41,8 @@ function backgroundWorker(crmConfig = CRM_CONFIG) {
       onInstalled: event,
       onStartup: event,
       getManifest: () => ({ version: "7.6.0" }),
+      getURL: (name: string) => name,
+      reload: () => (reloads += 1),
       sendMessage: (m: Record<string, unknown>, cb?: () => void) => {
         sent.push(m);
         cb?.();
@@ -63,18 +68,31 @@ function backgroundWorker(crmConfig = CRM_CONFIG) {
     alarms: {
       create: () => {},
       clear: (_: unknown, cb?: (v: boolean) => void) => (cb ? cb(true) : Promise.resolve(true)),
-      onAlarm: event,
+      onAlarm: { addListener: (fn: typeof onAlarm) => (onAlarm = fn) },
     },
     action: { setBadgeText: () => {}, setBadgeBackgroundColor: () => {} },
   };
   const quiet = { log: () => {}, warn: () => {}, error: () => {}, info: () => {} };
-  const ctx = vm.createContext({ chrome, console: quiet, URL, setTimeout, clearTimeout, fetch });
+  // The extension's own folder: `files` stands for files replaced since loading.
+  const readFolder = async (name: string) => {
+    const text = files[name] ?? (name === "crm-config.js" ? crmConfig : read(name));
+    return { ok: text !== "", text: async () => text };
+  };
+  const ctx = vm.createContext({
+    chrome,
+    console: quiet,
+    URL,
+    setTimeout,
+    clearTimeout,
+    fetch: readFolder,
+  });
   ctx.importScripts = (...names: string[]) => {
     for (const n of names) vm.runInContext(n === "crm-config.js" ? crmConfig : read(n), ctx);
   };
   vm.runInContext(read("background.js"), ctx);
   const send = (message: unknown) => new Promise<Reply>((done) => handler(message, {}, done));
-  return { send, sent };
+  const minutePasses = () => onAlarm({ name: "nd_self_reload_alarm" });
+  return { send, sent, store, files, minutePasses, reloads: () => reloads };
 }
 
 describe("JellyJar profile details", () => {
@@ -131,6 +149,67 @@ describe("JellyJar profile details", () => {
     const { send } = backgroundWorker(read("crm-config.js"));
     expect((await send({ type: "GET_CONFIG" })).ok).toBe(true);
     expect((await send({ type: "OWN_NAMES_FOUND", names: ["Jane Doe"] })).detected).toBe(false);
+  });
+});
+
+describe("self-reload", () => {
+  const NEW_MANIFEST = JSON.stringify({ version: "7.7.0" });
+
+  it("does nothing while the files are the ones it runs", async () => {
+    const jar = backgroundWorker();
+    for (let i = 0; i < 3; i += 1) await jar.minutePasses();
+    expect(jar.reloads()).toBe(0);
+  });
+
+  it("reloads once when a new version stays the same for two checks", async () => {
+    const jar = backgroundWorker();
+    jar.files["manifest.json"] = NEW_MANIFEST;
+    await jar.minutePasses();
+    expect(jar.reloads()).toBe(0);
+    await jar.minutePasses();
+    expect(jar.reloads()).toBe(1);
+    // The reload didn't take: don't loop.
+    await jar.minutePasses();
+    await jar.minutePasses();
+    expect(jar.reloads()).toBe(1);
+  });
+
+  it("also reloads for a new CRM download of the same version", async () => {
+    const jar = backgroundWorker();
+    jar.files["crm-config.js"] = CRM_CONFIG.replace(
+      /"generatedAt": "[^"]*"/,
+      '"generatedAt": "2030-01-01T00:00:00.000Z"',
+    );
+    await jar.minutePasses();
+    await jar.minutePasses();
+    expect(jar.reloads()).toBe(1);
+  });
+
+  it("waits for a running or paused run to end", async () => {
+    const jar = backgroundWorker();
+    jar.files["manifest.json"] = NEW_MANIFEST;
+    for (const state of [{ running: true }, { running: false, paused: true }]) {
+      jar.store.nd_auto_cycle = state;
+      for (let i = 0; i < 3; i += 1) await jar.minutePasses();
+      expect(jar.reloads()).toBe(0);
+    }
+    jar.store.nd_auto_cycle = { running: false };
+    await jar.minutePasses();
+    expect(jar.reloads()).toBe(1);
+  });
+
+  it("does not load a folder that is still being copied", async () => {
+    const jar = backgroundWorker();
+    jar.files["manifest.json"] = NEW_MANIFEST;
+    jar.files["popup.js"] = "";
+    for (let i = 0; i < 3; i += 1) await jar.minutePasses();
+    jar.files["popup.js"] = "// half";
+    await jar.minutePasses();
+    jar.files["popup.js"] = "// half, and the rest";
+    await jar.minutePasses();
+    expect(jar.reloads()).toBe(0);
+    await jar.minutePasses();
+    expect(jar.reloads()).toBe(1);
   });
 });
 

@@ -18,6 +18,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **JellyJar 7.6.0**: the Account area comes from Browser Profiles, and so does
   the profile name when the logged-in Nextdoor name is exactly one profile's.
   Otherwise it is picked once from a list. Empty fields no longer stop a run.
+  It also reloads itself after its files are replaced, once no run is active.
   Upload the 7.6.0 zip before merging, or every profile shows as out of date.
   - **Verify:** `bunx vitest run src/lib/jellyjar-profile.test.ts`.
 - **JellyJar download window** (Browser Profiles): the **Extension** button shows

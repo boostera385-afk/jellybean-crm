@@ -10,6 +10,7 @@ importScripts(
   "crm-config.js",
   "apply-crm-config.js",
   "profile-match.js",
+  "self-reload.js",
 );
 
 const DEFAULT_WEBHOOK_URL = "https://jellybean-crm.lovable.app/api/public/nextdoor-leads";
@@ -100,6 +101,7 @@ const RETRY_FLUSH_INTERVAL_MS = SHEETS_RETRY_BASE_MS;
 const ALARM_SHEETS_FLUSH = "nd_sheets_flush";
 const ALARM_AUTO_CYCLE = "nd_auto_cycle_alarm";
 const ALARM_RESUME_JOBS = "nd_resume_jobs_alarm";
+const ALARM_SELF_RELOAD = "nd_self_reload_alarm";
 
 const DEBUG = true;
 
@@ -1657,6 +1659,41 @@ async function getAutoState() {
   return state || {};
 }
 
+async function readExtensionFile(name) {
+  const res = await fetch(chrome.runtime.getURL(name), { cache: "no-store" });
+  if (!res.ok) throw new Error(`cannot read ${name}`);
+  return res.text();
+}
+
+// Loads new files from the folder once no run is active (self-reload.js).
+async function reloadWhenFilesChanged() {
+  const crm = typeof JELLYJAR_CRM_CONFIG === "object" ? JELLYJAR_CRM_CONFIG : null;
+  const loadedStamp = `${chrome.runtime.getManifest().version}|${(crm && crm.generatedAt) || ""}`;
+  const folder = await readFolderState(readExtensionFile);
+  // In the run queue, so a run can't start between the check and the reload.
+  await withRunControl(async () => {
+    const autoState = await getAutoState();
+    const { [SELF_RELOAD_KEY]: saved } = await storageGet({ [SELF_RELOAD_KEY]: {} });
+    const action = decideSelfReload(
+      loadedStamp,
+      folder,
+      saved,
+      !!(autoState.running || autoState.paused),
+    );
+    if (action === "none") return;
+    if (action === "wait") {
+      await storageSet({ [SELF_RELOAD_KEY]: { ...saved, seen: folder.fingerprint } });
+      return;
+    }
+    await storageSet({ [SELF_RELOAD_KEY]: { tried: folder.fingerprint } });
+    chrome.runtime.reload();
+  });
+}
+
+function watchExtensionFiles() {
+  chrome.alarms.create(ALARM_SELF_RELOAD, { periodInMinutes: 1 });
+}
+
 async function stopAllTabs() {
   const tabs = await queryNextdoorTabs();
   for (const tab of tabs) {
@@ -2491,6 +2528,10 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
       });
       return;
     }
+    if (alarm.name === ALARM_SELF_RELOAD) {
+      await reloadWhenFilesChanged();
+      return;
+    }
     if (alarm.name === ALARM_RESUME_JOBS) {
       await clearAlarm(ALARM_RESUME_JOBS);
     }
@@ -2500,6 +2541,7 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
 });
 
 chrome.runtime.onInstalled.addListener(async () => {
+  watchExtensionFiles();
   const config = await getConfig();
   await storageSet({
     [CONFIG_KEY]: {
@@ -2530,6 +2572,7 @@ chrome.runtime.onInstalled.addListener(async () => {
 });
 
 chrome.runtime.onStartup.addListener(async () => {
+  watchExtensionFiles();
   const queue = await getSheetsQueue();
   if (queue.length) createAlarm(ALARM_SHEETS_FLUSH, FLUSH_INTERVAL_MS);
   await clearAlarm(ALARM_RESUME_JOBS);

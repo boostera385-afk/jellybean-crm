@@ -33,7 +33,7 @@ import { formatPKT } from "@/lib/timezone";
 const UPDATE_STEPS = [
   "Close all Incogniton profiles on the PC.",
   "Unzip the download and replace the files in the JellyJar folder you already use. Not sure which one? See “Loaded from” under Details on the JellyJar card.",
-  "In every profile, open chrome://extensions and press Reload on the JellyJar card. Don't press Remove.",
+  "In every profile, open chrome://extensions and press Reload on the JellyJar card. Don't press Remove. Profiles already on 7.6.0 reload themselves within about 2 minutes, once their run is stopped. Keep Developer mode on.",
   "Check the card shows the new version, then check the popup shows the right profile. If it is empty, pick it once from the list.",
 ];
 

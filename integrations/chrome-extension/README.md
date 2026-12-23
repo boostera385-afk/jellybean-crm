@@ -52,6 +52,17 @@ Both are saved inside the profile and survive a Reload.
 
 After adding profiles in the CRM, download JellyJar again to get the new names.
 
+## It reloads itself (from 7.6.0)
+
+After the files in its folder are replaced, JellyJar reloads itself within about
+two minutes. It waits while a run is active or paused, and while the files are
+still being copied. Moving **to** 7.6.0 still needs one last manual Reload in
+every profile, because older versions can't do this.
+
+**Keep Developer mode on** at `chrome://extensions` in every profile. With it
+off, Chrome turns JellyJar off when it reloads. Switching it back on should bring
+JellyJar back; if not, press Reload on its card.
+
 ## Which version each profile runs
 
 From 7.5.0 JellyJar sends its version, profile name and Account area with
