@@ -1,0 +1,27 @@
+// What changed in each JellyJar version, shown in the CRM's download window.
+// Add an entry when raising `version` in JellyJar/manifest.json (a test checks
+// that the latest version has one).
+import { compareVersions, LATEST_JELLYJAR_VERSION } from "@/lib/extension-heartbeat";
+
+export const JELLYJAR_RELEASE_NOTES: Record<string, string[]> = {
+  "7.5.0": [
+    "Shows its version in the popup and reports it to Browser Profiles.",
+    "A new run needs the Incogniton profile name, typed exactly as in Incogniton.",
+  ],
+  "7.4.0": [
+    "Cleans up names before they are sent, and skips sponsored posts.",
+    "A new run needs the Account area (the city this profile searches).",
+  ],
+};
+
+export type StoredVersionCheck = "ok" | "older" | "newer" | "unknown";
+
+/** How the zip operators download compares with the version this CRM expects. */
+export function checkStoredVersion(
+  stored: string | null,
+  latest = LATEST_JELLYJAR_VERSION,
+): StoredVersionCheck {
+  if (!stored) return "unknown";
+  const d = compareVersions(stored, latest);
+  return d === 0 ? "ok" : d < 0 ? "older" : "newer";
+}
