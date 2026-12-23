@@ -31,9 +31,9 @@ import { checkStoredVersion, JELLYJAR_RELEASE_NOTES } from "@/lib/jellyjar-relea
 import { formatPKT } from "@/lib/timezone";
 
 const UPDATE_STEPS = [
-  "Close all Incogniton profiles on the PC.",
+  "Stop the runs and close all Incogniton profiles on the PC.",
   "Unzip the download and replace the files in the JellyJar folder you already use. Not sure which one? See “Loaded from” under Details on the JellyJar card.",
-  "In every profile, open chrome://extensions and press Reload on the JellyJar card. Don't press Remove.",
+  "In every profile, open chrome://extensions and press Reload on the JellyJar card. Don't press Remove. Profiles already on 7.6.0 reload themselves within about 2 minutes, once their run ends. Keep Developer mode on.",
   "Check the card shows the new version, then check the popup shows the right profile. If it is empty, pick it once from the list.",
 ];
 
@@ -192,7 +192,15 @@ export function ExtensionDownloadDialog({
         )}
 
         <div className="text-sm">
-          <h3 className="mb-1 font-medium">How to update</h3>
+          <h3 className="mb-1 font-medium">How to update with one click</h3>
+          <p className="text-muted-foreground">
+            On a PC with Bridge 1.1.0, press <strong>Update all profiles</strong> on this page
+            instead of downloading. Profiles must already be on 7.6.0.
+          </p>
+        </div>
+
+        <div className="text-sm">
+          <h3 className="mb-1 font-medium">How to update by hand</h3>
           <ol className="list-decimal space-y-1 pl-5 text-muted-foreground">
             {UPDATE_STEPS.map((step) => (
               <li key={step}>{step}</li>

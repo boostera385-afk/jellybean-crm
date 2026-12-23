@@ -101,7 +101,7 @@ account is provisioned by an administrator.
 | Crisp chat        | `src/lib/crisp.functions.ts`              | Multi-workspace, credentials in Supabase Vault       |
 | Google Sheets     | `src/lib/google-sheets-sync.ts`           | 3-tier config cascade, 3.5 s dedupe window           |
 | Realtime sync     | `src/hooks/use-realtime-sync.ts`          | Role-scoped subscriptions, 400 ms debounce           |
-| Browser profiles  | `src/lib/incogniton.ts`                   | Local Incogniton Bridge on `127.0.0.1:27842`         |
+| Browser profiles  | `src/lib/incogniton.ts`                   | Local Bridge (`integrations/incogniton-bridge/`)     |
 | Attachments       | `src/lib/lead-attachments.tsx`            | 1 h signed URLs from the `lead-attachments` bucket   |
 
 ---

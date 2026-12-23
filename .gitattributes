@@ -11,3 +11,6 @@
 *.woff binary
 *.woff2 binary
 *.zip binary
+*.pdf binary
+# Windows runs these; cmd.exe needs CRLF.
+*.bat text eol=crlf

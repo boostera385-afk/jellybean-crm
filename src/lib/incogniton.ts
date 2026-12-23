@@ -82,6 +82,62 @@ export async function pingIncogniton(): Promise<{
   }
 }
 
+/** A JellyJar folder on this PC; `version` is null when JellyJar isn't in it. */
+export type BridgeFolder = { folder: string; version: string | null };
+export type BridgeJellyJar =
+  | { state: "ready"; bridge: string; folders: BridgeFolder[] }
+  /** Bridge 1.0.0: it can launch profiles but not update JellyJar. */
+  | { state: "old" }
+  | { state: "missing" };
+
+/** What this PC's Bridge knows about JellyJar. */
+export async function getBridgeJellyJar(): Promise<BridgeJellyJar> {
+  let res: Response;
+  try {
+    res = await bridgeGet("/jellyjar");
+  } catch {
+    return { state: "missing" };
+  }
+  if (res.status === 404) return { state: "old" };
+  const body = (await res.json().catch(() => ({}))) as {
+    bridge?: string;
+    folders?: BridgeFolder[];
+  };
+  if (res.status === 403) {
+    throw new Error("The Bridge only accepts updates from https://jellybean-crm.lovable.app.");
+  }
+  if (!res.ok || !body.bridge) throw new Error(`The Bridge did not answer (HTTP ${res.status}).`);
+  return { state: "ready", bridge: body.bridge, folders: body.folders ?? [] };
+}
+
+export type JellyJarUpdateResult =
+  | { folder: string; ok: true; from: string; version: string; changed: number }
+  | { folder: string; ok: false; error: string };
+
+/** Replaces JellyJar's files in every folder this PC's Bridge knows. */
+export async function updateJellyJarFiles(
+  files: Record<string, string>,
+): Promise<JellyJarUpdateResult[]> {
+  let res: Response;
+  try {
+    res = await fetch(`${BRIDGE_URL}/jellyjar`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ files }),
+    });
+  } catch {
+    throw new Error("The Bridge stopped answering. Check it is running, then try again.");
+  }
+  const body = (await res.json().catch(() => ({}))) as {
+    results?: JellyJarUpdateResult[];
+    error?: string;
+  };
+  if (!res.ok || !body.results) {
+    throw new Error(body.error ?? `Update failed (HTTP ${res.status})`);
+  }
+  return body.results;
+}
+
 // Not needed anymore (bridge handles it) but kept for compatibility
 export type IncognitonProbe = {
   base: string;
