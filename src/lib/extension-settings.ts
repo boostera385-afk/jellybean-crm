@@ -116,8 +116,15 @@ export function validateSettings(settings: Omit<ExtensionSettings, "revision" | 
   return problems;
 }
 
+/** A Browser Profile, as JellyJar offers it: nothing else about it is sent. */
+export type ExtensionProfile = { name: string; area: string };
+
 /** The crm-config.js written into the downloaded extension. */
-export function buildCrmConfigJs(settings: ExtensionSettings, generatedAt = new Date()): string {
+export function buildCrmConfigJs(
+  settings: ExtensionSettings,
+  profiles: ExtensionProfile[] = [],
+  generatedAt = new Date(),
+): string {
   const config = {
     revision: settings.revision,
     generatedAt: generatedAt.toISOString(),
@@ -130,6 +137,7 @@ export function buildCrmConfigJs(settings: ExtensionSettings, generatedAt = new 
       })),
     includeKeywords: settings.includeKeywords,
     excludeKeywords: settings.excludeKeywords,
+    profiles: profiles.map(({ name, area }) => ({ name, area })),
   };
   return [
     "// JellyJar — settings from the JellyBean CRM, written when this copy was downloaded.",
@@ -171,13 +179,14 @@ export async function readExtensionVersion(zipBlob: Blob): Promise<string | null
 export async function buildExtensionZip(
   baseZip: Blob,
   settings: ExtensionSettings,
+  profiles: ExtensionProfile[] = [],
 ): Promise<BuiltExtension> {
   const zip = await JSZip.loadAsync(await baseZip.arrayBuffer());
   const manifestPath = findManifestPath(zip);
   if (!manifestPath) throw new Error("The extension zip has no manifest.json.");
   const folder = manifestPath.slice(0, manifestPath.length - "manifest.json".length);
 
-  zip.file(`${folder}crm-config.js`, buildCrmConfigJs(settings));
+  zip.file(`${folder}crm-config.js`, buildCrmConfigJs(settings, profiles));
   const blob = await zip.generateAsync({
     type: "blob",
     compression: "DEFLATE",
@@ -196,6 +205,19 @@ export async function fetchExtensionSettings(): Promise<ExtensionSettings | null
     .maybeSingle();
   if (error) throw error;
   return data ? rowToSettings(data) : null;
+}
+
+/** The active Browser Profiles' names and Account areas. */
+export async function fetchExtensionProfiles(): Promise<ExtensionProfile[]> {
+  const { data, error } = await supabase
+    .from("incogniton_profiles")
+    .select("profile_name, account_area")
+    .eq("is_active", true)
+    .order("profile_name");
+  if (error) throw error;
+  return (data ?? [])
+    .map((p) => ({ name: cleanText(p.profile_name), area: cleanText(p.account_area) }))
+    .filter((p) => p.name);
 }
 
 export const STORED_EXTENSION_QUERY_KEY = ["stored_extension"] as const;

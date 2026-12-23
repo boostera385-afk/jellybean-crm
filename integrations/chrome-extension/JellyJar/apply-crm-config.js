@@ -6,10 +6,12 @@
 //   DEFAULT_INCLUDE_KEYWORDS / DEFAULT_EXCLUDE_KEYWORDS — replaced by the CRM
 //     lists when the CRM sent a non-empty list.
 //   JELLYJAR_CRM_SEARCHES — the CRM search rotation, or null for the built-in one.
+//   JELLYJAR_CRM_PROFILES — the CRM profiles' names and Account areas, or [].
 //   JELLYJAR_CRM_REVISION — the CRM settings revision, or 0 when there is none.
 
 var JELLYJAR_CRM_SEARCHES = null;
 var JELLYJAR_CRM_REVISION = 0;
+var JELLYJAR_CRM_PROFILES = [];
 
 (function applyJellyJarCrmConfig() {
   var MIN_SEARCH_SECONDS = 10;
@@ -58,6 +60,16 @@ var JELLYJAR_CRM_REVISION = 0;
       })
       .filter(Boolean);
     if (searches.length) JELLYJAR_CRM_SEARCHES = searches;
+  }
+
+  if (Array.isArray(cfg.profiles)) {
+    JELLYJAR_CRM_PROFILES = cfg.profiles
+      .map(function (entry) {
+        return { name: clean(entry && entry.name), area: clean(entry && entry.area) };
+      })
+      .filter(function (entry) {
+        return entry.name;
+      });
   }
 
   JELLYJAR_CRM_REVISION = Math.max(0, Math.floor(Number(cfg.revision) || 0));

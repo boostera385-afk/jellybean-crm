@@ -4,7 +4,13 @@ const DEFAULT_SEARCH_URL =
   "https://nextdoor.com/search/posts/?ccid=48929a0f-a231-49bc-ad47-6932dec901b8&navigationScreen=FEED&ssid=b71b3118-bde1-4804-a7ac-fdcc4769ca5e&query=garage+door+repair&postDistance=50&postDistanceUnit=MILES&postDateFilter=TODAY";
 const SINGLE_SEARCH_TEMPLATE_URL =
   "https://nextdoor.com/search/posts/?ccid=48929a0f-a231-49bc-ad47-6932dec901b8&navigationScreen=FEED&ssid=b71b3118-bde1-4804-a7ac-fdcc4769ca5e&query=handyman&postDistance=50&postDistanceUnit=MILES&postDateFilter=TODAY";
-importScripts("defaults.js", "include-defaults.js", "crm-config.js", "apply-crm-config.js");
+importScripts(
+  "defaults.js",
+  "include-defaults.js",
+  "crm-config.js",
+  "apply-crm-config.js",
+  "profile-match.js",
+);
 
 const DEFAULT_WEBHOOK_URL = "https://jellybean-crm.lovable.app/api/public/nextdoor-leads";
 const SEARCH_DURATION_VARIATION_SECONDS = 5;
@@ -562,6 +568,12 @@ async function getConfig() {
       keywords: DEFAULT_INCLUDE_KEYWORDS,
       excludeKeywords: DEFAULT_EXCLUDE_KEYWORDS,
     };
+    await storageSet({ [CONFIG_KEY]: effectiveConfig });
+  }
+  // The Account area comes from the CRM when only the profile name is saved.
+  const withArea = withJellyJarProfileArea(effectiveConfig, JELLYJAR_CRM_PROFILES);
+  if (withArea !== effectiveConfig) {
+    effectiveConfig = withArea;
     await storageSet({ [CONFIG_KEY]: effectiveConfig });
   }
   const sourceMode = String(effectiveConfig.sourceMode || "search").toLowerCase();
@@ -2105,15 +2117,7 @@ async function startAutoCycle(resetSession = false) {
   if (!hasActiveFilters(config)) {
     return { ok: false, error: "no_filters_enabled" };
   }
-  // A new run needs this profile's Incogniton name and Account area: every
-  // capture carries them, and the CRM tracks the profile's JellyJar by name.
-  // Runs already under way (resetSession false) are not interrupted.
-  if (resetSession && !cleanTextValue(config.incogAccountName || "")) {
-    return { ok: false, error: "missing_incogniton_profile_name" };
-  }
-  if (resetSession && !cleanTextValue(config.accountArea || "")) {
-    return { ok: false, error: "missing_account_area" };
-  }
+  // An empty profile name or Account area never stops a run: the popup warns.
   if (String(config.sourceMode || "").toLowerCase() === "neighborhood") {
     return startNeighborhoodRun(resetSession, 0);
   }
@@ -2540,7 +2544,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     const type = cleanTextValue(message && message.type);
 
     if (type === "SAVE_POSTS") {
-      const result = await savePostsBatch(Array.isArray(message.posts) ? message.posts : []);
+      // A run started before the profile was known still sends these empty.
+      const config = await getConfig();
+      const posts = (Array.isArray(message.posts) ? message.posts : []).map((post) => ({
+        ...post,
+        incogAccount: (post && post.incogAccount) || config.incogAccountName || "",
+        accountArea: (post && post.accountArea) || config.accountArea || "",
+      }));
+      const result = await savePostsBatch(posts);
       sendResponse({ ok: true, ...result });
       return;
     }
@@ -2634,12 +2645,33 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return;
     }
 
+    if (type === "OWN_NAMES_FOUND") {
+      const next = withDetectedJellyJarProfile(
+        await getConfig(),
+        message.names,
+        JELLYJAR_CRM_PROFILES,
+      );
+      if (next) {
+        await storageSet({ [CONFIG_KEY]: next });
+        emitMessage({
+          type: "PROFILE_DETECTED",
+          incogAccountName: next.incogAccountName,
+          accountArea: next.accountArea || "",
+        });
+      }
+      sendResponse({ ok: true, detected: !!next });
+      return;
+    }
+
     if (type === "SET_CONFIG" || type === "SAVE_CONFIG") {
       const current = await getConfig();
-      const next = {
-        ...current,
-        ...(message.config || {}),
-      };
+      const next = withJellyJarProfileArea(
+        {
+          ...current,
+          ...(message.config || {}),
+        },
+        JELLYJAR_CRM_PROFILES,
+      );
       next.searchUrl = getEffectiveSearchUrl(next.searchUrl);
       await storageSet({ [CONFIG_KEY]: next });
       sendResponse({ ok: true, config: next });

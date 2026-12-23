@@ -565,7 +565,21 @@
   window.addEventListener("message", (event) => {
     if (event.source !== window) return;
     const data = event.data;
-    if (!data || data.source !== "nd-page-hook" || data.type !== "ND_POST_URLS_FOUND") return;
+    if (!data || data.source !== "nd-page-hook") return;
+    if (data.type === "ND_OWN_NAMES_FOUND") {
+      // The background only uses a name that matches exactly one CRM profile.
+      const names = (Array.isArray(data.names) ? data.names : [])
+        .filter((name) => typeof name === "string")
+        .slice(0, 5);
+      try {
+        chrome.runtime.sendMessage(
+          { type: "OWN_NAMES_FOUND", names },
+          () => void chrome.runtime.lastError,
+        );
+      } catch {}
+      return;
+    }
+    if (data.type !== "ND_POST_URLS_FOUND") return;
     rememberDiscoveredPostUrls(Array.isArray(data.urls) ? data.urls : []);
   });
   function isSearchMetaText(txt) {
