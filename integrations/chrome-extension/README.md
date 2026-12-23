@@ -100,7 +100,18 @@ A profile that already loads JellyJar from another folder can keep it: just
 update that folder instead (its path shows on the JellyJar card under
 "Loaded from"). Moving a profile to a new folder loses its saved fields.
 
-### Every update
+### Every update, with one click (Bridge 1.1.0)
+
+On a PC with the new Bridge, press **Update all profiles** in Browser Profiles,
+then **Update this PC**. The CRM sends the latest JellyJar, with the current
+searches, keywords and profile list, to the Bridge, which replaces the files in
+the JellyJar folders chosen on that PC. Profiles on 7.6.0 or later reload
+themselves within about two minutes, once their run ends. Press Start again.
+
+One click updates one PC. Set up the Bridge once per PC: see
+[`integrations/incogniton-bridge/README.txt`](../incogniton-bridge/README.txt).
+
+### Every update, by hand
 
 1. **Close all Incogniton profiles** on the PC.
 2. In Browser Profiles press **Extension** to download the new version (it

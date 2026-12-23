@@ -195,6 +195,20 @@ export async function buildExtensionZip(
   return { blob, supportsCrmSettings: !!zip.file(`${folder}apply-crm-config.js`) };
 }
 
+/** The extension's files as the Bridge takes them: path in its folder → base64. */
+export async function extensionFiles(zipBlob: Blob): Promise<Record<string, string>> {
+  const zip = await JSZip.loadAsync(await zipBlob.arrayBuffer());
+  const manifestPath = findManifestPath(zip);
+  if (!manifestPath) throw new Error("The extension zip has no manifest.json.");
+  const folder = manifestPath.slice(0, manifestPath.length - "manifest.json".length);
+  const files: Record<string, string> = {};
+  for (const [name, entry] of Object.entries(zip.files)) {
+    if (entry.dir || !name.startsWith(folder)) continue;
+    files[name.slice(folder.length)] = await entry.async("base64");
+  }
+  return files;
+}
+
 export const EXTENSION_SETTINGS_QUERY_KEY = ["extension_settings"] as const;
 
 export async function fetchExtensionSettings(): Promise<ExtensionSettings | null> {

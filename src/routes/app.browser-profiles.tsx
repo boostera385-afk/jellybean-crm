@@ -43,6 +43,7 @@ import {
 } from "lucide-react";
 import { ExtensionSettingsDialog } from "@/components/extension-settings-dialog";
 import { ExtensionDownloadDialog } from "@/components/extension-download-dialog";
+import { UpdateProfilesDialog } from "@/components/update-profiles-dialog";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database, Json } from "@/integrations/supabase/types";
 import { cn } from "@/lib/utils";
@@ -435,6 +436,7 @@ function Inner() {
 
   const [downloadingBridge, setDownloadingBridge] = useState(false);
   const [extensionDownloadOpen, setExtensionDownloadOpen] = useState(false);
+  const [updateProfilesOpen, setUpdateProfilesOpen] = useState(false);
   const [extensionSettingsOpen, setExtensionSettingsOpen] = useState(false);
 
   const handleDownloadBridge = async () => {
@@ -605,7 +607,7 @@ function Inner() {
             </div>
           </>
         )}
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           {profileView !== "performance" && selectedProfiles.length > 0 && (
             <Button variant="outline" onClick={removeSelected} className="text-destructive">
               <Trash2 className="h-3.5 w-3.5 mr-1.5" /> Delete {selectedProfiles.length}
@@ -621,6 +623,9 @@ function Inner() {
           </Button>
           <Button variant="outline" onClick={() => setExtensionDownloadOpen(true)}>
             <Download className="h-3.5 w-3.5 mr-1.5" /> Extension v{LATEST_JELLYJAR_VERSION}
+          </Button>
+          <Button variant="outline" onClick={() => setUpdateProfilesOpen(true)}>
+            <RefreshCw className="h-3.5 w-3.5 mr-1.5" /> Update all profiles
           </Button>
           <Button variant="outline" onClick={() => setExtensionSettingsOpen(true)}>
             <Settings2 className="h-3.5 w-3.5 mr-1.5" /> Extension settings
@@ -1117,6 +1122,12 @@ function Inner() {
           </DialogContent>
         </Dialog>
       )}
+
+      <UpdateProfilesDialog
+        open={updateProfilesOpen}
+        onOpenChange={setUpdateProfilesOpen}
+        onDownloadBridge={() => void handleDownloadBridge()}
+      />
 
       <ExtensionDownloadDialog
         open={extensionDownloadOpen}

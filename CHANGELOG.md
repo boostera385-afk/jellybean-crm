@@ -15,6 +15,13 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Update all profiles** (Browser Profiles) and **Bridge 1.1.0**: one click
+  replaces JellyJar's files on this PC. The Bridge source now lives in
+  `integrations/incogniton-bridge/`. It takes updates only from the live CRM
+  address, writes only to JellyJar folders chosen in its installer, and puts the
+  old files back if an update fails. Its installer and uninstaller now stop only
+  the Bridge. Each PC needs the new Bridge installed once.
+  - **Verify:** `bunx vitest run src/lib/incogniton-bridge.test.ts`.
 - **JellyJar 7.6.0**: the Account area comes from Browser Profiles, and so does
   the profile name when the logged-in Nextdoor name is exactly one profile's.
   Otherwise it is picked once from a list. Empty fields no longer stop a run.
