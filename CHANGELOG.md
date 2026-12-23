@@ -15,6 +15,14 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **JellyJar download window** (Browser Profiles): the **Extension** button shows
+  the version and opens a window with the version read from the stored zip, its
+  upload date, what is new, profile counts and the update steps. It warns when
+  the stored zip is not the latest version. Downloads are named with the
+  version, like `JellyJar-7.5.0.zip`. The backup lead prompt also accepts
+  sliding, patio and glass door work, like the saved one.
+  - **Verify:** `bunx vitest run src/lib/extension-download.test.ts`, then press
+    **Extension** on Browser Profiles.
 - **No manual scoring** (CS Pipeline): the reply box is one box. CS edits the
   AI draft and taps **Approve & copy**; the score boxes, the "What did you
   change?" checkboxes and **Write manually** are gone, and templates show only

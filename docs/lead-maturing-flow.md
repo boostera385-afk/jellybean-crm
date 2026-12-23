@@ -235,6 +235,20 @@ Not found, Wrong or Duplicate. The choice is remembered in the browser.
   **Reload** in each profile, never Remove. Step by step:
   `integrations/chrome-extension/README.md`, "Updating JellyJar in the
   Incogniton profiles".
+- The **Extension v…** button on Browser Profiles opens a download window with
+  the version inside the stored file, what is new and the update steps.
+
+### Adding or removing a service
+
+A service is captured and accepted only when it is in both places:
+
+1. **Raw Leads → AI prompt**, the "Included services" list. Keep
+   `FROZEN_LEAD_PROMPT` in `src/lib/raw-leads-ai.functions.ts` (the backup used
+   when the saved prompt can't be loaded) in step with it.
+2. **Browser Profiles → Extension settings**, the searches and include keywords.
+   Profiles pick these up only after JellyJar is downloaded and reloaded.
+
+Sliding, patio and glass doors were added this way on 2026-12-23.
 
 ---
 

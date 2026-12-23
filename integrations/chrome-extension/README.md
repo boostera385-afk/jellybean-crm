@@ -18,9 +18,12 @@ settings** (table `public.extension_settings`):
 - **Include keywords**: a post must contain one of these to be captured.
 - **Exclude keywords**: posts containing any of these are skipped.
 
-When someone clicks **Extension** on that page, the CRM downloads
-`crm-downloads/JellyJar.zip`, writes the saved settings into its
-`JellyJar/crm-config.js`, and hands over `JellyJar.zip`. So:
+**Extension v…** on that page opens the download window. It reads the version
+from the stored `crm-downloads/JellyJar.zip` itself, warns when that is not the
+latest version, and shows what is new and how to update. **Download** writes the
+saved settings into `JellyJar/crm-config.js` and saves the zip with its version
+in the name, like `JellyJar-7.5.0.zip` (the folder inside is still `JellyJar`).
+So:
 
 - A new download always has the current settings.
 - An installed extension keeps its settings until it is downloaded and loaded
@@ -112,16 +115,18 @@ path is the same, so it is the same extension and the saved fields come back.
 
 ## Releasing a new version (admin)
 
-1. Raise `version` in `JellyJar/manifest.json`, and merge it once the zip is
-   uploaded (the CRM compares profiles with this version).
+1. Raise `version` in `JellyJar/manifest.json`, add its "What's new" lines to
+   `src/lib/jellyjar-releases.ts`, and merge once the zip is uploaded (the CRM
+   compares profiles with this version).
 2. Zip the `JellyJar` folder so the zip contains `JellyJar/manifest.json` at
    the top, with forward slashes in the paths (the CRM rewrites
    `JellyJar/crm-config.js` inside it). About 0.6 MB; a much bigger file
    usually means a zip inside a zip or extra folders.
 3. Upload it to Supabase Storage as `crm-downloads/JellyJar.zip`, replacing the
    old file.
-4. **Check what is served**: press **Extension** in Browser Profiles, open the
-   zip and check the version in `JellyJar/manifest.json`. The bucket has
+4. **Check what is served**: press **Extension** in Browser Profiles. The window
+   shows the version inside the stored file, with a warning if it is not the
+   latest. The bucket has
    Storage Object Versioning (Public Alpha) on, and its version list in the
    dashboard has shown copies that were not the file being served.
 5. Update every profile (above).
