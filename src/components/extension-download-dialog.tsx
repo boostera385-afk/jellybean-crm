@@ -20,9 +20,11 @@ import {
   buildExtensionZip,
   EXTENSION_SETTINGS_QUERY_KEY,
   extensionDownloadName,
+  fetchExtensionProfiles,
   fetchExtensionSettings,
   fetchStoredExtension,
   STORED_EXTENSION_QUERY_KEY,
+  type ExtensionProfile,
   type ExtensionSettings,
 } from "@/lib/extension-settings";
 import { checkStoredVersion, JELLYJAR_RELEASE_NOTES } from "@/lib/jellyjar-releases";
@@ -32,7 +34,7 @@ const UPDATE_STEPS = [
   "Close all Incogniton profiles on the PC.",
   "Unzip the download and replace the files in the JellyJar folder you already use. Not sure which one? See “Loaded from” under Details on the JellyJar card.",
   "In every profile, open chrome://extensions and press Reload on the JellyJar card. Don't press Remove.",
-  "Check the card shows the new version, then check the profile name and Account area in the popup.",
+  "Check the card shows the new version, then check the popup shows the right profile. If it is empty, pick it once from the list.",
 ];
 
 function saveBlob(blob: Blob, name: string) {
@@ -96,7 +98,15 @@ export function ExtensionDownloadDialog({
         saveBlob(file.blob, name);
         return;
       }
-      const built = await buildExtensionZip(file.blob, settings);
+      let profiles: ExtensionProfile[] = [];
+      try {
+        profiles = await fetchExtensionProfiles();
+      } catch {
+        toast.warning("Couldn't load the profile list", {
+          description: "JellyJar won't fill in the profile name and Account area by itself.",
+        });
+      }
+      const built = await buildExtensionZip(file.blob, settings, profiles);
       saveBlob(built.blob, name);
       if (!built.supportsCrmSettings) {
         toast.warning("This extension version ignores the CRM settings", {

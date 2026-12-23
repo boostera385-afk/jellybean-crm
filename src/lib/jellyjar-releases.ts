@@ -4,6 +4,11 @@
 import { compareVersions, LATEST_JELLYJAR_VERSION } from "@/lib/extension-heartbeat";
 
 export const JELLYJAR_RELEASE_NOTES: Record<string, string[]> = {
+  "7.6.0": [
+    "Fills in the Account area from Browser Profiles, and the profile name when it recognises the Nextdoor account.",
+    "If it can't tell, pick the profile once from a list. No typing.",
+    "An empty profile name or Account area no longer stops a run.",
+  ],
   "7.5.0": [
     "Shows its version in the popup and reports it to Browser Profiles.",
     "A new run needs the Incogniton profile name, typed exactly as in Incogniton.",

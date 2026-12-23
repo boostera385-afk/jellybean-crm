@@ -35,16 +35,22 @@ In this repository `crm-config.js` is `null`, so a copy loaded straight from
 here uses the built-in searches and keyword lists (`background.js`,
 `defaults.js`, `include-defaults.js`).
 
-## Before a run: two fields in the popup
+## The profile name and Account area fill themselves in (from 7.6.0)
 
-A run will not start until both are filled in, in every profile:
+The CRM download carries the active Browser Profiles' names and Account areas,
+and nothing else about them. JellyJar uses that list:
 
-| Field                       | What to type                                                            | Why                                                                              |
-| --------------------------- | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| **Incogniton profile name** | The profile's name **exactly** as in Incogniton and on Browser Profiles | Browser Profiles shows each profile's JellyJar version by this name (from 7.5.0) |
-| **Account area**            | The city this profile searches, like `Austin, TX`                       | The automatic lookup uses it to find the poster's city (from 7.4.0)              |
+- **Account area**: filled in when the profile name is saved and the area is
+  empty. A saved area is never changed, except when you pick another profile.
+- **Incogniton profile name**: filled in when the logged-in Nextdoor name is
+  exactly the name of one CRM profile. Otherwise pick it once from the list in
+  the popup.
 
+Empty fields don't stop a run (7.4.0 and 7.5.0 did). Without the name, the CRM
+can't tell which profile sent the posts, and it shows as **Not reporting**.
 Both are saved inside the profile and survive a Reload.
+
+After adding profiles in the CRM, download JellyJar again to get the new names.
 
 ## Which version each profile runs
 
@@ -76,8 +82,8 @@ path. So the rule is: **same folder, new files, press Reload. Never Remove.**
 3. In each Incogniton profile: open `chrome://extensions`, turn on
    **Developer mode**, press **Load unpacked** and pick
    `C:\JellyJar\JellyJar`.
-4. Open the JellyJar popup and fill in **Incogniton profile name** and
-   **Account area**.
+4. Open Nextdoor, then the JellyJar popup. If **Incogniton profile name** is
+   empty, pick the profile from the list; the Account area follows.
 
 A profile that already loads JellyJar from another folder can keep it: just
 update that folder instead (its path shows on the JellyJar card under
@@ -107,8 +113,8 @@ path is the same, so it is the same extension and the saved fields come back.
 
 | You see                                   | Do this                                                                                     |
 | ----------------------------------------- | ------------------------------------------------------------------------------------------- |
-| "Add the Incogniton profile name…"        | Type the name exactly as in Incogniton, then Start again.                                   |
-| "Add the Account area…"                   | Type the city this profile searches, like `Austin, TX`.                                     |
+| "Add the … name" or "Add the … area"      | That is 7.4.0 or 7.5.0. Update to 7.6.0, or type the field and Start again.                 |
+| The profile list in the popup is empty    | The files didn't come from the CRM. Download them from Browser Profiles.                    |
 | Two JellyJar cards                        | One was loaded from another folder. Keep the one under your fixed folder, remove the other. |
 | Profile still "Not reporting" after a run | The popup name doesn't match Browser Profiles. Fix the spelling in the popup.               |
 | Card shows an old version after Reload    | The files weren't replaced in the folder this card loads from. Check "Loaded from".         |

@@ -139,9 +139,10 @@
               </div>
             </div>
             <div class="row2">
-              <div><label for="incogAccountName">Incogniton profile name</label><input id="incogAccountName" type="text" placeholder="Exactly as in Incogniton" required /></div>
-              <div><label for="accountArea">Account area</label><input id="accountArea" type="text" placeholder="Rancho Palos Verdes, CA" required /></div>
+              <div><label for="incogAccountName">Incogniton profile name</label><input id="incogAccountName" type="text" placeholder="Pick this profile" list="crmProfiles" autocomplete="off" /><datalist id="crmProfiles"></datalist></div>
+              <div><label for="accountArea">Account area</label><input id="accountArea" type="text" placeholder="Filled in from the CRM" /></div>
             </div>
+            <p class="section-note" id="profileHint"></p>
           </div>
         </section>
 
@@ -246,6 +247,7 @@
   <script src="include-defaults.js"></script>
   <script src="crm-config.js"></script>
   <script src="apply-crm-config.js"></script>
+  <script src="profile-match.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

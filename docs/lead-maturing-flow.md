@@ -235,6 +235,8 @@ Not found, Wrong or Duplicate. The choice is remembered in the browser.
   **Reload** in each profile, never Remove. Step by step:
   `integrations/chrome-extension/README.md`, "Updating JellyJar in the
   Incogniton profiles".
+- From 7.6.0 both fields are filled in from Browser Profiles where possible, and
+  leaving them empty no longer stops a run.
 - The **Extension v…** button on Browser Profiles opens a download window with
   the version inside the stored file, what is new and the update steps.
 

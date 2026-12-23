@@ -997,6 +997,7 @@ function fillForm(config) {
   els.webhookUrl.value = cleanText(cfg.webhookUrl);
   els.incogAccountName.value = cleanText(cfg.incogAccountName);
   els.accountArea.value = cleanText(cfg.accountArea);
+  renderProfileHint();
   els.smartMatch.checked = !!cfg.useSmartMatch;
   els.keywords.value = Array.isArray(cfg.keywords)
     ? cfg.keywords.join(", ")
@@ -1109,6 +1110,43 @@ async function testSheets() {
   renderOperations();
 }
 
+// The names in this CRM download, to pick from instead of typing.
+function fillProfileOptions() {
+  if (!els.crmProfiles) return;
+  els.crmProfiles.replaceChildren(
+    ...JELLYJAR_CRM_PROFILES.map((profile) => {
+      const option = document.createElement("option");
+      option.value = profile.name;
+      if (profile.area) option.label = profile.area;
+      return option;
+    }),
+  );
+}
+
+function renderProfileHint() {
+  if (!els.profileHint) return;
+  const name = cleanText(els.incogAccountName.value);
+  els.profileHint.textContent = !name
+    ? "Pick this profile once from the list. The run works without it, but the CRM can't tell which profile sent the posts."
+    : JELLYJAR_CRM_PROFILES.length && !findJellyJarProfile(name, JELLYJAR_CRM_PROFILES)
+      ? "This name is not in Browser Profiles. Pick it from the list, or check the spelling."
+      : "";
+}
+
+// A picked profile brings its Account area with it.
+function applyPickedProfile() {
+  const profile = findJellyJarProfile(els.incogAccountName.value, JELLYJAR_CRM_PROFILES);
+  if (profile && profile.area) els.accountArea.value = profile.area;
+  renderProfileHint();
+  scheduleSave();
+}
+
+function missingProfileNote() {
+  return cleanText(state.config && state.config.incogAccountName)
+    ? ""
+    : " Pick the Incogniton profile name in settings so the CRM knows which profile this is.";
+}
+
 async function startStopRun() {
   if (actionBusy) return;
   actionBusy = true;
@@ -1118,25 +1156,6 @@ async function startStopRun() {
     const running = !!(state.autoState && state.autoState.running);
     const paused = !!(state.autoState && state.autoState.paused);
     const action = running ? "stop" : paused ? "continue" : "start";
-    // Every capture carries this profile's Incogniton name (the CRM tracks
-    // each profile's JellyJar version by it) and its Account area (the CRM
-    // uses it to find the poster's city). Ask for both before a new run.
-    if (action === "start" && !cleanText(state.config && state.config.incogAccountName)) {
-      setStatus(
-        "Add the Incogniton profile name (exactly as it is named in Incogniton) before starting.",
-        "error",
-      );
-      if (els.incogAccountName) els.incogAccountName.focus();
-      return;
-    }
-    if (action === "start" && !cleanText(state.config && state.config.accountArea)) {
-      setStatus(
-        "Add the Account area (the city this profile searches, like Austin, TX) before starting.",
-        "error",
-      );
-      if (els.accountArea) els.accountArea.focus();
-      return;
-    }
     setStatus(
       `${action === "continue" ? "Continuing" : action === "stop" ? "Stopping" : "Starting"} run...`,
       "info",
@@ -1153,7 +1172,7 @@ async function startStopRun() {
           ? "Run stopped."
           : action === "continue"
             ? "Run continued."
-            : "Run started.",
+            : `Run started.${missingProfileNote()}`,
         "success",
       );
     } else {
@@ -1176,7 +1195,7 @@ async function restartRun() {
   const restartResponse = await sendMessage({ type: "RESTART_ACTIVE_RUN" });
   if (restartResponse.ok) {
     state.lastStopAt = 0;
-    setStatus("Run restarted.", "success");
+    setStatus(`Run restarted.${missingProfileNote()}`, "success");
   } else {
     setStatus(
       `Could not restart run: ${formatReason(restartResponse.error || "restart_failed")}`,
@@ -1456,6 +1475,7 @@ function bindEvents() {
   els.themeToggle.addEventListener("click", toggleTheme);
   els.editKeywordsBtn.addEventListener("click", openKeywordSettings);
 
+  els.incogAccountName.addEventListener("change", applyPickedProfile);
   els.testSheetsBtn.addEventListener("click", testSheets);
   els.startStopBtn.addEventListener("click", startStopRun);
   els.restartBtn.addEventListener("click", restartRun);
@@ -1470,6 +1490,20 @@ function bindEvents() {
 
   chrome.runtime.onMessage.addListener((msg) => {
     if (!msg || typeof msg !== "object") return;
+
+    if (msg.type === "PROFILE_DETECTED") {
+      // Don't overwrite something being typed.
+      if (cleanText(els.incogAccountName.value)) return;
+      els.incogAccountName.value = cleanText(msg.incogAccountName);
+      els.accountArea.value = cleanText(msg.accountArea);
+      state.config = {
+        ...state.config,
+        incogAccountName: els.incogAccountName.value,
+        accountArea: els.accountArea.value,
+      };
+      renderProfileHint();
+      return;
+    }
 
     if (msg.type === "STATS_UPDATED") {
       state.stats = msg.stats || state.stats;
@@ -1562,6 +1596,9 @@ function cacheElements() {
   const versionEl = $("extVersion");
   if (versionEl) versionEl.textContent = `v${chrome.runtime.getManifest().version}`;
   els.accountArea = $("accountArea");
+  els.crmProfiles = $("crmProfiles");
+  els.profileHint = $("profileHint");
+  fillProfileOptions();
   els.smartMatch = $("smartMatch");
   els.keywords = $("keywords");
   els.excludeKeywords = $("excludeKeywords");

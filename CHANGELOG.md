@@ -15,6 +15,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **JellyJar 7.6.0**: the Account area comes from Browser Profiles, and so does
+  the profile name when the logged-in Nextdoor name is exactly one profile's.
+  Otherwise it is picked once from a list. Empty fields no longer stop a run.
+  Upload the 7.6.0 zip before merging, or every profile shows as out of date.
+  - **Verify:** `bunx vitest run src/lib/jellyjar-profile.test.ts`.
 - **JellyJar download window** (Browser Profiles): the **Extension** button shows
   the version and opens a window with the version read from the stored zip, its
   upload date, what is new, profile counts and the update steps. It warns when

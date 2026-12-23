@@ -14,6 +14,7 @@
 //   generatedAt: "2026-11-21T10:00:00.000Z",
 //   searches: [{ label: "Painting", query: "Painting", durationSeconds: 60 }],
 //   includeKeywords: ["handyman", ...],
-//   excludeKeywords: ["sponsored", ...]
+//   excludeKeywords: ["sponsored", ...],
+//   profiles: [{ name: "Jane Doe", area: "Austin, TX" }]  // from Browser Profiles
 // }
 var JELLYJAR_CRM_CONFIG = null;
