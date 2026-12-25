@@ -18,6 +18,8 @@
 }
 
 @layer base {
+  /* Browsers centre headings; values are on the left. In a layer, so text-right still wins. */
+  .crm-table th { text-align: left; }
   * { border-color: var(--border); }
   html { min-width: 320px; background: var(--background); }
   body { min-height: 100vh; margin: 0; color: var(--foreground); background: radial-gradient(900px 560px at -5% -12%,rgba(99,102,241,.16),transparent 62%),radial-gradient(760px 520px at 102% 4%,rgba(14,165,233,.13),transparent 64%),radial-gradient(760px 520px at 55% 115%,rgba(13,148,136,.1),transparent 68%),var(--background); background-attachment: fixed; font-family: var(--font-sans); font-weight: 450; font-feature-settings: normal; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility; }
@@ -70,5 +72,5 @@ textarea[data-highlight-editor],textarea[data-highlight-editor]:hover,textarea[d
 .crm-complete-documentation { color:var(--foreground) }.crm-complete-documentation h1,.crm-complete-documentation h2,.crm-complete-documentation h3 { font-family:var(--font-display);font-weight:700;letter-spacing:-.02em }.crm-complete-documentation p,.crm-complete-documentation li { color:var(--muted-foreground);line-height:1.7 }
 .tabular-nums,.crm-card-value { font-variant-numeric:tabular-nums }.scrollbar-thin { scrollbar-width:thin }
 @media(max-width:1023px){.crm-page-header{min-height:94px;border-radius:18px}.crm-page-body{padding-inline:.75rem}}
-@media(max-width:640px){.crm-page-header{align-items:flex-start;flex-direction:column;min-height:auto;margin:.75rem;padding:1.15rem}.crm-page-header>div:last-child{width:100%;overflow-x:auto;justify-content:flex-start}.crm-page-title{font-size:1.55rem}.crm-section-panel{border-radius:16px;padding:.6rem}.crm-surface-card,.crm-lead-card{border-radius:14px}.crm-table tbody td,.crm-data-table tbody td,td{padding-inline:.7rem}}
+@media(max-width:640px){.crm-page-header{align-items:flex-start;flex-direction:column;min-height:auto;margin:.75rem;padding:1.15rem}.crm-page-header>div:last-child{width:100%;overflow-x:auto;justify-content:flex-start}.crm-page-title{font-size:1.55rem}.crm-section-panel{border-radius:16px;padding:.6rem}.crm-surface-card,.crm-lead-card{border-radius:14px}.crm-table thead th,.crm-table tbody td,.crm-data-table tbody td,td{padding-inline:.7rem}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
