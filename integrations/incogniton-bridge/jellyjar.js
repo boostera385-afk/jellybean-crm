@@ -1,33 +1,25 @@
 /**
  * Replaces the JellyJar files on this PC with the ones the CRM sends.
  *
- * It only writes to folders chosen on this PC (setup.js), and only when they
- * already hold JellyJar. The old files are kept, and put back if anything fails.
+ * It only writes to folders found or chosen on this PC (discover.js, setup.js),
+ * and only when they already hold JellyJar. The old files are kept, and put back if anything fails.
  */
 
 const fs = require("fs");
 const path = require("path");
 
-const DATA_DIR = path.join(process.env.APPDATA || __dirname, "incogniton-bridge");
+const { DATA_DIR, readConfig, saveConfig } = require("./config");
+
 const SAFE_PART = /^[A-Za-z0-9_-][A-Za-z0-9._ -]*$/;
 const ALLOWED_TYPES = new Set([".js", ".json", ".html", ".css", ".svg", ".png", ".ttf", ".md"]);
 
-function configPath(dataDir) {
-  return path.join(dataDir, "config.json");
-}
-
 function readFolders(dataDir = DATA_DIR) {
-  try {
-    const folders = JSON.parse(fs.readFileSync(configPath(dataDir), "utf8")).jellyjarFolders;
-    return Array.isArray(folders) ? folders.filter((f) => typeof f === "string" && f) : [];
-  } catch {
-    return [];
-  }
+  const folders = readConfig(dataDir).jellyjarFolders;
+  return Array.isArray(folders) ? folders.filter((f) => typeof f === "string" && f) : [];
 }
 
 function saveFolders(folders, dataDir = DATA_DIR) {
-  fs.mkdirSync(dataDir, { recursive: true });
-  fs.writeFileSync(configPath(dataDir), JSON.stringify({ jellyjarFolders: folders }, null, 2));
+  saveConfig({ jellyjarFolders: folders }, dataDir);
 }
 
 /** The version of the JellyJar in this folder, or null when it isn't JellyJar. */
@@ -143,4 +135,27 @@ function updateAll(files, dataDir = DATA_DIR) {
   });
 }
 
-module.exports = { findJellyJarFolder, listFolders, readFolders, saveFolders, updateAll };
+/** Puts back the files the last update replaced, in every folder that has a copy. */
+function rollbackAll(dataDir = DATA_DIR) {
+  return readFolders(dataDir).map((folder, index) => {
+    const backupDir = path.join(dataDir, "backup", String(index + 1));
+    try {
+      const version = jellyJarVersion(backupDir);
+      if (!version) throw new Error("There is no older copy.");
+      fs.cpSync(backupDir, folder, { recursive: true, force: true });
+      return { folder, ok: true, version };
+    } catch (err) {
+      return { folder, ok: false, error: err.message };
+    }
+  });
+}
+
+module.exports = {
+  findJellyJarFolder,
+  jellyJarVersion,
+  listFolders,
+  readFolders,
+  rollbackAll,
+  saveFolders,
+  updateAll,
+};

@@ -1,90 +1,89 @@
 @echo off
 setlocal EnableDelayedExpansion
+title Incogniton Bridge
 echo ============================================
-echo  Incogniton Bridge - Auto-Start Installer
+echo  Incogniton Bridge - Setup
 echo ============================================
 echo.
 
-REM Get the folder where this bat file lives
-set "BRIDGE_DIR=%~dp0"
-if "%BRIDGE_DIR:~-1%"=="\" set "BRIDGE_DIR=%BRIDGE_DIR:~0,-1%"
+set "SOURCE=%~dp0"
+if "%SOURCE:~-1%"=="\" set "SOURCE=%SOURCE:~0,-1%"
+set "ROOT=%APPDATA%\incogniton-bridge"
 
-echo Bridge folder: %BRIDGE_DIR%
-echo.
-
-REM Check if server.js exists
-if not exist "%BRIDGE_DIR%\server.js" (
-    echo ERROR: server.js not found in "%BRIDGE_DIR%"
-    echo Make sure install.bat and server.js are in the same folder.
+if not exist "%SOURCE%\server.js" (
+    echo ERROR: server.js not found in "%SOURCE%"
+    echo Unzip the whole download first, then run install.bat from that folder.
     pause
     exit /b 1
 )
 
-for /f "delims=" %%I in ('where node 2^>nul') do (
-    if not defined NODE_EXE set "NODE_EXE=%%I"
+REM - Node.js: use it, or install it
+call :find_node
+if not defined NODE_EXE (
+    echo Node.js is not on this PC. Installing it...
+    winget install --id OpenJS.NodeJS.LTS -e --silent --accept-source-agreements --accept-package-agreements
+    call :find_node
 )
 if not defined NODE_EXE (
-    echo Node not in PATH, checking common install locations...
-    if exist "C:\Program Files\nodejs\node.exe" (
-        set "NODE_EXE=C:\Program Files\nodejs\node.exe"
-    ) else if exist "C:\Program Files (x86)\nodejs\node.exe" (
-        set "NODE_EXE=C:\Program Files (x86)\nodejs\node.exe"
-    ) else if exist "C:\nvm4w\nodejs\node.exe" (
-        set "NODE_EXE=C:\nvm4w\nodejs\node.exe"
-    ) else (
-        echo ERROR: Could not find node.exe
-        echo Please install Node.js from https://nodejs.org
-        pause
-        exit /b 1
-    )
+    echo ERROR: Node.js could not be installed. Get it from https://nodejs.org, then run this again.
+    pause
+    exit /b 1
 )
+"%NODE_EXE%" -e "process.exit(Number(process.versions.node.split('.')[0]) >= 20 ? 0 : 1)"
+if errorlevel 1 (
+    echo ERROR: Node.js on this PC is too old. Install the LTS version from https://nodejs.org,
+    echo then run this again.
+    pause
+    exit /b 1
+)
+echo Node.js: %NODE_EXE%
 
-echo Node.js found at: %NODE_EXE%
-echo Setting up auto-start...
+REM - Stop the Bridge that is running now, and only that
+powershell -NoProfile -Command "$self = '*incogniton-bridge*supervisor.js*'; Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | Where-Object { $_.CommandLine -like $self } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }; Get-NetTCPConnection -LocalPort 27842 -State Listen -ErrorAction SilentlyContinue | ForEach-Object { $p = Get-CimInstance Win32_Process -Filter ('ProcessId=' + $_.OwningProcess); if ($p.Name -eq 'node.exe' -and $p.CommandLine -like '*server.js*') { Stop-Process -Id $p.ProcessId -Force } }"
+
+REM - Copy the program to its own folder. The download can be deleted afterwards
+if not exist "%ROOT%\app" mkdir "%ROOT%\app"
+copy /y "%SOURCE%\*.js" "%ROOT%\app\" >nul
+if errorlevel 1 (
+    echo ERROR: Could not copy the files to "%ROOT%".
+    pause
+    exit /b 1
+)
+copy /y "%SOURCE%\package.json" "%ROOT%\app\" >nul
+copy /y "%SOURCE%\supervisor.js" "%ROOT%\supervisor.js" >nul
+
+"%NODE_EXE%" "%ROOT%\app\setup.js"
 echo.
 
-REM Stop the bridge that is running now, and only that
-powershell -NoProfile -Command "Get-NetTCPConnection -LocalPort 27842 -State Listen -ErrorAction SilentlyContinue | ForEach-Object { $p = Get-CimInstance Win32_Process -Filter ('ProcessId=' + $_.OwningProcess); if ($p.Name -eq 'node.exe' -and $p.CommandLine -like '*server.js*') { Stop-Process -Id $p.ProcessId -Force } }"
-
-"%NODE_EXE%" "%BRIDGE_DIR%\setup.js"
-echo.
-
-REM Create a VBScript launcher (runs silently, no black window)
+REM - Start with Windows, without a window
 set "VBS_PATH=%APPDATA%\incogniton-bridge-launcher.vbs"
 (
 echo Set WshShell = CreateObject("WScript.Shell"^)
-echo WshShell.Run """%NODE_EXE%"" """ ^& "%BRIDGE_DIR%" ^& "\server.js""", 0, False
+echo WshShell.Run """%NODE_EXE%"" ""%ROOT%\supervisor.js""", 0, False
 ) > "%VBS_PATH%"
+set "SHORTCUT=%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\IncognitonBridge.lnk"
+powershell -NoProfile -Command "$ws = New-Object -ComObject WScript.Shell; $s = $ws.CreateShortcut($env:SHORTCUT); $s.TargetPath = 'wscript.exe'; $s.Arguments = [char]34 + $env:VBS_PATH + [char]34; $s.Description = 'Incogniton Bridge'; $s.Save()"
 
-REM Add to Windows startup folder so it runs on every boot
-set "STARTUP=%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup"
-set "SHORTCUT=%STARTUP%\IncognitonBridge.lnk"
-
-powershell -NoProfile -Command "$ws = New-Object -ComObject WScript.Shell; $s = $ws.CreateShortcut('%SHORTCUT%'); $s.TargetPath = 'wscript.exe'; $s.Arguments = '\"%VBS_PATH%\"'; $s.Description = 'Incogniton Bridge'; $s.Save()"
-
-echo Auto-start configured.
-echo.
-
-REM Start bridge RIGHT NOW directly
-echo Starting bridge now...
+echo Starting the Bridge...
 wscript "%VBS_PATH%"
-timeout /t 3 /nobreak >nul
-
-REM Test if it started
+"%SystemRoot%\System32\timeout.exe" /t 4 /nobreak >nul
 curl -s http://127.0.0.1:27842/ping >nul 2>&1
 if errorlevel 1 (
-    echo.
-    echo WARNING: Bridge started but ping test failed.
-    echo This may be a Windows Firewall issue - if a popup appears, click Allow.
-    echo Try clicking Launch in your CRM now anyway.
+    echo WARNING: The Bridge did not answer yet. If Windows asks, press Allow.
 ) else (
-    echo Bridge is running and responding!
+    echo The Bridge is running, and starts with Windows.
 )
-
 echo.
 echo ============================================
-echo  DONE! Incogniton Bridge is now running.
-echo  It will auto-start every time Windows boots.
-echo  You can close this window.
+echo  DONE. Last step, in the CRM on this PC:
+echo  Browser Profiles - Auto Run - Connect this PC
 echo ============================================
 pause
+exit /b 0
+
+:find_node
+set "NODE_EXE="
+for /f "delims=" %%I in ('where node 2^>nul') do if not defined NODE_EXE set "NODE_EXE=%%I"
+if not defined NODE_EXE if exist "%ProgramFiles%\nodejs\node.exe" set "NODE_EXE=%ProgramFiles%\nodejs\node.exe"
+if not defined NODE_EXE if exist "C:\nvm4w\nodejs\node.exe" set "NODE_EXE=C:\nvm4w\nodejs\node.exe"
+exit /b 0

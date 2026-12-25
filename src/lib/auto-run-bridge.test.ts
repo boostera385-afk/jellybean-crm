@@ -1,0 +1,547 @@
+// Auto Run in the Bridge: the real runner on a virtual clock, with a stand-in
+// Incogniton and JellyJar that can be slow, fail, freeze or lose their login.
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+
+const require = createRequire(import.meta.url);
+const BRIDGE = "../../integrations/incogniton-bridge/";
+const { Runner } = require(`${BRIDGE}runner.js`);
+const { Capacity } = require(`${BRIDGE}capacity.js`);
+const { openProfile, closeProfile, createIncogniton } = require(`${BRIDGE}incogniton.js`);
+const { discoverJellyJar } = require(`${BRIDGE}discover.js`);
+
+const MINUTE = 60_000;
+
+/** Time that only moves when `advance` is called; everything due runs in order. */
+function virtualClock() {
+  let time = 1_000_000;
+  const timers: { at: number; go: () => void }[] = [];
+  const settle = () => new Promise<void>((r) => setImmediate(r));
+  return {
+    now: () => time,
+    sleep: (ms: number) => new Promise<void>((go) => timers.push({ at: time + ms, go })),
+    async advance(ms: number) {
+      const end = time + ms;
+      for (;;) {
+        await settle();
+        timers.sort((a, b) => a.at - b.at);
+        if (!timers.length || timers[0].at > end) break;
+        const next = timers.shift()!;
+        time = next.at;
+        next.go();
+      }
+      time = end;
+      await settle();
+    },
+  };
+}
+
+type Behaviour = {
+  openAfter?: number; // ms until launched
+  failLaunches?: number; // launches that never open
+  noJellyJar?: boolean;
+  page?: string;
+  scanned?: number;
+  stopRuns?: number; // runs that end early
+  freezeAt?: number; // ms after opening
+  queue?: number; // posts that never get sent
+  version?: string;
+  savedName?: string;
+  runMs?: number;
+};
+type Sim = {
+  launches: number;
+  openAt: number | null;
+  closingUntil: number;
+  session: string;
+  run: { key: string; startedAt: number } | null;
+  runsStarted: number;
+};
+type Run = { id: string; status: string };
+
+function world(names: string[], behaviour: Record<string, Behaviour> = {}, capacity = 6) {
+  const clock = virtualClock();
+  const sims = new Map<string, Sim>();
+  const sim = (id: string) => {
+    if (!sims.has(id)) {
+      sims.set(id, {
+        launches: 0,
+        openAt: null,
+        closingUntil: 0,
+        session: "",
+        run: null,
+        runsStarted: 0,
+      });
+    }
+    return sims.get(id)!;
+  };
+  let sessions = 0;
+  const net = { down: false, starts: 0, canStart: true, peak: 0 };
+  const isOpen = (id: string) => sim(id).openAt !== null && sim(id).openAt! <= clock.now();
+  const close = (id: string) => {
+    const s = sim(id);
+    if (s.openAt !== null) s.closingUntil = clock.now() + 8_000;
+    Object.assign(s, { openAt: null, run: null });
+    return { ok: true, answer: "200 ok" };
+  };
+  const inc = {
+    alive: async () => !net.down,
+    async launch(id: string) {
+      if (net.down) return { ok: false, down: true, answer: "down" };
+      const s = sim(id);
+      s.launches += 1;
+      if (s.launches > (behaviour[id]?.failLaunches ?? 0)) {
+        s.openAt = clock.now() + (behaviour[id]?.openAfter ?? 10_000);
+        s.session = `s${(sessions += 1)}`;
+        s.run = null;
+      }
+      // Incogniton says ok either way: that is the bug this replaces.
+      return { ok: true, down: false, answer: "200 ok" };
+    },
+    stop: async (id: string) => close(id),
+    forceStop: async (id: string) => close(id),
+    async status(id: string) {
+      if (net.down) return { state: "unknown", down: true, answer: "down" };
+      const s = sim(id);
+      const state = isOpen(id)
+        ? "open"
+        : s.openAt !== null || s.closingUntil > clock.now()
+          ? "busy"
+          : "closed";
+      return { state, down: false, answer: state };
+    },
+  };
+  const notes: string[] = [];
+  const load = { memory: 0.6, cpu: 0.3 };
+  const system = {
+    load: () => load,
+    keepAwake: () => {},
+    notify: (title: string) => notes.push(title),
+    startIncogniton: async () => {
+      net.starts += 1;
+      if (net.canStart) net.down = false;
+      return net.canStart;
+    },
+  };
+  let disk: string | null = null;
+  const canaries: boolean[] = [];
+  const make = () =>
+    new Runner({
+      inc,
+      clock,
+      system,
+      store: {
+        load: () => (disk ? JSON.parse(disk) : null),
+        save: (v: unknown) => (disk = JSON.stringify(v)),
+      },
+      onCanary: (ok: boolean) => canaries.push(ok),
+    });
+
+  // The CRM's side of bridge_sync (tested for real in auto-run-sql.test.ts).
+  const done = ["done", "failed", "skipped", "cancelled"];
+  const run: Run = { id: "run", status: "running" };
+  const items = names.map((name, position) => ({
+    id: `item-${name}`,
+    incogniton_profile_id: name,
+    name,
+    area: `${name} City`,
+    position,
+    state: "waiting",
+    attempts: 0,
+    posts: 0,
+    problem: null as string | null,
+    command: null as string | null,
+  }));
+  const events: { kind: string; detail: string }[] = [];
+  const self = {
+    runner: make(),
+    offline: false,
+    alert: "",
+  };
+  function sync() {
+    if (self.offline) return;
+    const report = self.runner.report();
+    for (const r of report.items) {
+      const item = items.find((i) => i.id === r.id);
+      if (!item || done.includes(item.state)) continue;
+      if (r.command_done && r.command_done === item.command) item.command = null;
+      Object.assign(item, { state: r.state, posts: r.posts, problem: r.problem });
+      Object.assign(item, { position: r.position, attempts: r.attempts });
+    }
+    events.push(...report.events);
+    if (report.pause) Object.assign(run, { status: "paused" });
+    if (report.pause) self.alert = report.pause.reason;
+    self.runner.reported(report);
+    const left = items.filter((i) => !done.includes(i.state));
+    self.runner.receive({
+      pc: { start_capacity: capacity, max_capacity: 10 },
+      run: left.length ? { ...run, items: left } : null,
+    });
+  }
+  function jellyJars() {
+    for (const [id, s] of sims) {
+      const b = behaviour[id] ?? {};
+      if (!isOpen(id) || b.noJellyJar) continue;
+      if (b.freezeAt !== undefined && s.launches === 1 && clock.now() - s.openAt! > b.freezeAt) {
+        continue;
+      }
+      const ran = s.run ? clock.now() - s.run.startedAt : 0;
+      const early = s.runsStarted <= (b.stopRuns ?? 0);
+      const phase = !s.run
+        ? "idle"
+        : early
+          ? "stopped"
+          : ran > (b.runMs ?? 10 * MINUTE)
+            ? "finished"
+            : "running";
+      const reply = self.runner.checkin({
+        session: s.session,
+        version: b.version ?? "7.7.0",
+        profile: b.savedName ?? "",
+        page: b.page ?? "ok",
+        queue: b.queue ?? 0,
+        run: s.run && { key: s.run.key, phase, posts: 5, scanned: b.scanned ?? 40 },
+      });
+      if (reply.command === "start") {
+        s.run = { key: reply.key, startedAt: clock.now() };
+        s.runsStarted += 1;
+      }
+    }
+  }
+  async function pass(ms: number) {
+    for (let t = 0; t < ms; t += 5_000) {
+      sync();
+      await self.runner.tick();
+      jellyJars();
+      net.peak = Math.max(net.peak, [...sims.keys()].filter((id) => isOpen(id)).length);
+      await clock.advance(5_000);
+    }
+  }
+  const state = (name: string) => items.find((i) => i.name === name)!.state;
+  return Object.assign(self, {
+    pass,
+    items,
+    run,
+    events,
+    notes,
+    canaries,
+    load,
+    net,
+    sim,
+    state,
+    behaviour,
+    inc,
+    clock,
+    help: (name: string, command: string) =>
+      (items.find((i) => i.name === name)!.command = command),
+    restart: () => (self.runner = make()),
+  });
+}
+
+describe("a normal run", () => {
+  it("runs every profile once, within capacity, and closes them all", async () => {
+    const names = ["A", "B", "C", "D", "E"];
+    const w = world(names, {}, 2);
+    w.load.memory = 0.25; // enough to go on, not enough to add a third
+    await w.pass(45 * MINUTE);
+    expect(w.items.map((i) => [i.state, i.posts, i.attempts])).toEqual(
+      names.map(() => ["done", 5, 1]),
+    );
+    expect(w.net.peak).toBe(2);
+    expect(w.runner.idle).toBe(true);
+    expect(w.runner.items.size).toBe(0);
+  });
+
+  it("opens the first profile within a minute, and one at a time", async () => {
+    const w = world(["A", "B"], { A: { openAfter: 40_000 } });
+    await w.pass(30_000);
+    expect(w.sim("A").launches).toBe(1);
+    expect(w.sim("B").launches).toBe(0);
+  });
+
+  it("tells each JellyJar which profile it is", async () => {
+    const w = world(["A"], { A: { savedName: "Someone else" } });
+    await w.pass(3 * MINUTE);
+    expect(w.state("A")).toBe("running");
+    expect(w.runner.checkin({ session: "s1", run: {} }).profile).toEqual({
+      name: "A",
+      area: "A City",
+    });
+  });
+
+  it("leaves a profile alone that a person opened by hand", async () => {
+    const w = world(["A"], { A: { openAfter: 60_000 } });
+    w.runner.checkin({ session: "by-hand", profile: "Other" });
+    await w.pass(20_000);
+    expect(w.runner.checkin({ session: "by-hand", profile: "Other" }).command).toBe("none");
+    await w.pass(4 * MINUTE);
+    expect(w.runner.checkin({ session: "by-hand", profile: "Other" }).command).toBe("none");
+    expect(w.state("A")).toBe("running");
+  });
+
+  it("goes on while the CRM can't be reached", async () => {
+    const w = world(["A", "B"], {}, 1);
+    await w.pass(MINUTE);
+    w.offline = true;
+    await w.pass(30 * MINUTE);
+    expect(w.sim("B").launches).toBe(1);
+    w.offline = false;
+    await w.pass(10_000);
+    expect([w.state("A"), w.state("B")]).toEqual(["done", "done"]);
+  });
+});
+
+describe("problems it fixes itself", () => {
+  it("tries a launch again that was accepted but did not open", async () => {
+    const w = world(["A"], { A: { failLaunches: 2 } });
+    await w.pass(20 * MINUTE);
+    expect(w.state("A")).toBe("done");
+    expect(w.sim("A").launches).toBe(3);
+    expect(w.events.filter((e) => /launch try \d failed/.test(e.kind))).toHaveLength(2);
+  });
+
+  it("opens a profile again that froze, and starts a run again that stopped", async () => {
+    const w = world(["A", "B"], { A: { freezeAt: 2 * MINUTE }, B: { stopRuns: 1 } });
+    await w.pass(30 * MINUTE);
+    expect([w.state("A"), w.state("B")]).toEqual(["done", "done"]);
+    expect(w.sim("A").launches).toBe(2);
+    expect(w.sim("B").runsStarted).toBe(2);
+  });
+
+  it("starts Incogniton when it is closed", async () => {
+    const w = world(["A"]);
+    w.net.down = true;
+    await w.pass(15 * MINUTE);
+    expect(w.net.starts).toBe(1);
+    expect(w.state("A")).toBe("done");
+  });
+
+  it("goes on after the Bridge restarted, with the profiles still open", async () => {
+    const w = world(["A", "B", "C"], { C: { openAfter: 30_000 } });
+    await w.pass(90_000);
+    w.restart();
+    await w.pass(25 * MINUTE);
+    expect(w.items.map((i) => i.state)).toEqual(["done", "done", "done"]);
+    expect([w.sim("A").launches, w.sim("B").launches]).toEqual([1, 1]);
+  });
+});
+
+describe("problems for a person", () => {
+  it("asks for help with a login, keeps the others going, and goes on once logged in", async () => {
+    const w = world(["A", "B"], { A: { page: "logged_out" } });
+    await w.pass(4 * MINUTE);
+    expect(w.items[0]).toMatchObject({ state: "needs_help", problem: "logged_out" });
+    expect(w.state("B")).toBe("running");
+    expect(w.notes).toContain("A needs help");
+    w.behaviour.A.page = "ok";
+    await w.pass(20 * MINUTE);
+    expect([w.state("A"), w.state("B")]).toEqual(["done", "done"]);
+  });
+
+  it("uses the person's answer: skip, retry and continue", async () => {
+    const stuck = { page: "verify" };
+    const w = world(["A", "B", "C"], { A: { ...stuck }, B: { ...stuck }, C: { queue: 3 } });
+    await w.pass(3 * MINUTE);
+    w.help("A", "skip");
+    w.behaviour.B = {};
+    w.help("B", "retry");
+    await w.pass(16 * MINUTE);
+    expect([w.state("A"), w.state("B")]).toEqual(["skipped", "done"]);
+    expect(w.sim("B").launches).toBe(2);
+    expect(w.items[2]).toMatchObject({ state: "needs_help", problem: "posts_not_sending" });
+    w.behaviour.C = {};
+    w.help("C", "continue");
+    await w.pass(2 * MINUTE);
+    expect(w.state("C")).toBe("done");
+    expect(w.sim("C").runsStarted).toBe(1);
+  });
+
+  it("closes a profile nobody helped, tries it once more at the end, then gives up", async () => {
+    const w = world(["A", "B"], { A: { page: "logged_out" } }, 1);
+    await w.pass(20 * MINUTE);
+    expect(w.state("B")).toBe("running");
+    await w.pass(40 * MINUTE);
+    expect([w.state("A"), w.state("B")]).toEqual(["failed", "done"]);
+    expect(w.items[0].problem).toBe("logged_out");
+    expect(w.sim("A").launches).toBe(2);
+    expect(w.runner.idle).toBe(true);
+  });
+
+  it("says so when a run saw no posts at all, or JellyJar never reports", async () => {
+    const w = world(["A", "B"], { A: { scanned: 0, runMs: MINUTE }, B: { noJellyJar: true } });
+    await w.pass(12 * MINUTE);
+    expect(w.items.map((i) => i.problem)).toEqual(["no_posts", "no_jellyjar"]);
+  });
+
+  it("pauses the run after 3 profiles in a row didn't open", async () => {
+    const names = ["A", "B", "C", "D"];
+    const w = world(names, Object.fromEntries(names.map((n) => [n, { failLaunches: 99 }])));
+    await w.pass(25 * MINUTE);
+    expect(w.run.status).toBe("paused");
+    expect(w.alert).toMatch(/3 profiles in a row/);
+    expect(w.sim("D").launches).toBe(0);
+  });
+
+  it("pauses when Incogniton can't be started, and resumes", async () => {
+    const w = world(["A"]);
+    Object.assign(w.net, { down: true, canStart: false });
+    await w.pass(2 * MINUTE);
+    expect(w.run.status).toBe("paused");
+    Object.assign(w.net, { down: false });
+    w.run.status = "running";
+    await w.pass(15 * MINUTE);
+    expect(w.state("A")).toBe("done");
+  });
+
+  it("doesn't take over a profile someone has open", async () => {
+    const w = world(["A"]);
+    w.sim("A").openAt = 0;
+    await w.pass(MINUTE);
+    expect(w.items[0]).toMatchObject({ state: "skipped", problem: "already_open" });
+    expect(w.sim("A").openAt).toBe(0);
+  });
+});
+
+describe("pause and stop", () => {
+  it("pause opens nothing new but lets open profiles finish", async () => {
+    const w = world(["A", "B"], {}, 1);
+    await w.pass(MINUTE);
+    w.run.status = "paused";
+    await w.pass(20 * MINUTE);
+    expect([w.state("A"), w.state("B")]).toEqual(["done", "waiting"]);
+  });
+
+  it("stop closes everything, also a profile that is just opening", async () => {
+    const w = world(["A", "B", "C"], { B: { openAfter: 60_000 } });
+    await w.pass(50_000);
+    w.run.status = "stopping";
+    await w.pass(4 * MINUTE);
+    expect(w.items.map((i) => i.state)).toEqual(["cancelled", "cancelled", "cancelled"]);
+    expect([w.sim("A").openAt, w.sim("B").openAt]).toEqual([null, null]);
+  });
+});
+
+describe("a new JellyJar proves itself first", () => {
+  it("opens one profile, then the rest", async () => {
+    const w = world(["A", "B"], { A: { openAfter: 30_000 } });
+    w.runner.canary = "7.7.0";
+    await w.pass(3 * MINUTE);
+    expect(w.canaries).toEqual([true]);
+    expect(w.state("B")).toBe("running");
+  });
+
+  it("is undone when it reports from neither of the first two profiles", async () => {
+    const w = world(["A", "B", "C"], { A: { noJellyJar: true }, B: { noJellyJar: true } });
+    w.runner.canary = "7.7.0";
+    await w.pass(25 * MINUTE);
+    expect(w.canaries).toEqual([false]);
+    expect(w.run.status).toBe("paused");
+    expect(w.sim("C").launches).toBe(0);
+  });
+
+  it("stays when only one profile has no JellyJar", async () => {
+    const w = world(["A", "B", "C"], { A: { noJellyJar: true } });
+    w.runner.canary = "7.7.0";
+    await w.pass(25 * MINUTE);
+    expect(w.canaries).toEqual([true]);
+    expect(w.run.status).toBe("running");
+    expect(w.sim("C").launches).toBe(1);
+  });
+});
+
+describe("capacity", () => {
+  const good = { memory: 0.6, cpu: 0.3 };
+  it("goes up slowly while the PC copes, and never over the maximum", () => {
+    let time = 1;
+    const c = new Capacity({ now: () => time });
+    const update = (load = good, full = true) => c.update({ start: 6, max: 8, full, load });
+    expect(update()).toBe(6);
+    time += 11 * MINUTE;
+    expect(update(good, false)).toBe(6);
+    expect(update()).toBe(7);
+    expect(update()).toBe(7);
+    for (let i = 0; i < 5; i += 1) {
+      time += 11 * MINUTE;
+      update();
+    }
+    expect(update()).toBe(8);
+  });
+
+  it("goes down when memory stays low, but not for a short dip", () => {
+    let time = 1;
+    const c = new Capacity({ now: () => time });
+    const low = { memory: 0.1, cpu: 0.3 };
+    const update = (load: typeof good) => c.update({ start: 2, max: 8, full: true, load });
+    update(good);
+    time += 5 * MINUTE;
+    expect(update(low)).toBe(2);
+    time += 30_000;
+    expect(update(good)).toBe(2);
+    expect(update(low)).toBe(2);
+    time += 2 * MINUTE;
+    expect(update(low)).toBe(1);
+    time += 2 * MINUTE;
+    expect(update(low)).toBe(1);
+  });
+});
+
+describe("Incogniton's answers", () => {
+  const api = (status: number, body: string) =>
+    createIncogniton("http://x", async () => new Response(body, { status }));
+  it("knows an error in a 200 answer, any status casing, and a closed program", async () => {
+    expect((await api(200, '{"status":"error","message":"no"}').launch("a")).ok).toBe(false);
+    expect((await api(200, '{"status":"ok"}').launch("a")).ok).toBe(true);
+    expect((await api(200, '{"status":"Launched"}').status("a")).state).toBe("open");
+    expect((await api(200, '{"status":"Ready"}').status("a")).state).toBe("closed");
+    expect((await api(200, '{"status":"Whatever"}').status("a")).state).toBe("unknown");
+    const closed = createIncogniton("http://x", async () => {
+      throw new TypeError("fetch failed");
+    });
+    expect(await closed.alive()).toBe(false);
+  });
+
+  it("waits for a sync before opening, and for saving after closing", async () => {
+    const w = world([]);
+    w.sim("A").closingUntil = w.clock.now() + 30_000;
+    let opened = null;
+    void openProfile(w.inc, "A", { clock: w.clock }).then((r: unknown) => (opened = r));
+    await w.clock.advance(20_000);
+    expect(w.sim("A").launches).toBe(0);
+    await w.clock.advance(40_000);
+    expect(opened).toMatchObject({ ok: true });
+    let closed = null;
+    void closeProfile(w.inc, "A", { clock: w.clock }).then((r: unknown) => (closed = r));
+    await w.clock.advance(5_000);
+    expect(closed).toBeNull();
+    await w.clock.advance(20_000);
+    expect(closed).toMatchObject({ ok: true, forced: false });
+  });
+});
+
+describe("finding JellyJar", () => {
+  const home = mkdtempSync(join(tmpdir(), "discover-"));
+  afterAll(() => rmSync(home, { recursive: true, force: true }));
+  const jar = (folder: string) => {
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "manifest.json"), '{"name":"JellyJar","version":"7.6.0"}');
+    return folder;
+  };
+  const env = { APPDATA: join(home, "roaming"), SystemDrive: join(home, "none") };
+
+  it("guesses only when there is one copy, and trusts the profiles over a guess", () => {
+    const first = jar(join(home, "Downloads", "JellyJar-7.6.0", "JellyJar"));
+    expect(discoverJellyJar({ env, home })).toMatchObject({ folders: [first], certain: false });
+    const used = jar(join(home, "Documents", "JellyJar"));
+    expect(discoverJellyJar({ env, home })).toMatchObject({ folders: [], certain: false });
+    const profile = join(env.APPDATA, "Incogniton", "p1", "Default");
+    mkdirSync(profile, { recursive: true });
+    writeFileSync(
+      join(profile, "Secure Preferences"),
+      JSON.stringify({ extensions: { settings: { a: { path: used }, b: { path: "x/1.0" } } } }),
+    );
+    expect(discoverJellyJar({ env, home })).toEqual({ folders: [used], certain: true });
+  });
+});

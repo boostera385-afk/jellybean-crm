@@ -2,15 +2,23 @@
  * Incogniton Bridge — local proxy for jellybean-crm.lovable.app
  * Runs on the marketing PC, auto-starts with Windows.
  * Listens on http://localhost:27842 and forwards launch/stop commands to Incogniton.
- * Also replaces the JellyJar files on this PC when the CRM sends new ones.
+ * Also replaces the JellyJar files on this PC when the CRM sends new ones, and
+ * runs profiles by itself (Auto Run, runner.js) once the PC is connected.
  */
 
 const http = require("http");
 const { version: BRIDGE_VERSION } = require("./package.json");
-const { listFolders, updateAll } = require("./jellyjar");
+const { CRM, createCloud } = require("./cloud");
+const { readConfig, readJson: readFile, saveConfig, writeJson } = require("./config");
+const { discoverJellyJar } = require("./discover");
+const { createIncogniton, openProfile } = require("./incogniton");
+const { listFolders, readFolders, saveFolders, updateAll } = require("./jellyjar");
+const { Runner } = require("./runner");
+const { createSystem } = require("./system");
+const { createUpdates } = require("./updates");
 
 const PORT = Number(process.env.BRIDGE_PORT) || 27842;
-const INCOGNITON_BASE = "http://localhost:35000";
+const INCOGNITON_BASE = process.env.INCOGNITON_URL || "http://localhost:35000";
 const ALLOWED_ORIGINS = [
   "https://jellybean-crm.lovable.app",
   "https://lead-flow-crm-by-accboost.lovable.app",
@@ -28,9 +36,18 @@ function isOriginAllowed(origin) {
 const UPDATE_ORIGIN = "https://jellybean-crm.lovable.app";
 const MAX_UPDATE_BYTES = 20 * 1024 * 1024;
 
+// A web page can't claim another host: this stops sites that point theirs at this PC.
+function isLocalHost(req) {
+  return ["127.0.0.1", "localhost"].includes(String(req.headers.host || "").replace(/:\d+$/, ""));
+}
+
 function isFromCrm(req) {
-  const host = String(req.headers.host || "").replace(/:\d+$/, "");
-  return req.headers.origin === UPDATE_ORIGIN && (host === "127.0.0.1" || host === "localhost");
+  return req.headers.origin === UPDATE_ORIGIN && isLocalHost(req);
+}
+
+// JellyJar's own requests: no web page can send this origin.
+function isFromExtension(req) {
+  return /^chrome-extension:\/\/[a-p]{32}$/.test(req.headers.origin || "") && isLocalHost(req);
 }
 
 function readJson(req) {
@@ -56,6 +73,69 @@ function readJson(req) {
 function log(msg) {
   const time = new Date().toLocaleTimeString();
   console.log(`[${time}] ${msg}`);
+}
+
+// ─── Auto Run ────────────────────────────────────────────────────────────────
+const clock = { now: () => Date.now(), sleep: (ms) => new Promise((done) => setTimeout(done, ms)) };
+const config = { read: () => readConfig(), save: (patch) => saveConfig(patch) };
+const inc = createIncogniton(INCOGNITON_BASE);
+const system = createSystem({ inc, clock, log });
+const store = {
+  load: () => readFile("run.json"),
+  save: (state) => writeJson("run.json", state),
+};
+const runner = new Runner({
+  inc,
+  clock,
+  system,
+  store,
+  log,
+  onCanary: (works) => works || updates.undoJellyJar(),
+});
+const cloud = createCloud({ url: process.env.BRIDGE_CRM || CRM, config, runner, info, log });
+const updates = createUpdates({
+  cloud,
+  config,
+  runner,
+  clock,
+  log,
+  version: BRIDGE_VERSION,
+  // Without the supervisor nothing would start the new version.
+  restart: process.env.BRIDGE_SUPERVISED ? () => process.exit(0) : null,
+});
+
+/** This PC as the CRM shows it. */
+async function info() {
+  const load = system.load();
+  return {
+    bridge: BRIDGE_VERSION,
+    jellyjar: listFolders().map((f) => f.version),
+    incogniton: await inc.alive(),
+    open: runner.openItems().length,
+    capacity: runner.capacity.now || null,
+    memory: Math.round(load.memory * 100),
+    cpu: Math.round(load.cpu * 100),
+  };
+}
+
+function findFolder() {
+  if (readFolders().length) return;
+  const { folders, certain } = discoverJellyJar();
+  if (!certain) return; // a guess is only for install.bat, which asks first
+  saveFolders(folders);
+  log(`✓ Found JellyJar: ${folders.join(", ")}`);
+}
+
+async function autoRun() {
+  try {
+    if (config.read().key) {
+      await updates.check();
+      await runner.tick();
+    }
+  } catch (err) {
+    log(`✗ Auto Run: ${err.message}`);
+  }
+  setTimeout(autoRun, 2_000);
 }
 
 // Forward a GET request to Incogniton
@@ -97,19 +177,21 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // Block requests not from your CRM (basic security)
-  if (origin && !isOriginAllowed(origin)) {
+  const url = new URL(req.url, `http://localhost:${PORT}`);
+
+  // Block requests not from your CRM (basic security). JellyJar may only use /agent.
+  const fromJellyJar = url.pathname === "/agent" && isFromExtension(req);
+  if (origin && !isOriginAllowed(origin) && !fromJellyJar) {
     log(`✗ Blocked request from: ${origin}`);
     res.writeHead(403);
     res.end(JSON.stringify({ error: "Forbidden" }));
     return;
   }
 
-  const url = new URL(req.url, `http://localhost:${PORT}`);
-  log(`← CRM: ${req.method} ${url.pathname}`);
+  if (url.pathname !== "/agent") log(`← CRM: ${req.method} ${url.pathname}`);
 
   try {
-    // GET /launch/:profileId
+    // GET /launch/:profileId — only sends the command (used by CRM tabs opened before 2.0.0)
     if (url.pathname.startsWith("/launch/")) {
       const profileId = decodeURIComponent(url.pathname.replace("/launch/", ""));
       if (!profileId) {
@@ -122,6 +204,17 @@ const server = http.createServer(async (req, res) => {
       );
       res.writeHead(result.status);
       res.end(result.body || JSON.stringify({ ok: true }));
+      return;
+    }
+
+    // GET /open/:profileId — opens the profile and answers once it is really open
+    if (url.pathname.startsWith("/open/")) {
+      const profileId = decodeURIComponent(url.pathname.replace("/open/", ""));
+      const tries = [];
+      const onTry = (t) => tries.push(t) && log(`${t.open ? "✓" : "✗"} ${profileId}: ${t.detail}`);
+      const result = await openProfile(inc, profileId, { clock, onTry });
+      res.writeHead(200);
+      res.end(JSON.stringify({ ...result, tries: tries.length }));
       return;
     }
 
@@ -153,6 +246,51 @@ const server = http.createServer(async (req, res) => {
         res.writeHead(200);
         res.end(JSON.stringify({ ok: false, incogniton: "not reachable" }));
       }
+      return;
+    }
+
+    // POST /agent — JellyJar in an open profile reports, and hears what to do
+    if (url.pathname === "/agent" && req.method === "POST") {
+      if (!isFromExtension(req)) {
+        res.writeHead(403);
+        res.end(JSON.stringify({ error: "Forbidden" }));
+        return;
+      }
+      const report = await readJson(req).catch(() => null);
+      res.writeHead(report ? 200 : 400);
+      res.end(JSON.stringify(report ? runner.checkin(report) : { error: "Not readable" }));
+      return;
+    }
+
+    // GET /pc — is this PC connected to the CRM, and as which one
+    // POST /pc — connect it, with a one-time code the CRM just made
+    if (url.pathname === "/pc") {
+      if (!isFromCrm(req)) {
+        res.writeHead(403);
+        res.end(JSON.stringify({ error: "Forbidden" }));
+        return;
+      }
+      if (req.method === "POST") {
+        try {
+          const { code } = await readJson(req);
+          await cloud.pair(String(code || ""), BRIDGE_VERSION);
+          findFolder();
+        } catch (err) {
+          res.writeHead(400);
+          res.end(JSON.stringify({ error: err.message }));
+          return;
+        }
+      }
+      const { key, pc } = readConfig();
+      res.writeHead(200);
+      res.end(
+        JSON.stringify({
+          bridge: BRIDGE_VERSION,
+          pc: key ? pc : null,
+          folders: listFolders(),
+          incogniton: await inc.alive(),
+        }),
+      );
       return;
     }
 
@@ -202,6 +340,8 @@ server.listen(PORT, "127.0.0.1", () => {
   log(`✓ Accepting requests from: ${ALLOWED_ORIGINS.join(", ")}`);
   log(`✓ Forwarding to Incogniton at: ${INCOGNITON_BASE}`);
   log(`  Press Ctrl+C to stop.`);
+  cloud.start();
+  autoRun();
 });
 
 server.on("error", (err) => {

@@ -83,7 +83,7 @@ beforeEach(() => {
 describe("Bridge JellyJar updates", () => {
   it("lists the chosen folders and their versions", async () => {
     const { json } = await call("GET", { origin: CRM });
-    expect(json).toEqual({ bridge: "1.1.0", folders: [{ folder: jar, version: "7.6.0" }] });
+    expect(json).toEqual({ bridge: "2.0.0", folders: [{ folder: jar, version: "7.6.0" }] });
   });
 
   it("replaces the files and keeps the old ones", async () => {
