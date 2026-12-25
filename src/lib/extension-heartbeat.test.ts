@@ -8,6 +8,7 @@ import {
   LATEST_JELLYJAR_VERSION,
   unnamedReportFromBody,
   unnamedSummary,
+  updatedPcByAccount,
 } from "./extension-heartbeat";
 
 const NOW = new Date("2026-12-22T12:00:00Z");
@@ -150,12 +151,66 @@ describe("versions and status", () => {
     expect(status({ ...old, last_seen_at: hoursAgo(1) }, hoursAgo(5)).status).toBe("current");
   });
 
+  it("says when the updated files only wait for the profile to open", () => {
+    const row = { extension_version: "7.7.0", last_seen_at: hoursAgo(2) };
+    expect(jellyJarStatus(row, NOW, "7.8.0", null, "Kashif PC")).toEqual({
+      status: "ready",
+      label: "v7.7.0 at last run",
+    });
+    const now = { ...row, extension_version: "7.8.0" };
+    expect(jellyJarStatus(now, NOW, "7.8.0", null, "Kashif PC").status).toBe("current");
+  });
+
+  it("only trusts a PC that is fully updated and that the profile last ran on", () => {
+    const row = (account_key: string, extension_version: string | null, seen: number) => ({
+      account_key,
+      extension_version,
+      last_seen_at: hoursAgo(seen),
+    });
+    const find = (
+      rows: ReturnType<typeof row>[],
+      versions: (string | null)[] = ["7.8.0"],
+      startedHoursAgo = 3,
+    ) =>
+      [
+        ...updatedPcByAccount(
+          rows,
+          new Map(
+            ["muriel", "rich"].map((k) => [
+              k,
+              { pcId: "pc1", startedAt: hoursAgo(startedHoursAgo) },
+            ]),
+          ),
+          [{ id: "pc1", name: "Kashif PC", versions }],
+          "7.8.0",
+        ),
+      ].flat();
+    const muriel = row("muriel", "7.7.0", 2);
+    expect(find([muriel])).toEqual(["muriel", "Kashif PC"]);
+    expect(find([muriel, row("rich", "7.8.0", 1)])).toEqual(["muriel", "Kashif PC"]);
+    // Rich already had the new files when Muriel still reported the old version.
+    expect(find([muriel, row("rich", "7.8.0", 2.5)])).toEqual([]);
+    expect(find([muriel], ["7.8.0", "7.7.0"])).toEqual([]);
+    expect(find([muriel], ["7.8.0", null])).toEqual([]);
+    expect(find([muriel], [])).toEqual([]);
+    expect(find([muriel], ["7.8.0"], 1)).toEqual([]);
+    expect(find([row("someone else", "7.7.0", 2), row("rich", null, 2)])).toEqual([]);
+  });
+
   it("matches names like the database does and counts the summary", () => {
     expect(accountKey("  Austin   12 ")).toBe("austin 12");
     expect(
-      jellyJarSummary(["current", "outdated", "outdated", "launched_silent", "not_reporting"]),
+      jellyJarSummary([
+        "current",
+        "ready",
+        "outdated",
+        "outdated",
+        "launched_silent",
+        "not_reporting",
+      ]),
     ).toEqual({
       current: 1,
+      ready: 1,
       outdated: 2,
       launched_silent: 1,
       not_reporting: 1,

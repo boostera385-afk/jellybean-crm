@@ -2,7 +2,13 @@ import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { AUTO_RUN_QUERY_KEY, isActiveRun } from "@/lib/auto-run";
+import { AUTO_RUN_QUERY_KEY, isActiveRun, pcStatus } from "@/lib/auto-run";
+import {
+  accountKey,
+  NOT_REPORTING_AFTER_DAYS,
+  type LastRunPc,
+  type PcFiles,
+} from "@/lib/extension-heartbeat";
 
 /** The time now, renewed so "online" and "time left" stay true on screen. */
 export function useNow(everyMs = 15_000): number {
@@ -58,6 +64,46 @@ export function useNextdoorStates() {
       return new Map(data.map((s) => [s.profile_id, s]));
     },
     refetchInterval: 30_000,
+  });
+}
+
+/** Each PC's JellyJar versions, and the PC where Auto Run last opened a profile. */
+export function useProfilePcs() {
+  return useQuery({
+    queryKey: [...AUTO_RUN_QUERY_KEY, "profile-pcs"],
+    queryFn: async () => {
+      const since = new Date(Date.now() - NOT_REPORTING_AFTER_DAYS * 86_400_000).toISOString();
+      const [pcs, items] = await Promise.all([
+        supabase.from("bridge_pcs").select("id, name, status").is("revoked_at", null),
+        supabase
+          .from("auto_run_items")
+          .select("profile_name, started_at, run_id")
+          .gte("started_at", since)
+          .order("started_at", { ascending: false })
+          .limit(1000),
+      ]);
+      if (pcs.error) throw pcs.error;
+      if (items.error) throw items.error;
+      const runIds = [...new Set(items.data.map((i) => i.run_id))];
+      const runs = await supabase.from("auto_runs").select("id, pc_id").in("id", runIds);
+      if (runs.error) throw runs.error;
+      const pcOfRun = new Map(runs.data.map((r) => [r.id, r.pc_id]));
+      const lastRun = new Map<string, LastRunPc>();
+      for (const item of items.data) {
+        const key = accountKey(item.profile_name);
+        const pcId = pcOfRun.get(item.run_id);
+        if (!item.started_at || !pcId || lastRun.has(key)) continue;
+        lastRun.set(key, { pcId, startedAt: item.started_at });
+      }
+      const files: PcFiles[] = pcs.data.map((pc) => ({
+        id: pc.id,
+        name: pc.name,
+        versions: pcStatus(pc).jellyjar ?? [],
+      }));
+      return { lastRun, files };
+    },
+    staleTime: 30_000,
+    refetchInterval: 60_000,
   });
 }
 

@@ -42,7 +42,7 @@ import {
   Check,
   Settings2,
 } from "lucide-react";
-import { useNextdoorStates } from "@/hooks/use-auto-run";
+import { useNextdoorStates, useProfilePcs } from "@/hooks/use-auto-run";
 import { nextdoorNotice } from "@/lib/auto-run";
 import { AutoRunPanel } from "@/components/auto-run-panel";
 import { ExtensionSettingsDialog } from "@/components/extension-settings-dialog";
@@ -60,6 +60,7 @@ import {
   accountKey,
   type HeartbeatRow,
   jellyJarStatus,
+  updatedPcByAccount,
   jellyJarSummary,
   LATEST_JELLYJAR_VERSION,
   unnamedSummary,
@@ -339,14 +340,24 @@ function Inner() {
   const loginNeeded = (profiles.data ?? []).filter(
     (p) => p.is_active !== false && noticeOf(p)?.kind === "login",
   );
+  const profilePcs = useProfilePcs();
   const jellyJarOf = useMemo(() => {
     const now = new Date();
     const map = heartbeats.data;
+    const updatedPcs =
+      map && profilePcs.data
+        ? updatedPcByAccount(map.values(), profilePcs.data.lastRun, profilePcs.data.files)
+        : null;
     return (p: Profile) => {
       const hb = map?.get(accountKey(p.profile_name)) ?? null;
-      return { hb, ...jellyJarStatus(hb, now, LATEST_JELLYJAR_VERSION, p.last_launched_at) };
+      const updatedPc = updatedPcs?.get(accountKey(p.profile_name)) ?? null;
+      return {
+        hb,
+        updatedPc,
+        ...jellyJarStatus(hb, now, LATEST_JELLYJAR_VERSION, p.last_launched_at, updatedPc),
+      };
     };
-  }, [heartbeats.data]);
+  }, [heartbeats.data, profilePcs.data]);
   const jellyJarCounts = useMemo(
     () => jellyJarSummary((profiles.data ?? []).map((p) => jellyJarOf(p).status)),
     [jellyJarOf, profiles.data],
@@ -752,6 +763,7 @@ function Inner() {
       {!["performance", "groups", "auto_run"].includes(profileView) && heartbeats.data && (
         <p className="text-[12px] text-muted-foreground">
           JellyJar: {jellyJarCounts.current} on v{LATEST_JELLYJAR_VERSION} ·{" "}
+          {jellyJarCounts.ready > 0 && `${jellyJarCounts.ready} updated, loads at next open · `}
           <span className={cn(jellyJarCounts.outdated > 0 && "text-amber-700 dark:text-amber-300")}>
             {jellyJarCounts.outdated} out of date
           </span>{" "}
@@ -976,7 +988,9 @@ function Inner() {
                                 title={
                                   jj.status === "launched_silent"
                                     ? "Launched in the last 7 days, but no post arrived under this name. Update JellyJar, then pick this profile in its popup."
-                                    : undefined
+                                    : jj.status === "ready"
+                                      ? "The update worked. The version here changes when this profile next sends posts."
+                                      : undefined
                                 }
                                 className={cn(
                                   badge,
@@ -987,9 +1001,15 @@ function Inner() {
                                 {jj.label}
                               </span>
                             )}
+                            {jj.status === "ready" && (
+                              <span className="text-[10px] text-foreground pl-0.5">
+                                v{LATEST_JELLYJAR_VERSION} loads next time it opens
+                                {jj.updatedPc ? ` on ${jj.updatedPc}` : ""}
+                              </span>
+                            )}
                             {jj.hb && (
                               <span className="text-[10px] text-muted-foreground pl-0.5">
-                                Seen{" "}
+                                Last report{" "}
                                 {new Date(jj.hb.last_seen_at).toLocaleString(undefined, {
                                   month: "short",
                                   day: "numeric",
