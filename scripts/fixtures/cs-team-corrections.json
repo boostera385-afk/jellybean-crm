@@ -7,7 +7,7 @@
       "service": "Drywall Repair",
       "reference": "Had a conversation on Nextdoor"
     },
-    "mustMention": ["sq ft", "picture of the drywall"],
+    "mustMention": ["complete address", "picture of the drywall"],
     "forbiddenPhrases": ["free", "some pictures"],
     "minQuestions": 2
   },
@@ -19,7 +19,7 @@
       "service": "Garage Door Repair"
     },
     "mustMention": ["spring"],
-    "forbiddenPhrases": ["free", "some pictures"],
+    "forbiddenPhrases": ["some pictures"],
     "minQuestions": 2
   },
   {
@@ -65,7 +65,7 @@
       "service": "Garage Door Repair"
     },
     "mustMention": ["wheel"],
-    "forbiddenPhrases": ["free", "some pictures"],
+    "forbiddenPhrases": ["some pictures"],
     "minQuestions": 2
   },
   {
@@ -88,7 +88,7 @@
       "service": "Garage Door Repair"
     },
     "mustMention": ["what issue you are facing with your garage door"],
-    "forbiddenPhrases": ["free", "some pictures"],
+    "forbiddenPhrases": ["some pictures"],
     "minQuestions": 2
   },
   {

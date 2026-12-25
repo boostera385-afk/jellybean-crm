@@ -239,9 +239,11 @@ export async function handleCompose(req: Request): Promise<Response> {
     );
     // Fixes a CS lead approved in "Teach the AI". Best effort as well: before
     // the migration is applied, or on any error, the earlier examples are used.
+    // CS edits about 75 drafts a day, so the same deep pool is needed here: 80
+    // reached back one day and left out most kinds of job.
     const { data: approvedRows, error: approvedError } = await admin.rpc(
       "cs_approved_reply_examples",
-      { p_limit: 80 },
+      { p_limit: SAVED_EXAMPLE_POOL },
     );
     if (approvedError)
       console.error(JSON.stringify({ event: "cs_compose_approved_examples_unavailable", runId }));

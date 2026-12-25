@@ -17,14 +17,22 @@ const dryer =
 describe("approved fixes as evaluation cases", () => {
   it("splits asks on 'and' only before a new ask", () => {
     expect(splitAsks(corrected)).toEqual([
-      "share pictures of the items that need to be moved and the complete pickup and drop off addresses",
+      "share pictures of the items that need to be moved",
+      "the complete pickup and drop off addresses",
     ]);
+    expect(questionKeys(corrected)).toEqual(["PHOTO", "ADDRESS"]);
     expect(splitAsks(dryer)).toEqual([
       "let me know what issue you are facing with the dryer",
       "share the brand name of the dryer",
     ]);
     expect(questionKeys(dryer)).toEqual(["PROBLEM", "BRAND/MODEL"]);
     expect(questionKeys("Thanks!")).toBeNull();
+    // The team often leaves the second verb out.
+    expect(questionKeys(dryer.replace("and share the brand", "and the brand"))).toEqual([
+      "PROBLEM",
+      "BRAND/MODEL",
+    ]);
+    expect(splitAsks("Could you kindly share the length and height of the fence?")).toHaveLength(1);
   });
 
   it("removes phone numbers and emails", () => {

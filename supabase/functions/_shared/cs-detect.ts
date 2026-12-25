@@ -42,7 +42,7 @@ const EXTRA_FACTS: Partial<Record<AskIntent, RegExp>> = {
     // "Do you provide the lights or do we?" settles it too: they have none.
     /\b(?:do|will|can|would) you (?:provide|supply|bring|include) (?:the )?(?:lights?|materials?|parts?|springs?)\b|\bdo (?:we|i) (?:need to )?(?:buy|purchase|get|provide) (?:the )?(?:lights?|materials?|parts?)\b|\b(?:our|my) own (?:\w+ )?(?:lights?|springs?|fans?|tvs?|mounts?|parts?|materials?|fixtures?|faucets?|toilets?)\b|\b(?:i|we)(?:'ve| have) (?:got |bought |purchased )?(?:the|all the|a|my|our) (?:\w+ )?(?:lights?|springs?|fans?|tv mount|mount|parts?|materials?|fixtures?|faucet|toilet|kit)\b/i,
   PROBLEM:
-    /\b(?:isn'?t|is not|aren'?t|are not|not|stopped|quit)\s+(?:cooling|heating|freezing|spinning|draining|working|closing|opening|starting|igniting|turning on|making ice|getting hot|getting cold)\b|\b(?:doesn'?t|does not|don'?t|won'?t|will not|can'?t)\s+(?:move|open|close|work|cool|heat|spin|drain|start|turn on|lock|latch|flush)\b|\b(?:shak(?:es|ing)|grinding|squeak\w*|rattl\w*|noisy|loud noise|popped off|came off|fell off|off (?:the )?track|error code|\w+ code\b(?= ?(?:on|error|showing))|tripp(?:ing|ed)|sparking|flooding|overflow\w*|dripping|broke(?: off)?|flashing|beeping|keeps? (?:leaking|going out|coming out|running|shutting off|turning off|tripping|beeping|flashing))\b/i,
+    /\b(?:isn'?t|is not|aren'?t|are not|not|stopped|quit)\s+(?:cooling|heating|freezing|spinning|draining|working|closing|opening|starting|igniting|turning on|making ice|getting hot|getting cold)\b|\b(?:doesn'?t|does not|don'?t|won'?t|will not|can'?t)\s+(?:move|open|close|work|cool|heat|spin|drain|start|turn on|lock|latch|flush)\b|\b(?:shak(?:es|ing)|grinding|squeak\w*|rattl\w*|noisy|loud noise|popped off|came off|fell off|off (?:the )?track|error code|\w+ code\b(?= ?(?:on|error|showing))|tripp(?:ing|ed)|sparking|flooding|overflow\w*|dripping|broke(?: off)?|flashing|beeping|keeps? (?:leaking|going out|coming out|running|shutting off|turning off|tripping|beeping|flashing))\b|\b(?:went|gone) out\b|\bstop(?:s|ped)? (?:working|cooling|heating|spinning|draining)\b|\bno longer (?!needs?\b|wants?\b|have\b|has\b|lives?\b|interested\b)\w+|\bnois(?:e|es)\b|\b(?:humming|screech\w*|knock(?:s|ing))\b|\b(?:out of|off) balance\b|\b(?:shows?|showing|getting|throwing) (?:an? )?(?:\w+ )?code\b|\bblowing (?:only )?cold\b|\bshut(?:s|ting)? (?:off|down)\b|\bnot (?:rinsing|tumbling|turning|cold|drying|filling)\b|\b(?:out of|no|lost) power\b|\b(?:just|has|have) died\b/i,
   STORIES:
     /\b(?:1|one|single)[- ]?(?:story|storey|stories)\b|\b(?:single|one|1|two|2)[- ]?(?:level|floor) (?:house|home)\b|\branch(?:[- ]style)? (?:house|home)\b|\bbungalow\b/i,
 };
@@ -63,8 +63,13 @@ export type Detection = {
   sameSite: boolean;
 };
 
+/** Zero-width characters some posts carry inside words ("dishwas\u2060her"),
+ *  which hid the item from every check. */
+export const stripInvisible = (value: string) =>
+  value.replace(/\u00ad|\u200b|\u200c|\u200d|\u2060|\ufeff/g, "");
+
 export function normalizeSource(value: string): string {
-  return value.replace(/[‘’]/g, "'").replace(/\s+/g, " ").trim().toLowerCase();
+  return stripInvisible(value).replace(/[‘’]/g, "'").replace(/\s+/g, " ").trim().toLowerCase();
 }
 
 /** True when a brand name sits directly against this object, so an LG fridge

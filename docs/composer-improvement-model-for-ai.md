@@ -123,3 +123,24 @@ Leads were split by `md5(lead_id)`: about three quarters to find patterns, one q
 - Furniture assembly got a rule (pictures and address) from the tuning leads; the held-out quarter had one case, so it is not measured.
 - The opening sentence comes from the model and could not be replayed offline. CS shortened it in 912 fixes; the review step now sees up to 400 saved fixes instead of the newest 80, which covered only about two days.
 - Since 16 December, new fixes are saved in `private.cs_reply_reviews`, not `cs_compose_corrections`. Repeat this check with `scripts/export-reply-examples.ts` once those build up.
+
+## Tuning record — 25 December 2026
+
+Composer `2026-12-25.catalogue-v3.13-short-openings` was tuned from 1,701 drafts matched to the first Quo message CS sent between 15 and 25 December. CS sent 60.6% of them unchanged. Leads were split with `isHeldOut` (1,386 for finding patterns, 315 held out).
+
+**Openings.** How much detail CS keeps depends on the trade, so only six trades are shortened (`supabase/functions/_shared/cs-opening.ts`). Detail kept by CS: moving 1 of 41, junk removal 0 of 11, lights 3 of 21, painting 12 of 69, gutter 14 of 42, drywall 5 of 15; but appliance 170 of 193 and garage door 46 of 53. Separate jobs, brands, interior or exterior, cabinets and the stories of a gutter job are kept.
+
+**Questions.** CS asks for the issue only when the post names no fault or part. More ways of describing a fault are now recognised ("went out", "making noise", "stop working").
+
+Replayed on the held-out leads, without calling the AI:
+
+| Check                                                |  Before |   After |
+| ---------------------------------------------------- | ------: | ------: |
+| Opening matches what CS sent                         | 241/315 | 268/315 |
+| Appliance questions match CS, before the review step |   22/44 |   34/44 |
+| Garage door questions match CS, before the review    |   10/16 |   13/16 |
+
+- Of the 43 held-out openings that changed, 33 now match CS and 6 that CS had sent as written no longer do.
+- The review step already added the issue question to many v3.12 drafts: after it, 35 of 44 appliance and 12 of 16 garage door drafts matched. The question gain in live drafts will be smaller than the table.
+- The two prompt changes need an OpenAI key to replay and were **not** measured here. Compare v3.13 with v3.12 on live replies for at least two similar weeks.
+- CS often cuts a real second job ("gutter cleaning and gutter guard installation"). The composer keeps both on purpose.

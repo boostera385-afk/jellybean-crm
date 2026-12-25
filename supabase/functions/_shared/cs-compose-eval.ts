@@ -14,10 +14,16 @@ import type { ComposerEvalCase, ComposerInput } from "./cs-composer.ts";
 export function splitAsks(message: string): string[] {
   const body = /Could you kindly (.+?)(?:,\s*so I can check\b|\?\s*$)/i.exec(message)?.[1];
   if (!body) return [];
-  return body
-    .split(/\s+and\s+(?=(?:share|let me know|send|tell|confirm|provide|upload)\b)/i)
-    .map((ask) => ask.trim())
-    .filter(Boolean);
+  return (
+    body
+      // The second verb is often left out: "... with your dryer and the brand
+      // name of the dryer", "a picture of the door and your complete address".
+      .split(
+        /\s+and\s+(?=(?:share|let me know|send|tell|confirm|provide|upload|your (?:complete |full )?(?:address|availability)|the (?:complete pickup|brand|size|model))\b)/i,
+      )
+      .map((ask) => ask.trim())
+      .filter(Boolean)
+  );
 }
 
 /** The kinds of question CS settled on, or null when one can't be read. */
