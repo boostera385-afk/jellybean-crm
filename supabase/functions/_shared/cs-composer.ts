@@ -20,7 +20,9 @@ import {
   reviewPayload,
   type ReviewContext,
 } from "./cs-compose-review.ts";
+import { shortOpening } from "./cs-opening.ts";
 import {
+  customerBacksService,
   distinctiveServiceWords,
   fallbackServiceContext,
   GROUNDING_PROMPT_WORDS,
@@ -30,7 +32,7 @@ import {
   ungroundedWords,
 } from "./cs-context-grounding.ts";
 
-export const CS_COMPOSER_VERSION = "2026-12-15.catalogue-v3.12-tuned-from-cs-fixes";
+export const CS_COMPOSER_VERSION = "2026-12-25.catalogue-v3.13-short-openings";
 export const CS_COMPOSER_MODEL = "gpt-5.4-nano-2026-03-17";
 
 export type ComposerInput = {
@@ -97,14 +99,23 @@ team's own catalogue. Return exactly two fields.
 serviceContext: a short noun phrase naming the work, which must read correctly
 in the sentence "I saw that you are looking for ___." Include the article. The
 house form looks like "a garage door repair service", "an electrician to replace
-the office lights", "a junk removal service to clear out a storage unit".
-Cover every job the customer mentioned; do not drop the second appliance or
-room.
-When the lead names the part, the fault or the kind of house, add it after the
-job, in the customer's words, the way the team does:
+the office lights", "a junk removal service".
+Use the shortest phrase that names the job correctly, usually 3 to 6 words.
+Cover every separate job or appliance the customer asked for, briefly.
+Leave out room lists, counts, sizes, places, reasons and logistics:
+  "a painting service", not "a painting service for two rooms and a hallway"
+  "a moving service", not "a moving service for a dresser and a mirror"
+  "a gutter cleaning service", not "... for gutters above a deck"
+  "a drywall repair service", not "... for a hole in the kitchen ceiling"
+For a handyman or a trade person, say the task in a few words: "a handyman
+service to hang a large picture".
+Keep a word that changes the work: repair or cleaning, interior or exterior
+painting, kitchen cabinets, a brand or product name, the stories of the house on
+a gutter job.
+Only for garage doors and appliances, add the part or fault the customer named,
+in their words and in one short clause:
   "a garage door repair service for spring replacement"
-  "a garage door repair service because one of the wheels popped off"
-  "a gutter cleaning service for a double story house"
+  "a dryer repair service because it stopped heating"
 Name the job plainly and leave out add-on words that do not change the work,
 such as "local", "improvement", "general" or "professional": "a moving
 service", not "a local moving service"; "a siding repair service", not "a
@@ -279,9 +290,13 @@ export const FREE_ESTIMATE_RULES: FreeEstimateRule[] = [
 ];
 
 export function isGarageDoor(input: ComposerInput, plan: ComposePlan): boolean {
+  if (plan.targetObject === "garage_door" || /\bgarage door/i.test(plan.serviceContext))
+    return true;
+  // Staff can pick the wrong Service, so the label alone never earns a free
+  // estimate: the customer has to mention the door or one of its parts.
   return (
-    plan.targetObject === "garage_door" ||
-    /\bgarage door/i.test(`${input.service ?? ""} ${plan.serviceContext}`)
+    /\bgarage door/i.test(input.service ?? "") &&
+    /\b(?:doors?|openers?|springs?|rollers?|cables?)\b/i.test(sourceParts(input).join("\n"))
   );
 }
 
@@ -581,7 +596,10 @@ export async function composeAnswerAware(input: ComposerInput, options: AiOption
   if (ungroundedWords(serviceContext, lead).length) {
     // Still using words the lead does not contain: fall back to a phrase
     // built only from the lead's Service field, or compose nothing at all.
-    const fallback = fallbackServiceContext(input.service);
+    // The field is typed by staff, so the customer's words have to back it.
+    const fallback = customerBacksService(input.service, sources, detection.objects)
+      ? fallbackServiceContext(input.service)
+      : null;
     if (!fallback) throw new Error("Composer could not ground the service context");
     serviceContext = fallback;
     checks.push("context_fallback");
@@ -727,6 +745,21 @@ export async function composeAnswerAware(input: ComposerInput, options: AiOption
       };
       checks.push("review_unavailable");
     }
+  }
+
+  // Last, so the questions were chosen and reviewed with the full detail.
+  const shorter = shortOpening(
+    serviceContext,
+    (phrase) =>
+      (!distinctive.length ||
+        !phraseUsesAny(serviceContext, distinctive) ||
+        phraseUsesAny(phrase, distinctive)) &&
+      (!ruleApplied || !corrected?.openingMustName || corrected.openingMustName.test(phrase)) &&
+      (!refersToObject(fragments(asks), targetObject) || namesObject(phrase, targetObject)),
+  );
+  if (shorter !== serviceContext) {
+    serviceContext = shorter;
+    checks.push("opening_shortened");
   }
 
   const warnings = [

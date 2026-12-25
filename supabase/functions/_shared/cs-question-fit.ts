@@ -86,7 +86,7 @@ export const FIT_SCHEMA = (ids: string[]) => ({
 /** What a question has to keep saying to still be the same question. */
 export const INTENT_WORDS: Record<AskIntent, RegExp> = {
   PHOTO: /\b(?:pictures?|photos?|videos?)\b/i,
-  ADDRESS: /\baddress\b/i,
+  ADDRESS: /\baddress(?:es)?\b/i,
   SIZE: /\b(?:size|how big|length|width|height|dimensions?|measurements?|sq|square)\b/i,
   PROBLEM: /\b(?:issue|problem|wrong|happening)\b/i,
   "BRAND/MODEL": /\b(?:brand|model|make)\b/i,

@@ -26,6 +26,7 @@
  */
 import type { AskIntent } from "./cs-ask-catalogue-types.ts";
 import { labelFor, type SelectedAsk } from "./cs-ask-policy.ts";
+import { APPLIANCE_OBJECTS } from "./cs-context-grounding.ts";
 import { isAnswered, type Detection } from "./cs-detect.ts";
 
 type RuleContext = {
@@ -53,14 +54,16 @@ export type TeamRule = {
   spare?: RuleAsk[];
 };
 
-const APPLIANCES = new Set([
-  "dryer",
-  "washer",
-  "microwave",
-  "refrigerator",
-  "oven_stove",
-  "dishwasher",
-]);
+const APPLIANCES = APPLIANCE_OBJECTS;
+
+/** A part the customer names says what the job is, so CS does not ask for the
+ *  issue: "change the fuse on my microwave", "fix a garage door sensor". */
+const NAMED_PART =
+  /\b(?:arm|belt|board|burners?|cables?|chain|element|fuse|gasket|handle|hinges?|hoses?|ice ?makers?|igniter|latch|motor|openers?|panels?|pump|rollers?|seal|sensors?|springs?|switch|thermostat|valve)\b/i;
+
+/** The post gives neither a fault nor a part: "need my dryer repaired". */
+const issueUnknown = (ctx: RuleContext) =>
+  !isAnswered("PROBLEM", ctx.detection, ctx.object, ctx.sources) && !NAMED_PART.test(ctx.sources);
 const isRepair = (action: string | null) => action === null || action === "repair";
 
 /** "{object}" in the customer's own word for it: their rug stays a rug. */
@@ -183,10 +186,21 @@ export const TEAM_RULES: TeamRule[] = [
     // that pair to the brand and the address 48 times (kept it 40), and when
     // the post already gave the brand CS asked availability and address 63
     // times to 16 for the issue. The issue is usually in the post already.
+    // When it is not (15-25 Dec 2026, no fault or part in the post), CS asked
+    // the issue and the brand, or the issue and the address once the brand is
+    // known.
     id: "appliance_repair",
     match: (ctx) =>
       ctx.object && APPLIANCES.has(ctx.object) && isRepair(ctx.action)
         ? [
+            ...(issueUnknown(ctx)
+              ? [
+                  {
+                    intent: "PROBLEM" as const,
+                    phrase: named("let me know what issue you are facing with your {object}", ctx),
+                  },
+                ]
+              : []),
             {
               intent: "BRAND/MODEL",
               phrase: named("let me know the brand name of the {object}", ctx),
@@ -308,9 +322,20 @@ export const TEAM_RULES: TeamRule[] = [
     // the issue and address on 34, and replaced nearly every picture request. When
     // the catalogue asks about a replacement part ("let me know if you already
     // have the replacement spring"), CS kept that and asked the address.
+    // From 15 to 25 Dec CS replaced availability with the issue when a repair
+    // post named no fault or part ("need garage door repair").
     id: "garage_door",
-    match: ({ object, action, options }) => {
+    match: (ctx) => {
+      const { object, action, options } = ctx;
       if (object !== "garage_door") return null;
+      if (isRepair(action) && issueUnknown(ctx))
+        return [
+          {
+            intent: "PROBLEM",
+            phrase: "let me know what issue you are facing with your garage door",
+          },
+          { intent: "ADDRESS", phrase: "share your complete address" },
+        ];
       const part = options.find((ask) => ask.intent === "OWNERSHIP");
       return [
         part && (action === "replace" || action === "install")

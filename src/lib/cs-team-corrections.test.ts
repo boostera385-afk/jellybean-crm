@@ -54,8 +54,9 @@ async function compose(
 
 const asks = (message: string) => message.replace(/^.*Could you kindly /, "Could you kindly ");
 
-// Drywall, dryer, microwave and garage door asked something else in Nov 2026;
-// the expected pairs below are what CS sent from 18 Nov to 15 Dec instead
+// Drywall asked something else in Nov 2026; the expected pair below is what CS
+// sent from 18 Nov to 15 Dec instead. Dryer, microwave and garage door posts
+// here name no fault, where CS asked the issue from 15 to 25 Dec
 // (see the counts in cs-team-corrections.ts).
 describe("team corrections", () => {
   it.each([
@@ -85,14 +86,14 @@ describe("team corrections", () => {
       { customerName: "Sue", postText: "Need dryer repair", service: "Dryer Repair" },
       "a dryer repair service",
       "dryer",
-      "Could you kindly let me know the brand name of the dryer and share your complete address, so I can check the schedule for a visit?",
+      "Could you kindly let me know what issue you are facing with your dryer and the brand name of the dryer, so I can check the schedule for a visit?",
     ],
     [
       "microwave",
       { customerName: "Melanie", postText: "Microwave repair needed", service: "Microwave Repair" },
       "a microwave repair service",
       "microwave",
-      "Could you kindly let me know the brand name of the microwave and share your complete address, so I can check the schedule for a visit?",
+      "Could you kindly let me know what issue you are facing with your microwave and the brand name of the microwave, so I can check the schedule for a visit?",
     ],
     [
       "unnamed appliance",
@@ -142,7 +143,7 @@ describe("team corrections", () => {
       { customerName: "Mandi", postText: "Need garage door repair", service: "Garage Door Repair" },
       "a garage door repair service",
       "garage_door",
-      "Could you kindly let me know your availability and share your complete address, so I can check the schedule for a free estimate visit?",
+      "Could you kindly let me know what issue you are facing with your garage door and share your complete address, so I can check the schedule for a free estimate visit?",
     ],
     [
       "siding",
@@ -184,7 +185,7 @@ describe("team corrections", () => {
     const message = await compose(
       {
         customerName: "Sue",
-        postText: "Need my Whirlpool dryer repaired",
+        postText: "Need my Whirlpool dryer repaired, it is not heating",
         service: "Dryer Repair",
       },
       "a Whirlpool dryer repair service",
@@ -286,6 +287,83 @@ describe("tuned from CS fixes (Dec 2026)", () => {
       "furniture_move",
     );
     expect(message).toMatch(/pickup and drop off addresses/);
+  });
+});
+
+describe("tuned from sent replies (15-25 Dec 2026)", () => {
+  const appliance = (postText: string) => ({
+    customerName: "Sue",
+    postText,
+    service: "Appliance Repair",
+  });
+  const garage = (postText: string) => ({
+    customerName: "Mandi",
+    postText,
+    service: "Garage Door Repair",
+  });
+
+  it.each([
+    "My dryer went out",
+    "My dryer is making a loud noise",
+    "My dryer stop working",
+    "My dryer no longer heats",
+    "Need someone to put a belt on my dryer",
+  ])("an appliance fault or part in the post is not asked again: %s", async (postText) => {
+    const message = await compose(appliance(postText), "a dryer repair service", "dryer");
+    expect(asks(message)).toMatch(/brand name of the dryer and share your complete address/);
+  });
+
+  it("an appliance with a known brand and no fault asks the issue and address", async () => {
+    const message = await compose(
+      appliance("Need a repairman for my LG dryer"),
+      "an LG dryer repair service",
+      "dryer",
+    );
+    expect(asks(message)).toMatch(/what issue you are facing .* and share your complete address/);
+  });
+
+  it.each(["Someone to fix a garage door sensor", "Garage door is making unusual noises"])(
+    "a garage door fault or part in the post keeps availability: %s",
+    async (postText) => {
+      const message = await compose(
+        garage(postText),
+        "a garage door repair service",
+        "garage_door",
+      );
+      expect(asks(message)).toMatch(/your availability and share your complete address/);
+    },
+  );
+
+  it("a wrong Service never earns a free estimate", async () => {
+    const message = await compose(
+      { customerName: "Ann", postText: "Need my carpet cleaned", service: "Garage Door Repair" },
+      "a carpet cleaning service",
+      "carpet",
+    );
+    expect(message).toMatch(/looking for a carpet cleaning service\./);
+    expect(message).toMatch(/schedule for a visit\?$/);
+  });
+
+  it("a wrong Service never becomes the job when the opening is refused", async () => {
+    await expect(
+      compose(
+        { customerName: "Ann", postText: "Need my carpet cleaned", service: "Garage Door Repair" },
+        "a zirconium polishing service",
+        "carpet",
+      ),
+    ).rejects.toThrow("could not ground");
+  });
+
+  it("shortens the opening after the questions used its detail", async () => {
+    const message = await compose(
+      {
+        customerName: "Ann",
+        postText: "Need a painter for two bedrooms and a hallway",
+        service: "Painter",
+      },
+      "a painting service for two bedrooms and a hallway",
+    );
+    expect(message).toMatch(/looking for a painting service\. Could you kindly/);
   });
 });
 

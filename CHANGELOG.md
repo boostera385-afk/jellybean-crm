@@ -13,6 +13,18 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- **Shorter first replies for CS** (composer v3.13, `cs-compose-lead`): the
+  opening names the job only for moving, junk removal, lights, painting, gutter
+  and drywall, where CS cut the extra detail nearly every time. Garage door and
+  appliance openings keep the fault. A garage door or appliance post that names
+  no fault or part is now asked what the issue is. The review step learns from
+  the newest 400 CS fixes instead of 80 (about one day). A wrong Service label
+  no longer sets the job or a free estimate. _Risk:_ a few openings lose detail
+  CS would have kept. _Verify:_ compare v3.13 with v3.12 in CS Pipeline → Reply
+  quality after a week.
+
 ### Fixed
 
 - **An updated profile no longer looks outdated**: a profile's version only

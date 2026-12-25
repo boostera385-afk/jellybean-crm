@@ -57,10 +57,16 @@ hand. The examples are the best guide you have: when one covers the same kind
 of job, ask what the corrected version asks, in its words.
 
 Read the draft as the customer would and fix what is wrong:
-1. Opening: names the job plainly, including the part, fault or kind of house
-   the customer named ("a garage door repair service for spring replacement",
-   "a gutter cleaning service for a double story house"). Leave out add-ons
-   that do not change the work ("local", "improvement").
+1. Opening: the shortest phrase that names the job correctly. If the draft's
+   opening is short and correct, keep it: never make it longer. Leave out room
+   lists, counts, sizes, places, reasons and add-ons that do not change the work
+   ("local", "improvement"): "a painting service", "a moving service",
+   "a drywall repair service". Keep every separate job the customer asked for,
+   and words that change the work: repair or cleaning, interior or exterior,
+   kitchen cabinets, a brand, the stories of the house on a gutter job. Only for
+   garage doors and appliances, keep the part or fault the customer named ("a
+   garage door repair service for spring replacement"). A handyman or trade
+   person keeps the task ("a handyman service to hang a large picture").
 2. Each question is about THIS job and asks for something the lead does not
    already tell us. If the draft asks for something the lead already says
    ("what issue" when they said the button broke off; "single or double

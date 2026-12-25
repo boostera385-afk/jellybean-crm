@@ -22,7 +22,7 @@
  */
 import { CS_CONTEXT_VOCABULARY } from "./cs-context-vocabulary.generated.ts";
 import { CS_ASK_CATALOGUE } from "./cs-ask-catalogue.generated.ts";
-import { normalizeSource } from "./cs-detect.ts";
+import { normalizeSource, stripInvisible } from "./cs-detect.ts";
 
 const SUFFIXES = ["ing", "es", "ed", "s"];
 const VOCABULARY: ReadonlySet<string> = new Set(CS_CONTEXT_VOCABULARY.stems);
@@ -32,7 +32,11 @@ const DIGIT_WORDS: Readonly<Record<string, string>> = Object.fromEntries(
 );
 
 export function tokens(text: string | null | undefined): string[] {
-  return (text ?? "").toLowerCase().match(/[a-z0-9]+/g) ?? [];
+  return (
+    stripInvisible(text ?? "")
+      .toLowerCase()
+      .match(/[a-z0-9]+/g) ?? []
+  );
 }
 
 export function stem(word: string): string {
@@ -107,6 +111,15 @@ const TRADE_PEOPLE = new Set([
   "specialist",
 ]);
 
+export const APPLIANCE_OBJECTS: ReadonlySet<string> = new Set([
+  "dryer",
+  "washer",
+  "microwave",
+  "refrigerator",
+  "oven_stove",
+  "dishwasher",
+]);
+
 /** Letters whose spoken name starts with a vowel: "an HVAC", "an LED". */
 const VOWEL_SOUND_INITIAL = /^[AEFHILMNORSX8]/;
 
@@ -149,6 +162,31 @@ export function distinctiveServiceWords(service: string | null | undefined): str
       ),
     ),
   ];
+}
+
+/** Service words that name a kind of work, not what it is done to. */
+const GENERIC_SERVICE = new Set(
+  "general service services repair repairs installation install replacement removal cleaning maintenance local professional home house handyman".split(
+    " ",
+  ),
+);
+
+/**
+ * Whether the customer's own words back the Service field staff picked. A label
+ * that says nothing specific ("General Handyman Service") contradicts nothing.
+ */
+export function customerBacksService(
+  service: string | null | undefined,
+  sources: string,
+  objects: string[],
+): boolean {
+  const specific = tokens(service).filter((word) => !GENERIC_SERVICE.has(word));
+  if (!specific.length || phraseUsesAny(sources, specific)) return true;
+  // "Appliance Repair" on a post that names the dishwasher.
+  return (
+    specific.some((word) => /^applian/.test(word)) &&
+    objects.some((object) => APPLIANCE_OBJECTS.has(object))
+  );
 }
 
 /** Whether the phrase contains any of these words, matched by stem. */
