@@ -59,7 +59,7 @@ function worker({ tabs = [] as Tab[], bridgeUp = true } = {}) {
       onMessage: on("message"),
       onInstalled: on("installed"),
       onStartup: on("startup"),
-      getManifest: () => ({ version: "7.7.0" }),
+      getManifest: () => JSON.parse(read("manifest.json")),
       getURL: (name: string) => name,
       reload: () => {},
       sendMessage: (_: unknown, cb?: () => void) => cb?.(),

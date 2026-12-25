@@ -75,6 +75,9 @@ import { bridgeFiles, fileSet, fingerprint } from "./bridge-files";
 const require = createRequire(import.meta.url);
 const SOURCE = "integrations/incogniton-bridge";
 const updates = require(`../../${SOURCE}/updates.js`);
+const {
+  version: JELLYJAR_VERSION,
+} = require("../../integrations/chrome-extension/JellyJar/manifest.json");
 const { version: BRIDGE_VERSION } = require(`../../${SOURCE}/package.json`);
 const root = mkdtempSync(join(tmpdir(), "auto-run-"));
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -131,6 +134,7 @@ beforeAll(async () => {
     INSERT INTO public.incogniton_profiles(incogniton_profile_id, profile_name, account_area)
     VALUES ('profile-1', 'Jane Doe', 'Austin, TX'), ('profile-2', 'Sam Roe', 'Tampa, FL');`);
   await db.exec(readFileSync("supabase/migrations/20261225120000_auto_run.sql", "utf8"));
+  await db.exec(readFileSync("supabase/migrations/20261225150000_nextdoor_state.sql", "utf8"));
 }, 60_000);
 afterAll(async () => {
   await db?.close();
@@ -405,7 +409,7 @@ describe("the whole chain", () => {
     ]);
     expect(pc.open.size).toBe(0);
     const installed = JSON.parse(readFileSync(join(jar, "manifest.json"), "utf8")).version;
-    expect(installed).toBe("7.7.0");
+    expect(installed).toBe(JELLYJAR_VERSION);
     expect(readFileSync(join(jar, "crm-config.js"), "utf8")).toContain("doors");
   }, 110_000);
 });
