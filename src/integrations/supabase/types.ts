@@ -969,6 +969,27 @@ export type Database = {
         }
         Relationships: []
       }
+      extension_unnamed_reports: {
+        Row: {
+          captures: number
+          day: string
+          last_seen_at: string
+          version: string
+        }
+        Insert: {
+          captures?: number
+          day: string
+          last_seen_at?: string
+          version?: string
+        }
+        Update: {
+          captures?: number
+          day?: string
+          last_seen_at?: string
+          version?: string
+        }
+        Relationships: []
+      }
       extension_settings: {
         Row: {
           exclude_keywords: string[]
@@ -2707,6 +2728,10 @@ export type Database = {
       }
       people_book_save: { Args: { p_entries: Json }; Returns: number }
       people_book_touch: { Args: { p_keys: string[] }; Returns: number }
+      record_unnamed_extension_report: {
+        Args: { p_captures: number; p_version: string | null }
+        Returns: undefined
+      }
       record_extension_heartbeat: {
         Args: {
           p_account_area: string | null

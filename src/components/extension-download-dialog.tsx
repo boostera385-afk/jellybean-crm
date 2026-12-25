@@ -15,7 +15,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { LATEST_JELLYJAR_VERSION } from "@/lib/extension-heartbeat";
+import { type jellyJarSummary, LATEST_JELLYJAR_VERSION } from "@/lib/extension-heartbeat";
 import {
   buildExtensionZip,
   EXTENSION_SETTINGS_QUERY_KEY,
@@ -56,7 +56,7 @@ export function ExtensionDownloadDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** Profiles by JellyJar state, or null while the reports are loading. */
-  counts: { current: number; outdated: number; not_reporting: number } | null;
+  counts: ReturnType<typeof jellyJarSummary> | null;
 }) {
   const qc = useQueryClient();
   const [downloading, setDownloading] = useState(false);
@@ -187,7 +187,8 @@ export function ExtensionDownloadDialog({
         {counts && (
           <p className="text-sm text-muted-foreground">
             Profiles: {counts.current} up to date · {counts.outdated} out of date ·{" "}
-            {counts.not_reporting} not reporting
+            {counts.launched_silent} launched but not reporting · {counts.not_reporting} not
+            reporting
           </p>
         )}
 

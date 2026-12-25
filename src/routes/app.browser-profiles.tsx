@@ -56,6 +56,7 @@ import {
   jellyJarStatus,
   jellyJarSummary,
   LATEST_JELLYJAR_VERSION,
+  unnamedSummary,
 } from "@/lib/extension-heartbeat";
 import {
   Dialog,
@@ -301,12 +302,26 @@ function Inner() {
     staleTime: 60_000,
     refetchInterval: 5 * 60_000,
   });
+  // Today's posts that name no profile, so no row below can show them.
+  const unnamedReports = useQuery({
+    queryKey: ["extension_unnamed_reports", todayKey],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("extension_unnamed_reports")
+        .select("version, captures")
+        .eq("day", todayKey);
+      if (error) throw error;
+      return unnamedSummary(data ?? []);
+    },
+    staleTime: 60_000,
+    refetchInterval: 5 * 60_000,
+  });
   const jellyJarOf = useMemo(() => {
     const now = new Date();
     const map = heartbeats.data;
     return (p: Profile) => {
       const hb = map?.get(accountKey(p.profile_name)) ?? null;
-      return { hb, ...jellyJarStatus(hb, now) };
+      return { hb, ...jellyJarStatus(hb, now, LATEST_JELLYJAR_VERSION, p.last_launched_at) };
     };
   }, [heartbeats.data]);
   const jellyJarCounts = useMemo(
@@ -707,9 +722,17 @@ function Inner() {
           <span className={cn(jellyJarCounts.outdated > 0 && "text-amber-700 dark:text-amber-300")}>
             {jellyJarCounts.outdated} out of date
           </span>{" "}
-          · {jellyJarCounts.not_reporting} not reporting (no capture in 7 days, or the profile name
-          in JellyJar doesn&apos;t match this page)
-          {jellyJarCounts.outdated > 0 && " · Press Extension to download the update and see how."}
+          · {jellyJarCounts.launched_silent} launched in the last 7 days but not reporting (check
+          the profile name in JellyJar) · {jellyJarCounts.not_reporting} not reporting or launched
+          in 7 days
+          {jellyJarCounts.outdated > 0 && " · Press a yellow badge to update."}
+          {unnamedReports.data && (
+            <span className="block">
+              Posts today without a profile name:{" "}
+              {unnamedReports.data.captures.toLocaleString("en-US")} ({unnamedReports.data.versions}
+              ). Pick the profile in JellyJar so they count here.
+            </span>
+          )}
         </p>
       )}
 
@@ -893,21 +916,39 @@ function Inner() {
                     <td className="whitespace-nowrap">
                       {(() => {
                         const jj = jellyJarOf(p);
+                        const badge = "text-[10.5px] px-2 py-0.5 rounded-full border w-fit";
                         return (
                           <div className="flex flex-col gap-0.5">
-                            <span
-                              className={cn(
-                                "text-[10.5px] px-2 py-0.5 rounded-full border w-fit",
-                                jj.status === "current" &&
-                                  "bg-success/10 text-success border-success/30",
-                                jj.status === "outdated" &&
-                                  "bg-amber-500/10 text-amber-700 border-amber-400/40 dark:text-amber-300",
-                                jj.status === "not_reporting" &&
-                                  "bg-muted text-muted-foreground border-border",
-                              )}
-                            >
-                              {jj.label}
-                            </span>
+                            {jj.status === "outdated" ? (
+                              <button
+                                type="button"
+                                onClick={() => setUpdateProfilesOpen(true)}
+                                title="Update JellyJar in the profiles on this PC"
+                                className={cn(
+                                  badge,
+                                  "bg-amber-500/10 text-amber-700 border-amber-400/40 hover:bg-amber-500/20 dark:text-amber-300",
+                                )}
+                              >
+                                {jj.label}
+                              </button>
+                            ) : (
+                              <span
+                                title={
+                                  jj.status === "launched_silent"
+                                    ? "Launched in the last 7 days, but no post arrived under this name. Update JellyJar, then pick this profile in its popup."
+                                    : undefined
+                                }
+                                className={cn(
+                                  badge,
+                                  jj.status === "current"
+                                    ? "bg-success/10 text-success border-success/30"
+                                    : "bg-muted text-muted-foreground border-border",
+                                  jj.status === "launched_silent" && "border-dashed",
+                                )}
+                              >
+                                {jj.label}
+                              </span>
+                            )}
                             {jj.hb && (
                               <span className="text-[10px] text-muted-foreground pl-0.5">
                                 Seen{" "}

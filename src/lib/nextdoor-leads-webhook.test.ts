@@ -185,6 +185,16 @@ describe("nextdoor leads webhook", () => {
     expect(rpcCalls[0].args).toMatchObject({ p_incog_account: "Dallas 3", p_version: null });
   });
 
+  it("counts posts without a profile name under the version that sent them", async () => {
+    await post([row("KKK"), row("LLL")], { client: { extensionVersion: "7.6.0" } });
+    expect(rpcCalls).toEqual([
+      {
+        fn: "record_unnamed_extension_report",
+        args: { p_version: "7.6.0", p_captures: 2 },
+      },
+    ]);
+  });
+
   it("still stores the leads when the report can't be saved", async () => {
     rpcFails = true;
     const res = await post([row("JJJ")], {
