@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useRouterState } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -33,6 +33,7 @@ import {
   CalendarCheck,
   CalendarRange,
   Pencil,
+  PlayCircle,
   RefreshCw,
   Star,
   Layers,
@@ -41,6 +42,7 @@ import {
   Check,
   Settings2,
 } from "lucide-react";
+import { AutoRunPanel } from "@/components/auto-run-panel";
 import { ExtensionSettingsDialog } from "@/components/extension-settings-dialog";
 import { ExtensionDownloadDialog } from "@/components/extension-download-dialog";
 import { UpdateProfilesDialog } from "@/components/update-profiles-dialog";
@@ -92,6 +94,7 @@ type ProfileView =
   | "other"
   | "launched_today"
   | "jellyjar_update"
+  | "auto_run"
   | "groups"
   | "performance";
 type PerformancePreset = "today" | "week" | "month" | "custom";
@@ -247,6 +250,12 @@ function Inner() {
   const [noteFor, setNoteFor] = useState<Profile | null>(null);
   const [howToOpen, setHowToOpen] = useState(false);
   const [selectedProfileIds, setSelectedProfileIds] = useState<Set<string>>(new Set());
+
+  // "Open Auto Run" in an alert, from any page of the CRM.
+  const hash = useRouterState({ select: (state) => state.location.hash });
+  useEffect(() => {
+    if (hash === "auto-run") setProfileView("auto_run");
+  }, [hash]);
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
@@ -414,7 +423,7 @@ function Inner() {
   async function launch(p: Profile) {
     toast.loading("Launching profile…", { id: "launch" });
     try {
-      await launchIncognitonProfile(p.incogniton_profile_id);
+      const { confirmed } = await launchIncognitonProfile(p.incogniton_profile_id);
       const user = auth.user;
       const who = user?.user_metadata?.full_name ?? user?.email?.split("@")[0] ?? "Unknown";
       const nowIso = new Date().toISOString();
@@ -430,14 +439,15 @@ function Inner() {
         })
         .eq("id", p.id)
         .then(() => qc.invalidateQueries({ queryKey: ["incog_profiles"] }));
-      toast.success("Launch command sent ✓ — Incogniton should open the profile now.", {
-        id: "launch",
-      });
-    } catch (e) {
-      toast.error(
-        "Could not launch. Make sure: (1) Incogniton is open, (2) the Bridge is installed on this PC. See README.txt in the bridge folder.",
-        { id: "launch", duration: 6000 },
+      toast.success(
+        confirmed
+          ? `${p.profile_name} is open ✓`
+          : "Launch command sent ✓ — Incogniton should open the profile now.",
+        { id: "launch" },
       );
+    } catch (e) {
+      const why = e instanceof Error ? e.message : "The profile did not open.";
+      toast.error(why, { id: "launch", duration: 8000 });
     }
   }
 
@@ -592,7 +602,7 @@ function Inner() {
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        {profileView !== "performance" && profileView !== "groups" && (
+        {!["performance", "groups", "auto_run"].includes(profileView) && (
           <>
             <div className="relative flex-1 min-w-[220px] max-w-md">
               <Search className="h-3.5 w-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
@@ -623,10 +633,15 @@ function Inner() {
           </>
         )}
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-          {profileView !== "performance" && selectedProfiles.length > 0 && (
-            <Button variant="outline" onClick={removeSelected} className="text-destructive">
-              <Trash2 className="h-3.5 w-3.5 mr-1.5" /> Delete {selectedProfiles.length}
-            </Button>
+          {!["performance", "auto_run"].includes(profileView) && selectedProfiles.length > 0 && (
+            <>
+              <Button onClick={() => setProfileView("auto_run")}>
+                <PlayCircle className="h-3.5 w-3.5 mr-1.5" /> Auto Run {selectedProfiles.length}
+              </Button>
+              <Button variant="outline" onClick={removeSelected} className="text-destructive">
+                <Trash2 className="h-3.5 w-3.5 mr-1.5" /> Delete {selectedProfiles.length}
+              </Button>
+            </>
           )}
           <Button variant="outline" onClick={handleDownloadBridge} disabled={downloadingBridge}>
             {downloadingBridge ? (
@@ -702,6 +717,10 @@ function Inner() {
               {jellyJarCounts.outdated}
             </span>
           </TabsTrigger>
+          <TabsTrigger value="auto_run" className="gap-2">
+            <PlayCircle className="h-3.5 w-3.5 text-primary" />
+            Auto Run
+          </TabsTrigger>
           <TabsTrigger value="groups" className="gap-2">
             <Layers className="h-3.5 w-3.5 text-primary" />
             Groups
@@ -716,7 +735,7 @@ function Inner() {
         </TabsList>
       </Tabs>
 
-      {profileView !== "performance" && profileView !== "groups" && heartbeats.data && (
+      {!["performance", "groups", "auto_run"].includes(profileView) && heartbeats.data && (
         <p className="text-[12px] text-muted-foreground">
           JellyJar: {jellyJarCounts.current} on v{LATEST_JELLYJAR_VERSION} ·{" "}
           <span className={cn(jellyJarCounts.outdated > 0 && "text-amber-700 dark:text-amber-300")}>
@@ -738,6 +757,13 @@ function Inner() {
 
       {profileView === "performance" ? (
         <ProfilePerformance todayKey={todayKey} />
+      ) : profileView === "auto_run" ? (
+        <AutoRunPanel
+          profiles={profiles.data ?? []}
+          selectedIds={selectedProfileIds}
+          onClearSelected={() => setSelectedProfileIds(new Set())}
+          onDownloadBridge={() => void handleDownloadBridge()}
+        />
       ) : profileView === "groups" ? (
         <GroupsManager
           profiles={profiles.data ?? []}
@@ -1976,7 +2002,6 @@ function ImportDialog({
 }
 
 // ─── Groups: create, assign, rename, and launch a whole group at once ─────────
-const GROUP_LAUNCH_ATTEMPTS = 3; // first try + 2 retries per profile
 const DRAFT_GROUPS_KEY = "incog_draft_groups";
 const UNGROUP_VALUE = "__ungroup__";
 
@@ -2023,18 +2048,14 @@ async function recordProfileLaunch(p: Profile, who: string, email: string | null
     .eq("id", p.id);
 }
 
-/** Launches one profile, retrying up to GROUP_LAUNCH_ATTEMPTS times on error.
- * Returns true if it eventually succeeded. */
-async function launchWithRetry(p: Profile): Promise<boolean> {
-  for (let attempt = 1; attempt <= GROUP_LAUNCH_ATTEMPTS; attempt++) {
-    try {
-      await launchIncognitonProfile(p.incogniton_profile_id);
-      return true;
-    } catch {
-      if (attempt < GROUP_LAUNCH_ATTEMPTS) await sleep(1500);
-    }
+/** Opens one profile; null when it is open, otherwise why not. */
+async function launchProblem(p: Profile): Promise<string | null> {
+  try {
+    await launchIncognitonProfile(p.incogniton_profile_id);
+    return null;
+  } catch (e) {
+    return e instanceof Error ? e.message : "The profile did not open.";
   }
-  return false;
 }
 
 function GroupsManager({
@@ -2151,25 +2172,19 @@ function GroupsManager({
     onChanged();
   }
 
-  // Launch a single profile from the group card, with the same 3-try retry.
+  // Launch a single profile from the group card.
   async function launchOne(p: Profile) {
     if (launchBusy) return;
     setLaunchingProfileId(p.id);
     const user = auth.user;
     const who = user?.user_metadata?.full_name ?? user?.email?.split("@")[0] ?? "Unknown";
     toast.loading(`Launching ${p.profile_name}…`, { id: "one-launch" });
-    const ok = await launchWithRetry(p);
-    if (ok) {
+    const problem = await launchProblem(p);
+    if (!problem) {
       await recordProfileLaunch(p, who, user?.email ?? null);
       toast.success(`Launched ${p.profile_name} ✓`, { id: "one-launch" });
     } else {
-      toast.error(
-        `Could not launch ${p.profile_name} after 3 tries. Is Incogniton/the Bridge up?`,
-        {
-          id: "one-launch",
-          duration: 7000,
-        },
-      );
+      toast.error(`${p.profile_name}: ${problem}`, { id: "one-launch", duration: 7000 });
     }
     onChanged();
     setLaunchingProfileId(null);
@@ -2235,9 +2250,8 @@ function GroupsManager({
         `Launching "${groupName}" — ${p.profile_name} (${i + 1}/${launchable.length})…`,
         { id: "group-launch" },
       );
-      // First attempt plus two retries, so a flaky profile gets three tries.
-      const ok = await launchWithRetry(p);
-      if (ok) {
+      // With Bridge 2.0.0 this waits until the profile is open, so they no longer pile up.
+      if (!(await launchProblem(p))) {
         success++;
         await recordProfileLaunch(p, who, user?.email ?? null);
       } else {

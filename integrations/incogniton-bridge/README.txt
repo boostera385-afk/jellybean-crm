@@ -1,48 +1,42 @@
-INCOGNITON BRIDGE — Setup Guide
-================================
-This program lets your CRM (jellybean-crm.lovable.app)
-launch Incogniton profiles with one click — automatically, no manual steps.
+INCOGNITON BRIDGE 2 - Setup Guide
+=================================
+This program lets the CRM (jellybean-crm.lovable.app) open, run, check and
+close Incogniton profiles by itself.
 
-REQUIREMENTS
-------------
-- Windows 10 or 11
-- Node.js installed (free download from https://nodejs.org — click the LTS button)
-- Incogniton desktop app installed and logged in
-
-SETUP (do this once per PC)
------------------------------
-1. Install Node.js from https://nodejs.org if not already installed
-2. Double-click "install.bat" in this folder
-3. Paste the JellyJar folder your profiles use when it asks. You find it at
-   chrome://extensions > JellyJar > Details > "Loaded from".
-   More than one folder is fine. Press Enter on an empty line when done.
-
-The bridge will:
-- Start automatically every time Windows boots
-- Run silently in the background (no window)
-- Let your CRM launch profiles with one click
-- Let your CRM update JellyJar in those folders ("Update all profiles")
-
-UPDATING THE BRIDGE
+SETUP (once per PC)
 -------------------
-Keep this folder where it is: Windows starts the bridge from here. Replace the
-files in it, then double-click "install.bat" again. Your folders are remembered.
+You need Windows 10 or 11 and Incogniton, logged in.
+1. Unzip the whole download, then double-click "install.bat".
+   It installs Node.js if needed and finds the JellyJar folder by itself. Only
+   if it is not sure does it ask: use the folder shown at
+   chrome://extensions > JellyJar > Details > "Loaded from".
+2. In the CRM on this PC, open Browser Profiles > Auto Run, type a name for the
+   PC and press "Connect". An admin does this.
+You can delete the download afterwards.
+
+FROM THEN ON THE BRIDGE
+-----------------------
+- starts with Windows, without a window, and restarts itself after a crash
+- starts Incogniton when it is needed
+- keeps itself and JellyJar up to date, while no profile of a run is open
+- keeps the PC awake during a run
+JellyJar must be loaded once in every profile. The Bridge can't do that part.
 
 TO REMOVE
 ---------
-Double-click "uninstall.bat"
+Double-click "uninstall.bat". An admin can also switch a PC off in the CRM:
+Auto Run > the settings button of the PC > Disconnect.
 
 TROUBLESHOOTING
 ---------------
-- If Launch still doesn't work after installing, make sure Incogniton is open
-- If you see a firewall popup, click "Allow"
-- The bridge runs on port 27842 — make sure nothing else uses that port
+- The PC shows "Offline" in the CRM: is it on and online? Then run install.bat
+  again.
+- If Windows shows a firewall question, press "Allow".
+- The Bridge uses port 27842. Nothing else may use it.
 
 SECURITY
 --------
-JellyJar updates are only accepted from:
-https://jellybean-crm.lovable.app
-Launching also works from the CRM's other lovable.app addresses.
-
-Updates only go into the folders you added. The files they replace are kept in
-%APPDATA%\incogniton-bridge\backup
+Only https://jellybean-crm.lovable.app can connect this PC or send it files, and
+files must match the CRM's fingerprint. The PC has its own key, kept in
+%APPDATA%\incogniton-bridge. Replaced JellyJar files are kept in its "backup"
+folder. Launching also works from the CRM's other lovable.app addresses.

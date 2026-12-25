@@ -75,11 +75,23 @@ every request. **Browser Profiles** shows, per profile:
 - a **JellyJar to update** tab listing the profiles that need an update.
 
 "Latest" is the version in `JellyJar/manifest.json` of the deployed CRM, so
-release the zip (below) before merging a version bump, or every profile shows
-as out of date. Reports are stored in `public.extension_heartbeats`
+after merging a version bump every profile shows as out of date until the new
+zip is released (below) and the PCs have updated. Reports are stored in `public.extension_heartbeats`
 (migration `20261222120000_extension_heartbeats.sql`).
 
+## Auto Run (from 7.7.0)
+
+In a profile that the Bridge opened, JellyJar gets its profile name and Account
+area from the Bridge, starts by itself, runs the searches once, and reports its
+progress every 10 to 30 seconds to `http://127.0.0.1:27842/agent`
+(`bridge-link.js`). It also reports when Nextdoor shows a login page or a check.
+In a profile opened by hand it does nothing extra.
+
 ## Updating JellyJar in the Incogniton profiles
+
+A PC connected under **Browser Profiles → Auto Run** updates JellyJar by itself
+while no profile of a run is open. The rest of this section is for other PCs,
+and for the first install in a profile.
 
 Chrome remembers an unpacked extension **by its folder path**. Its saved
 settings (Incogniton profile name, Account area, popup edits) belong to that
@@ -100,7 +112,7 @@ A profile that already loads JellyJar from another folder can keep it: just
 update that folder instead (its path shows on the JellyJar card under
 "Loaded from"). Moving a profile to a new folder loses its saved fields.
 
-### Every update, with one click (Bridge 1.1.0)
+### Every update, with one click (any Bridge from 1.1.0)
 
 On a PC with the new Bridge, press **Update all profiles** in Browser Profiles,
 then **Update this PC**. The CRM sends the latest JellyJar, with the current
@@ -144,14 +156,13 @@ path is the same, so it is the same extension and the saved fields come back.
 ## Releasing a new version (admin)
 
 1. Raise `version` in `JellyJar/manifest.json`, add its "What's new" lines to
-   `src/lib/jellyjar-releases.ts`, and merge once the zip is uploaded (the CRM
-   compares profiles with this version).
-2. Zip the `JellyJar` folder so the zip contains `JellyJar/manifest.json` at
-   the top, with forward slashes in the paths (the CRM rewrites
-   `JellyJar/crm-config.js` inside it). About 0.6 MB; a much bigger file
-   usually means a zip inside a zip or extra folders.
-3. Upload it to Supabase Storage as `crm-downloads/JellyJar.zip`, replacing the
-   old file.
+   `src/lib/jellyjar-releases.ts`, and merge.
+2. The **Release downloads** GitHub workflow tests, builds and uploads
+   `JellyJar.zip`, `incogniton-bridge.zip` and `release.json` (their SHA-256) to
+   `crm-downloads`. It needs the repository secret `SUPABASE_SERVICE_ROLE_KEY`.
+3. Without that secret: run `node scripts/build-downloads.mjs dist-downloads` and
+   upload the **three** files yourself. A zip that doesn't match `release.json`
+   is not handed to connected PCs.
 4. **Check what is served**: press **Extension** in Browser Profiles. The window
    shows the version inside the stored file, with a warning if it is not the
    latest. The bucket has

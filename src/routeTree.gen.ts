@@ -33,6 +33,7 @@ import { Route as AppReportsRouteImport } from './routes/app.reports'
 import { Route as AppServiceAreaBaseRouteImport } from './routes/app.service-area-base'
 import { Route as AppSettingsRouteImport } from './routes/app.settings'
 import { Route as AppSubmitLeadRouteImport } from './routes/app.submit-lead'
+import { Route as ApiPublicBridgeRouteImport } from './routes/api.public.bridge'
 import { Route as ApiPublicNextdoorLeadsRouteImport } from './routes/api.public.nextdoor-leads'
 import { Route as ApiPublicRawLeadsAiSweepRouteImport } from './routes/api.public.raw-leads-ai-sweep'
 
@@ -156,6 +157,11 @@ const AppSubmitLeadRoute = AppSubmitLeadRouteImport.update({
   path: '/submit-lead',
   getParentRoute: () => AppRoute,
 } as any)
+const ApiPublicBridgeRoute = ApiPublicBridgeRouteImport.update({
+  id: '/api/public/bridge',
+  path: '/api/public/bridge',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicNextdoorLeadsRoute = ApiPublicNextdoorLeadsRouteImport.update({
   id: '/api/public/nextdoor-leads',
   path: '/api/public/nextdoor-leads',
@@ -193,6 +199,7 @@ export interface FileRoutesByFullPath {
   '/app/settings': typeof AppSettingsRoute
   '/app/submit-lead': typeof AppSubmitLeadRoute
   '/app/': typeof AppIndexRoute
+  '/api/public/bridge': typeof ApiPublicBridgeRoute
   '/api/public/nextdoor-leads': typeof ApiPublicNextdoorLeadsRoute
   '/api/public/raw-leads-ai-sweep': typeof ApiPublicRawLeadsAiSweepRoute
 }
@@ -220,6 +227,7 @@ export interface FileRoutesByTo {
   '/app/settings': typeof AppSettingsRoute
   '/app/submit-lead': typeof AppSubmitLeadRoute
   '/app': typeof AppIndexRoute
+  '/api/public/bridge': typeof ApiPublicBridgeRoute
   '/api/public/nextdoor-leads': typeof ApiPublicNextdoorLeadsRoute
   '/api/public/raw-leads-ai-sweep': typeof ApiPublicRawLeadsAiSweepRoute
 }
@@ -249,6 +257,7 @@ export interface FileRoutesById {
   '/app/settings': typeof AppSettingsRoute
   '/app/submit-lead': typeof AppSubmitLeadRoute
   '/app/': typeof AppIndexRoute
+  '/api/public/bridge': typeof ApiPublicBridgeRoute
   '/api/public/nextdoor-leads': typeof ApiPublicNextdoorLeadsRoute
   '/api/public/raw-leads-ai-sweep': typeof ApiPublicRawLeadsAiSweepRoute
 }
@@ -279,6 +288,7 @@ export interface FileRouteTypes {
     | '/app/settings'
     | '/app/submit-lead'
     | '/app/'
+    | '/api/public/bridge'
     | '/api/public/nextdoor-leads'
     | '/api/public/raw-leads-ai-sweep'
   fileRoutesByTo: FileRoutesByTo
@@ -306,6 +316,7 @@ export interface FileRouteTypes {
     | '/app/settings'
     | '/app/submit-lead'
     | '/app'
+    | '/api/public/bridge'
     | '/api/public/nextdoor-leads'
     | '/api/public/raw-leads-ai-sweep'
   id:
@@ -334,6 +345,7 @@ export interface FileRouteTypes {
     | '/app/settings'
     | '/app/submit-lead'
     | '/app/'
+    | '/api/public/bridge'
     | '/api/public/nextdoor-leads'
     | '/api/public/raw-leads-ai-sweep'
   fileRoutesById: FileRoutesById
@@ -344,6 +356,7 @@ export interface RootRouteChildren {
   LoginRoute: typeof LoginRoute
   SetupRoute: typeof SetupRoute
   TrustRoute: typeof TrustRoute
+  ApiPublicBridgeRoute: typeof ApiPublicBridgeRoute
   ApiPublicNextdoorLeadsRoute: typeof ApiPublicNextdoorLeadsRoute
   ApiPublicRawLeadsAiSweepRoute: typeof ApiPublicRawLeadsAiSweepRoute
 }
@@ -518,6 +531,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSubmitLeadRouteImport
       parentRoute: typeof AppRoute
     }
+    '/api/public/bridge': {
+      id: '/api/public/bridge'
+      path: '/api/public/bridge'
+      fullPath: '/api/public/bridge'
+      preLoaderRoute: typeof ApiPublicBridgeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/nextdoor-leads': {
       id: '/api/public/nextdoor-leads'
       path: '/api/public/nextdoor-leads'
@@ -587,6 +607,7 @@ const rootRouteChildren: RootRouteChildren = {
   LoginRoute: LoginRoute,
   SetupRoute: SetupRoute,
   TrustRoute: TrustRoute,
+  ApiPublicBridgeRoute: ApiPublicBridgeRoute,
   ApiPublicNextdoorLeadsRoute: ApiPublicNextdoorLeadsRoute,
   ApiPublicRawLeadsAiSweepRoute: ApiPublicRawLeadsAiSweepRoute,
 }

@@ -15,6 +15,7 @@ const SELF_RELOAD_FILES = [
   "include-defaults.js",
   "profile-match.js",
   "self-reload.js",
+  "bridge-link.js",
   "background.js",
   "content.js",
   "page_hook.js",

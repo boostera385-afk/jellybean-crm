@@ -1,0 +1,44 @@
+name: Release downloads
+
+# After a merge that changes JellyJar or the Bridge: builds their zips and puts
+# them in the private crm-downloads bucket, where PCs update themselves from.
+# Needs the repository secret SUPABASE_SERVICE_ROLE_KEY; skipped without it.
+on:
+  push:
+    branches: [main]
+    paths:
+      - integrations/chrome-extension/JellyJar/**
+      - integrations/incogniton-bridge/**
+      - scripts/build-downloads.mjs
+      - .github/workflows/release-downloads.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-downloads
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - name: Bridge and JellyJar tests
+        run: bunx vitest run src/lib/auto-run-bridge.test.ts src/lib/auto-run-files.test.ts src/lib/incogniton-bridge.test.ts src/lib/jellyjar-auto-run.test.ts src/lib/jellyjar-profile.test.ts
+      - name: Build and upload
+        env:
+          SUPABASE_URL: https://fjscqsatzsmfivpczaud.supabase.co
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          if [ -z "$SUPABASE_SERVICE_ROLE_KEY" ]; then
+            echo "::warning::Not uploaded: add the repository secret SUPABASE_SERVICE_ROLE_KEY."
+            node scripts/build-downloads.mjs dist-downloads
+          else
+            node scripts/build-downloads.mjs dist-downloads --upload
+          fi

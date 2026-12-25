@@ -40,7 +40,7 @@ function backgroundWorker(crmConfig = CRM_CONFIG) {
       onMessage: { addListener: (fn: typeof handler) => (handler = fn) },
       onInstalled: event,
       onStartup: event,
-      getManifest: () => ({ version: "7.6.0" }),
+      getManifest: () => ({ version: "7.7.0" }),
       getURL: (name: string) => name,
       reload: () => (reloads += 1),
       sendMessage: (m: Record<string, unknown>, cb?: () => void) => {
@@ -153,7 +153,7 @@ describe("JellyJar profile details", () => {
 });
 
 describe("self-reload", () => {
-  const NEW_MANIFEST = JSON.stringify({ version: "7.7.0" });
+  const NEW_MANIFEST = JSON.stringify({ version: "7.8.0" });
 
   it("does nothing while the files are the ones it runs", async () => {
     const jar = backgroundWorker();

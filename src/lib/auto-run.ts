@@ -1,0 +1,164 @@
+// Auto Run as the CRM shows it: states, problems and progress. The work is done
+// by the Bridge (integrations/incogniton-bridge/runner.js); the rules for
+// starting and changing runs are in the auto_run migration.
+import type { Database } from "@/integrations/supabase/types";
+
+type Tables = Database["public"]["Tables"];
+export type BridgePc = Tables["bridge_pcs"]["Row"];
+export type AutoRun = Tables["auto_runs"]["Row"];
+export type AutoRunItem = Tables["auto_run_items"]["Row"];
+
+export const AUTO_RUN_QUERY_KEY = ["auto_run"] as const;
+
+/** A PC reports every 5 to 15 seconds; after this long it counts as offline. */
+const OFFLINE_AFTER_MS = 90_000;
+/** Opening, 12 searches, sending and closing, before there is a real average. */
+const DEFAULT_MINUTES = 13;
+
+const FINISHED = ["done", "failed", "skipped", "cancelled"];
+export const isFinished = (state: string) => FINISHED.includes(state);
+export const isActiveRun = (run: Pick<AutoRun, "status">) =>
+  !["completed", "stopped"].includes(run.status);
+
+export const STATE_LABELS: Record<string, string> = {
+  waiting: "Waiting",
+  opening: "Opening",
+  connected: "Starting",
+  running: "Running",
+  sending: "Sending posts",
+  closing: "Closing",
+  needs_help: "Needs help",
+  done: "Done",
+  failed: "Failed",
+  skipped: "Skipped",
+  cancelled: "Stopped",
+};
+
+export const RUN_LABELS: Record<string, string> = {
+  queued: "Waiting to start",
+  running: "Running",
+  paused: "Paused",
+  stopping: "Stopping",
+  completed: "Finished",
+  stopped: "Stopped",
+};
+
+/** What a person should know and do, per problem the Bridge reports. */
+const PROBLEMS: Record<string, { title: string; fix: string }> = {
+  launch_failed: {
+    title: "Did not open",
+    fix: "Tried 3 times. Try opening it in Incogniton to see why, close it again, then press Try again.",
+  },
+  logged_out: {
+    title: "Logged out of Nextdoor",
+    fix: "Log in inside the open profile. It goes on by itself.",
+  },
+  verify: {
+    title: "Nextdoor asks for a check",
+    fix: "Complete the check inside the open profile. It goes on by itself.",
+  },
+  no_jellyjar: {
+    title: "JellyJar did not answer",
+    fix: "Check that JellyJar is on in this profile at chrome://extensions, then press Try again.",
+  },
+  no_posts: {
+    title: "No posts seen",
+    fix: "Look at the Nextdoor page in the open profile. When posts show, press I fixed it.",
+  },
+  posts_not_sending: {
+    title: "Posts are not being sent",
+    fix: "Check the internet on that PC, then press I fixed it.",
+  },
+  run_stopped: { title: "The run stopped early", fix: "Press Try again." },
+  start_failed: { title: "The run did not start", fix: "Press Try again." },
+  run_too_long: { title: "The run takes too long", fix: "Look at the open profile, or Skip it." },
+  stopped_reporting: { title: "The profile closed or froze", fix: "Press Try again." },
+  already_open: {
+    title: "Was already open",
+    fix: "Someone had this profile open. Close it to include it next time.",
+  },
+};
+export const problemOf = (code: string | null) =>
+  code ? (PROBLEMS[code] ?? { title: "Something went wrong", fix: "Press Try again." }) : null;
+
+export function isOnline(pc: Pick<BridgePc, "last_seen_at">, now: number): boolean {
+  return !!pc.last_seen_at && now - Date.parse(pc.last_seen_at) < OFFLINE_AFTER_MS;
+}
+
+export type PcStatus = {
+  bridge?: string;
+  jellyjar?: (string | null)[];
+  incogniton?: boolean;
+  open?: number;
+  capacity?: number | null;
+  memory?: number;
+};
+export const pcStatus = (pc: Pick<BridgePc, "status">): PcStatus =>
+  pc.status && typeof pc.status === "object" && !Array.isArray(pc.status)
+    ? (pc.status as PcStatus)
+    : {};
+
+type ProgressItem = Pick<AutoRunItem, "state" | "posts" | "started_at" | "finished_at">;
+
+/** Counts and the time left, from how long this run's profiles really take. */
+export function runProgress(items: ProgressItem[], atOnce: number) {
+  const count = (states: string[]) => items.filter((i) => states.includes(i.state)).length;
+  const finished = count(FINISHED);
+  const left = items.length - finished;
+  const times = items
+    .filter((i) => i.state === "done" && i.started_at && i.finished_at)
+    .map((i) => (Date.parse(i.finished_at!) - Date.parse(i.started_at!)) / 60_000)
+    .filter((m) => m > 0);
+  const each = times.length ? times.reduce((sum, m) => sum + m, 0) / times.length : DEFAULT_MINUTES;
+  return {
+    total: items.length,
+    finished,
+    done: count(["done"]),
+    failed: count(["failed"]),
+    skipped: count(["skipped", "cancelled"]),
+    waiting: count(["waiting"]),
+    needsHelp: count(["needs_help"]),
+    active: count(["opening", "connected", "running", "sending", "closing"]),
+    posts: items.reduce((sum, i) => sum + i.posts, 0),
+    percent: items.length ? Math.round((finished / items.length) * 100) : 0,
+    minutesLeft: left ? Math.ceil(left / Math.max(1, atOnce)) * each : 0,
+  };
+}
+
+/** "about 2 h 10 min", rounded to 5 minutes. */
+export function aboutTime(minutes: number): string {
+  const m = Math.max(5, Math.round(minutes / 5) * 5);
+  return `about ${m >= 60 ? `${Math.floor(m / 60)} h` : ""}${m >= 60 && m % 60 ? " " : ""}${
+    m % 60 ? `${m % 60} min` : ""
+  }`;
+}
+
+type Runnable = {
+  id: string;
+  profile_name: string;
+  group_name: string | null;
+  profile_priority: string;
+  last_launched_at: string | null;
+  is_active: boolean;
+};
+
+/** Every active profile: 1st priority, 2nd, then the rest; longest unused first. */
+export function runAllOrder<T extends Runnable>(profiles: T[]): T[] {
+  const rank = (p: T) => ({ first: 0, second: 1 })[p.profile_priority] ?? 2;
+  const last = (p: T) => (p.last_launched_at ? Date.parse(p.last_launched_at) || 0 : 0);
+  return profiles
+    .filter((p) => p.is_active !== false)
+    .sort(
+      (a, b) =>
+        rank(a) - rank(b) || last(a) - last(b) || a.profile_name.localeCompare(b.profile_name),
+    );
+}
+
+/** The chosen groups in the order they were picked, then single profiles; no repeats. */
+export function pickedOrder<T extends Runnable>(profiles: T[], groups: string[], ids: Set<string>) {
+  const picked = [
+    ...groups.flatMap((g) => runAllOrder(profiles.filter((p) => p.group_name === g))),
+    ...runAllOrder(profiles.filter((p) => ids.has(p.id))),
+  ];
+  return [...new Map(picked.map((p) => [p.id, p])).values()];
+}
