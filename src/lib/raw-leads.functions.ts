@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { normalizePhone } from "./crm-lite";
+import { DUPLICATE_PHONE_DAYS, normalizePhone } from "./crm-lite";
 import { buildRawLeadKeysetFilter } from "./raw-leads-keyset";
 
 const ALLOWED_RAW_LEAD_ROLES = [
@@ -71,7 +71,6 @@ const CATEGORY_FILTERS = [
   "assigned_myself",
 ] as const;
 type CategoryFilter = (typeof CATEGORY_FILTERS)[number];
-const DUPLICATE_LOOKBACK_HOURS = 48;
 
 const LEAD_FILTERS = ["all", "yes", "no", "review"] as const;
 type LeadFilter = (typeof LEAD_FILTERS)[number];
@@ -763,7 +762,7 @@ export const checkDuplicatePhone = createServerFn({ method: "GET" })
     // the duplicate check from the lead form.
     void context.userId;
     const duplicateSince = new Date(
-      Date.now() - DUPLICATE_LOOKBACK_HOURS * 60 * 60 * 1000,
+      Date.now() - DUPLICATE_PHONE_DAYS * 24 * 60 * 60 * 1000,
     ).toISOString();
     const { data: rows, error } = await context.supabase.rpc(
       "check_qualified_lead_phone_duplicates" as never,

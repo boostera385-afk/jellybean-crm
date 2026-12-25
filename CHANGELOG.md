@@ -23,6 +23,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   JellyJar sends again. See `docs/duplicate-handling.md`. _Risk:_ a problem with
   the lookups delays new leads instead of letting copies in. _Verify:_ the query
   at the end of that document returns 0 for new days.
+- **A raw lead is forwarded once** (migration
+  `20261225190000_one_cs_lead_per_raw_lead.sql`): a double click or two people at
+  once made two CS leads. The database now refuses the second one, for new leads
+  only, and the CRM says "Already forwarded to CS". Drafts are tied to their raw
+  lead too. The phone warning looks back 30 days instead of 48 hours.
 - **Nextdoor's limit is noticed** (JellyJar 7.8.0, Bridge 2.1.0, migration
   `20261225150000_nextdoor_state.sql`): on "Throttled, wait 3600 seconds"
   JellyJar stops, Auto Run closes the profile and shows until when it must stay
@@ -38,6 +43,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Posted before** (Raw Leads): a label when maybe the same customer posted
+  something else in the last 90 days, with the latest post and what happened to
+  it. It never hides or moves a lead. Needs the migration above.
 - **Auto Run** (Browser Profiles): pick groups or profiles, or Run all, and one
   click opens, runs, checks and closes them on a connected PC, as many at a time
   as the PC can take. Problems are retried first, then pop up in the CRM with

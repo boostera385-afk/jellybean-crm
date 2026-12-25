@@ -20,7 +20,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { cn } from "@/lib/utils";
-import { formatPhone, normalizePhone } from "@/lib/crm-lite";
+import { DUPLICATE_PHONE_DAYS, formatPhone, normalizePhone } from "@/lib/crm-lite";
 import { FACEBOOK_LEAD_REFERENCE, formatPhoneInput } from "@/lib/lead-form-utils";
 import { checkDuplicatePhone } from "@/lib/raw-leads.functions";
 import {
@@ -1012,7 +1012,7 @@ export function LeadForm({
         <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-[12.5px]">
           <div className="flex items-center gap-2 font-semibold text-destructive">
             <AlertTriangle className="h-4 w-4" />
-            Duplicate phone number detected (last 48 hours)
+            Duplicate phone number detected (last {DUPLICATE_PHONE_DAYS} days)
           </div>
           <ul className="mt-2 space-y-1 text-foreground/80">
             {uniqueDuplicates.slice(0, 5).map((m) => (
