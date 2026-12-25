@@ -104,7 +104,8 @@ export type HeartbeatRow = {
   captures_today: number;
 };
 
-export type JellyJarStatus = "current" | "outdated" | "launched_silent" | "not_reporting";
+/** "ready": the files on its PC are updated, and load when the profile next opens. */
+export type JellyJarStatus = "current" | "ready" | "outdated" | "launched_silent" | "not_reporting";
 
 /** A row of public.extension_unnamed_reports; `version` is "" before 7.5.0. */
 export type UnnamedReportRow = { version: string; captures: number };
@@ -138,6 +139,7 @@ export function jellyJarStatus(
   now: Date,
   latest = LATEST_JELLYJAR_VERSION,
   lastLaunchedAt: string | null = null,
+  updatedPc: string | null = null,
 ): { status: JellyJarStatus; label: string } {
   const recent = (at: string | null) =>
     !!at && now.getTime() - Date.parse(at) <= NOT_REPORTING_AFTER_DAYS * 86_400_000;
@@ -150,14 +152,62 @@ export function jellyJarStatus(
     return { status: "outdated", label: `Older than ${FIRST_REPORTING_VERSION}` };
   }
   if (compareVersions(row.extension_version, latest) < 0) {
+    if (updatedPc) return { status: "ready", label: `v${row.extension_version} at last run` };
     return { status: "outdated", label: `v${row.extension_version} · update to v${latest}` };
   }
   return { status: "current", label: `v${row.extension_version}` };
 }
 
+/** The PC where Auto Run last opened a profile. */
+export type LastRunPc = { pcId: string; startedAt: string };
+export type PcFiles = { id: string; name: string; versions: (string | null)[] };
+
+/**
+ * For profiles on an old version: the PC whose updated files they load next
+ * time, by account key. A report only comes with posts, so a closed profile
+ * keeps its old version here after an update. Left out, so still "outdated":
+ * - profiles whose last report is not from an Auto Run on a known PC;
+ * - PCs with any JellyJar folder that is not the latest;
+ * - profiles that reported the old version after another one on that PC was
+ *   already on the latest: they use a different folder or did not reload.
+ */
+export function updatedPcByAccount(
+  rows: Iterable<Pick<HeartbeatRow, "account_key" | "extension_version" | "last_seen_at">>,
+  lastRun: Map<string, LastRunPc>,
+  pcs: PcFiles[],
+  latest = LATEST_JELLYJAR_VERSION,
+): Map<string, string> {
+  const updated = new Map(
+    pcs
+      .filter(
+        (pc) =>
+          pc.versions.length > 0 && pc.versions.every((v) => v && compareVersions(v, latest) >= 0),
+      )
+      .map((pc) => [pc.id, pc.name]),
+  );
+  const old: { key: string; pcId: string; seen: number }[] = [];
+  const firstOnLatest = new Map<string, number>();
+  for (const row of rows) {
+    const run = lastRun.get(row.account_key);
+    const seen = Date.parse(row.last_seen_at);
+    if (!row.extension_version || !run || !updated.has(run.pcId)) continue;
+    if (seen < Date.parse(run.startedAt)) continue;
+    if (compareVersions(row.extension_version, latest) < 0) {
+      old.push({ key: row.account_key, pcId: run.pcId, seen });
+    } else {
+      firstOnLatest.set(run.pcId, Math.min(seen, firstOnLatest.get(run.pcId) ?? Infinity));
+    }
+  }
+  return new Map(
+    old
+      .filter((p) => p.seen < (firstOnLatest.get(p.pcId) ?? Infinity))
+      .map((p) => [p.key, updated.get(p.pcId)!]),
+  );
+}
+
 /** How many profiles are in each state, for the summary line. */
 export function jellyJarSummary(statuses: JellyJarStatus[]) {
-  const out = { current: 0, outdated: 0, launched_silent: 0, not_reporting: 0 };
+  const out = { current: 0, ready: 0, outdated: 0, launched_silent: 0, not_reporting: 0 };
   for (const s of statuses) out[s] += 1;
   return out;
 }

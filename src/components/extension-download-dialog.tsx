@@ -186,9 +186,10 @@ export function ExtensionDownloadDialog({
 
         {counts && (
           <p className="text-sm text-muted-foreground">
-            Profiles: {counts.current} up to date · {counts.outdated} out of date ·{" "}
-            {counts.launched_silent} launched but not reporting · {counts.not_reporting} not
-            reporting
+            Profiles: {counts.current} up to date ·{" "}
+            {counts.ready > 0 && `${counts.ready} updated, loads at next open · `}
+            {counts.outdated} out of date · {counts.launched_silent} launched but not reporting ·{" "}
+            {counts.not_reporting} not reporting
           </p>
         )}
 

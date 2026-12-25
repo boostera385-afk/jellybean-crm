@@ -15,6 +15,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **An updated profile no longer looks outdated**: a profile's version only
+  changes when it next sends posts, so closed profiles kept "update to v7.8.0"
+  after Update all profiles. They now say "v7.7.0 at last run" and "v7.8.0 loads
+  next time it opens on" the PC, when Auto Run last opened them on a PC whose
+  JellyJar files are all the latest. "Seen" is now "Last report".
 - **The same post is saved once**: two profiles that sent one post at the same
   moment both got it saved (624 extra rows in 14 days). New rows use the post ID
   as their unique key, so the database refuses the copy. A repost (same person,
