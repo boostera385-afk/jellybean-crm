@@ -8,6 +8,7 @@
 
 const http = require("http");
 const { version: BRIDGE_VERSION } = require("./package.json");
+const { createBrowserLink } = require("./browser");
 const { CRM, createCloud } = require("./cloud");
 const { readConfig, readJson: readFile, saveConfig, writeJson } = require("./config");
 const { discoverJellyJar } = require("./discover");
@@ -93,6 +94,7 @@ const runner = new Runner({
   onCanary: (works) => works || updates.undoJellyJar(),
 });
 const cloud = createCloud({ url: process.env.BRIDGE_CRM || CRM, config, runner, info, log });
+const browser = createBrowserLink({ runner, log });
 const updates = createUpdates({
   cloud,
   config,
@@ -341,6 +343,7 @@ server.listen(PORT, "127.0.0.1", () => {
   log(`✓ Forwarding to Incogniton at: ${INCOGNITON_BASE}`);
   log(`  Press Ctrl+C to stop.`);
   cloud.start();
+  browser.start();
   autoRun();
 });
 
