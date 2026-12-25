@@ -34,6 +34,24 @@ Rows saved before this change have the full link as `row_key`. They are still
 found through `canonical_post_id`. Don't change the format of `row_key`: older
 copies would no longer be refused.
 
+## The same customer, another post
+
+Raw Leads shows a small **Posted before** label when the same name and area posted
+something else in the last 90 days. Hover over it, or open the lead, to see how
+many posts, what happened to the latest one, and its text. It says _maybe_ the
+same customer, because two people can share a name. It never hides, moves or
+blocks a lead.
+
+## Forwarding to CS
+
+- **One CS lead per raw lead.** The database refuses the second one
+  (`uq_qualified_leads_one_per_raw_lead`), also for drafts and the AI bot. The
+  second person sees "Already forwarded to CS". Leads forwarded before migration
+  `20261225190000_one_cs_lead_per_raw_lead.sql` are left as they are.
+- **Two different posts by one customer** can both be forwarded.
+- **Same phone number:** a warning when it was sent to CS in the last 30 days. It
+  never blocks. The AI bot keeps its own 48-hour rule.
+
 ## When a check fails
 
 The webhook saves nothing and answers with an error. JellyJar keeps the posts and

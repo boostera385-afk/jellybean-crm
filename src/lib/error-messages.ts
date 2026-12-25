@@ -15,6 +15,9 @@ export function friendlyError(error: unknown): string {
   const messageLower = message.toLowerCase();
 
   // Pattern checks for technical errors
+  if (messageLower.includes("uq_qualified_leads_one_per_raw_lead")) {
+    return "This lead was already forwarded to CS.";
+  }
   if (messageLower.includes("duplicate key value violates unique constraint")) {
     return "This record already exists.";
   }

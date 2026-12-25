@@ -73,7 +73,9 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
 import { cn } from "@/lib/utils";
-import { downloadCsv, formatPhone, normalizePhone } from "@/lib/crm-lite";
+import { downloadCsv, DUPLICATE_PHONE_DAYS, formatPhone, normalizePhone } from "@/lib/crm-lite";
+import { useEarlierPosts } from "@/hooks/use-earlier-posts";
+import { earlierPostsSummary, isAlreadyForwarded, type EarlierPosts } from "@/lib/earlier-posts";
 import { analyzeRawLeadsWithAi, FROZEN_LEAD_PROMPT } from "@/lib/raw-leads-ai.functions";
 import { autoComposeNewLead } from "@/lib/auto-compose";
 import {
@@ -1199,6 +1201,12 @@ function Inner() {
     showLookup,
   );
   const lookupStatuses = lookupStatusQuery.data ?? new Map();
+  const earlierPosts = useEarlierPosts(
+    useMemo(
+      () => shownRows.filter((e) => e.id && !e.duplicate_detected).map((e) => e.id as string),
+      [shownRows],
+    ),
+  ).data;
 
   // "Open the next lead" after Not found / Duplicate / Wrong post, so an
   // operator can work through a page without going back to the list.
@@ -2000,6 +2008,14 @@ function Inner() {
                               Last initial only
                             </span>
                           )}
+                          {e.id && earlierPosts?.has(e.id) && (
+                            <span
+                              className="inline-flex items-center rounded border border-border bg-muted px-1 py-0.5 text-[9px] font-medium text-muted-foreground whitespace-nowrap"
+                              title={earlierPostsSummary(earlierPosts.get(e.id)!)}
+                            >
+                              Posted before
+                            </span>
+                          )}
                           {e.duplicate_detected && (
                             <button
                               type="button"
@@ -2309,6 +2325,7 @@ function Inner() {
       {detailFor && (
         <LeadDetailDialog
           key={detailFor.row_key}
+          earlier={detailFor.id ? earlierPosts?.get(detailFor.id) : undefined}
           entry={detailFor}
           onClose={() => setDetailFor(null)}
           onLeadChange={async (lead) => {
@@ -2376,7 +2393,7 @@ function Inner() {
             setQualifySecondPhone("");
             setQualifyDraft(null);
           }}
-          onSent={async () => {
+          onSent={async (alreadyForwarded) => {
             // Clean up the related draft only AFTER the forward succeeds.
             if (auth.user?.id) {
               await deleteDraftForSource({
@@ -2387,11 +2404,17 @@ function Inner() {
               });
             }
             qc.invalidateQueries({ queryKey: ["lead-drafts-count"] });
-            await updateAction(qualifyFor.row_key, { category: "forwarded" });
+            if (alreadyForwarded) {
+              qc.invalidateQueries({ queryKey: ["raw-lead-cache"] });
+              qc.invalidateQueries({ queryKey: ["raw-lead-counts"] });
+            } else {
+              await updateAction(qualifyFor.row_key, { category: "forwarded" });
+            }
             setQualifyFor(null);
             setQualifySecondPhone("");
             setQualifyDraft(null);
-            toast.success("Forwarded to CS");
+            if (alreadyForwarded) toast.info("Already forwarded to CS. No second lead was made.");
+            else toast.success("Forwarded to CS");
           }}
           onNotFound={async () => {
             await updateAction(qualifyFor.row_key, { category: "not_found" });
@@ -2583,12 +2606,15 @@ function LeadDetailDialog({
   onBackToQueue,
   autoNext,
   onAutoNextChange,
+  earlier,
 }: {
   entry: CacheEntry;
   onClose: () => void;
   onNotFound: () => void | Promise<void>;
   onWrong: () => void | Promise<void>;
   onDuplicate: () => void | Promise<void>;
+  /** Other posts by maybe the same customer. */
+  earlier?: EarlierPosts;
   /** phoneSource is set when the number came from the automatic lookup. */
   onForward: (
     phone: string,
@@ -2872,6 +2898,16 @@ function LeadDetailDialog({
             </div>
           )}
 
+          {earlier && (
+            <div className="rounded-md border bg-muted/40 px-3 py-2 text-[12px]">
+              <div className="font-semibold">Posted before</div>
+              <div className="text-muted-foreground">{earlierPostsSummary(earlier)}</div>
+              {earlier.last_text && (
+                <div className="mt-1 line-clamp-3 break-words">“{earlier.last_text}”</div>
+              )}
+            </div>
+          )}
+
           {entry.category === "set_aside" && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/40 px-3 py-2 text-[12px]">
               <div>
@@ -3147,7 +3183,7 @@ function LeadDetailDialog({
               )}
               {hasDuplicate && (
                 <div className="mt-1 rounded-md border border-destructive/30 bg-destructive/10 px-2 py-1.5 text-[11.5px] text-destructive">
-                  Duplicate phone number detected in the last 48 hours
+                  Duplicate phone number detected in the last {DUPLICATE_PHONE_DAYS} days
                   {duplicateMatches[0]?.customer_name
                     ? `: ${duplicateMatches[0].customer_name}`
                     : ""}
@@ -3191,7 +3227,7 @@ function LeadDetailDialog({
                 )}
                 {secondDuplicateMatches.length > 0 && (
                   <div className="mt-1 rounded-md border border-destructive/30 bg-destructive/10 px-2 py-1.5 text-[11.5px] text-destructive">
-                    Duplicate second phone number detected in the last 48 hours
+                    Duplicate second phone number detected in the last {DUPLICATE_PHONE_DAYS} days
                     {secondDuplicateMatches[0]?.customer_name
                       ? `: ${secondDuplicateMatches[0].customer_name}`
                       : ""}
@@ -3322,7 +3358,7 @@ function QualifyDialog({
   initialSecondPhone: string;
   draft: LeadDraft | null;
   onClose: () => void;
-  onSent: () => void;
+  onSent: (alreadyForwarded?: boolean) => void;
   onNotFound: () => Promise<void> | void;
 }) {
   const row = entry.data;
@@ -3337,7 +3373,12 @@ function QualifyDialog({
     qualifyAuth.roles.some((role) => canUseLookup(role)),
   );
 
+  // State updates too late to stop a fast double click.
+  const sending = useRef(false);
+
   async function send(values: LeadFormValues) {
+    if (sending.current) return;
+    sending.current = true;
     setBusy(true);
     try {
       const cleanedExtras = (values.extraNumbers || [])
@@ -3422,8 +3463,19 @@ function QualifyDialog({
       }
       onSent();
     } catch (e) {
+      if (isAlreadyForwarded(e)) {
+        // Someone else was first: take it out of the queue, and keep their name on it.
+        await supabase
+          .from(TABLE)
+          .update({ category: "forwarded" } as RawLeadCacheUpdate)
+          .eq("row_key", entry.row_key)
+          .is("category", null);
+        onSent(true);
+        return;
+      }
       toast.error(friendlyError(e));
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   }

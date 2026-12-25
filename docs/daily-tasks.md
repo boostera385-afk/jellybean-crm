@@ -57,8 +57,10 @@ This role turns raw scraped posts into qualified leads. **Highest volume role.**
 4. **Cancel the rejects, with a reason.** Do not leave posts sitting in `new`.
    Reasons: not a lead, general post, spam, duplicate, irrelevant, number not
    found.
-5. **Duplicates.** New duplicate detection flags likely repeats. Confirm or
-   dismiss — do not ignore the queue, it grows.
+5. **Duplicates.** The same post is never saved twice. The Duplicate section holds
+   reposts: same person, area and text within 7 days. Check them, and forward the
+   ones that are real new requests. A **Posted before** label in New is only
+   information: the customer may need something else now.
 6. **Forwarded Leads** — spot-check leads assigned to CS. Anything sitting
    untouched for a day is a bottleneck worth raising.
 7. **Manual Lead** — submit leads that arrive by phone, referral, or anywhere

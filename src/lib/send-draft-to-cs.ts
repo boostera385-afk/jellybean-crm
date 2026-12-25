@@ -9,6 +9,7 @@ import { extractNextdoorPostId, canonicalizeLeadLink } from "@/lib/lead-link-can
 import { FACEBOOK_LEAD_REFERENCE } from "@/lib/lead-form-utils";
 import type { LeadDraft } from "@/lib/lead-drafts";
 import { autoComposeNewLead } from "@/lib/auto-compose";
+import { isAlreadyForwarded } from "@/lib/earlier-posts";
 
 export class DraftValidationError extends Error {
   missing: string[];
@@ -119,11 +120,26 @@ export async function sendDraftToCS(draft: LeadDraft, ctx: SendDraftContext): Pr
     insertPayload.canonical_lead_link = canonicalizeLeadLink(rawLeadLink);
   }
 
+  // Ties the CS lead to its raw lead, so it can't be forwarded a second time.
+  // Looked up, because the raw lead may be gone since the draft was saved.
+  if (isRaw && snapshot?.row_key) {
+    const { data: rawLead, error: rawError } = await supabase
+      .from("raw_lead_cache")
+      .select("id")
+      .eq("row_key", snapshot.row_key)
+      .maybeSingle();
+    if (rawError) throw new Error(rawError.message);
+    if (rawLead) insertPayload.raw_lead_cache_id = rawLead.id;
+  }
+
   const { data: insertedLead, error } = await supabase
     .from("qualified_leads")
     .insert(insertPayload as never)
     .select("id")
     .maybeSingle();
+  if (isAlreadyForwarded(error)) {
+    throw new Error("This lead was already forwarded to CS. You can delete this draft.");
+  }
   if (error) throw new Error(error.message);
 
   if (insertedLead?.id) {

@@ -152,7 +152,8 @@ anywhere and nothing is filled by itself; the pick is still yours.
   code like 411 or 911, an unused area code, 555-01xx, or all one digit. This
   runs in the browser with no outside service. The automatic fill above uses
   the same rule, so it never fills such a number.
-- It also warns when the same number was forwarded in the last 48 hours.
+- It also warns when the same number was forwarded in the last 30 days. It is only
+  a warning: a customer can have a new job.
 - **Check line** (next to the phone box) asks Veriphone for the number's line
   type and carrier, for example "Mobile · T-Mobile" or "Internet phone (VoIP) ·
   Google Voice". VoIP, landline and invalid results show in amber. Each number

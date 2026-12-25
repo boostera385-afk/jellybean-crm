@@ -1,3 +1,6 @@
+/** How far back a phone number already sent to CS is pointed out. */
+export const DUPLICATE_PHONE_DAYS = 30;
+
 export function normalizePhone(value: string | null | undefined): string {
   const digits = (value ?? "").replace(/\D/g, "");
   if (digits.length === 11 && digits.startsWith("1")) return digits.slice(1);
