@@ -7,13 +7,16 @@ type Tables = Database["public"]["Tables"];
 export type BridgePc = Tables["bridge_pcs"]["Row"];
 export type AutoRun = Tables["auto_runs"]["Row"];
 export type AutoRunItem = Tables["auto_run_items"]["Row"];
+export type NextdoorState = Tables["nextdoor_state"]["Row"];
 
 export const AUTO_RUN_QUERY_KEY = ["auto_run"] as const;
 
 /** A PC reports every 5 to 15 seconds; after this long it counts as offline. */
 const OFFLINE_AFTER_MS = 90_000;
-/** Opening, 12 searches, sending and closing, before there is a real average. */
-const DEFAULT_MINUTES = 13;
+/** Between two rounds of one profile. The rule itself is in the nextdoor_state migration. */
+export const NEXTDOOR_REST_HOURS = 4;
+/** Opening, 12 searches with a minute between them, sending and closing, before there is a real average. */
+const DEFAULT_MINUTES = 26;
 
 const FINISHED = ["done", "failed", "skipped", "cancelled"];
 export const isFinished = (state: string) => FINISHED.includes(state);
@@ -51,7 +54,11 @@ const PROBLEMS: Record<string, { title: string; fix: string }> = {
   },
   logged_out: {
     title: "Logged out of Nextdoor",
-    fix: "Log in inside the open profile. It goes on by itself.",
+    fix: "Log in inside the open profile (its browser can fill in a saved password). It goes on by itself.",
+  },
+  limited: {
+    title: "Nextdoor limit",
+    fix: "Leave this profile closed until the wait is over.",
   },
   verify: {
     title: "Nextdoor asks for a check",
@@ -80,6 +87,33 @@ const PROBLEMS: Record<string, { title: string; fix: string }> = {
 };
 export const problemOf = (code: string | null) =>
   code ? (PROBLEMS[code] ?? { title: "Something went wrong", fix: "Press Try again." }) : null;
+
+/** What to show beside a profile: a login or check it needs, or a wait. Null when fine. */
+export function nextdoorNotice(
+  state: Pick<NextdoorState, "page" | "limited_until" | "updated_at"> | undefined,
+  now: number,
+  lastCaptureAt: string | null = null,
+): { kind: "login" | "limited"; label: string; until?: string } | null {
+  if (!state) return null;
+  if (state.page === "limited") {
+    return state.limited_until && Date.parse(state.limited_until) > now
+      ? { kind: "limited", label: "Nextdoor limit", until: state.limited_until }
+      : null;
+  }
+  if (state.page === "ok") return null;
+  // Posts since then: someone has logged in by hand.
+  if (lastCaptureAt && Date.parse(lastCaptureAt) > Date.parse(state.updated_at)) return null;
+  return { kind: "login", label: state.page === "verify" ? "Check needed" : "Login needed" };
+}
+
+/** Until when a limited profile must stay closed, from its finished row in a run. */
+export function limitedUntil(
+  item: Pick<AutoRunItem, "problem" | "problem_detail" | "finished_at" | "updated_at">,
+): string | null {
+  if (item.problem !== "limited") return null;
+  const seconds = Number(item.problem_detail) || 3600;
+  return new Date(Date.parse(item.finished_at ?? item.updated_at) + seconds * 1000).toISOString();
+}
 
 export function isOnline(pc: Pick<BridgePc, "last_seen_at">, now: number): boolean {
   return !!pc.last_seen_at && now - Date.parse(pc.last_seen_at) < OFFLINE_AFTER_MS;

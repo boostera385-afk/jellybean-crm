@@ -50,6 +50,8 @@ import {
   isActiveRun,
   isFinished,
   isOnline,
+  limitedUntil,
+  NEXTDOOR_REST_HOURS,
   pcStatus,
   pickedOrder,
   problemOf,
@@ -72,6 +74,7 @@ export type AutoRunProfile = {
 };
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.");
+type StartReply = { added: number; resting?: number; next_at?: string | null };
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 export function AutoRunPanel({
@@ -431,15 +434,20 @@ function StartRun({
         p_user_name: profile?.full_name || user?.email || "Unknown",
       });
       if (error) throw new Error(error.message);
-      const added = (data as { added: number }).added;
-      const left = list.length - added;
+      const { added, resting, next_at } = data as StartReply;
+      const left = list.length - added - (resting ?? 0);
+      const rest = resting
+        ? ` ${plural(resting, "profile")} left out: limited by Nextdoor, or less than ${NEXTDOOR_REST_HOURS} hours after the last round.` +
+          (next_at ? ` The first is ready at ${formatPKT(next_at)}.` : "")
+        : "";
       if (!added) {
-        toast.info("Nothing to add: these profiles are already in a run.");
+        toast.info(`Nothing to add.${rest || " These profiles are already in a run."}`);
         return;
       }
       toast.success(
         `${plural(added, "profile")} added on ${pc.name} ✓` +
-          (left ? ` ${left} left out: already in a run.` : ""),
+          (left > 0 ? ` ${left} left out: already in a run.` : "") +
+          rest,
       );
       if (!isOnline(pc, now)) toast.warning(`${pc.name} is offline. It starts when it is back.`);
       setPickedGroups([]);
@@ -650,6 +658,7 @@ function RunCard({
             <tbody>
               {items.map((item) => {
                 const problem = problemOf(item.problem);
+                const until = limitedUntil(item);
                 return (
                   <tr key={item.id}>
                     <td className="font-medium">{item.profile_name}</td>
@@ -669,6 +678,7 @@ function RunCard({
                         <p title={item.problem_detail ?? undefined}>
                           <strong>{problem.title}.</strong>{" "}
                           {item.state === "needs_help" && problem.fix}
+                          {until && `Leave it closed until ${formatPKT(until)}.`}
                         </p>
                       ) : (
                         !isFinished(item.state) && item.progress

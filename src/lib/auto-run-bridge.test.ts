@@ -40,6 +40,8 @@ function virtualClock() {
 }
 
 type Behaviour = {
+  /** From when Nextdoor shows its "wait 3600 seconds" page. */
+  limitedAt?: number;
   openAfter?: number; // ms until launched
   failLaunches?: number; // launches that never open
   noJellyJar?: boolean;
@@ -203,6 +205,7 @@ function world(names: string[], behaviour: Record<string, Behaviour> = {}, capac
         profile: b.savedName ?? "",
         page: b.page ?? "ok",
         queue: b.queue ?? 0,
+        limited: b.limitedAt !== undefined && clock.now() >= b.limitedAt ? 3600 : 0,
         run: s.run && { key: s.run.key, phase, posts: 5, scanned: b.scanned ?? 40 },
       });
       if (reply.command === "start") {
@@ -240,6 +243,35 @@ function world(names: string[], behaviour: Record<string, Behaviour> = {}, capac
     restart: () => (self.runner = make()),
   });
 }
+
+describe("Nextdoor's limit", () => {
+  it("closes the profile at once, keeps the reason, and goes on with the others", async () => {
+    const w = world(["A", "B"], { A: { limitedAt: 0 } }, 1);
+    await w.pass(30 * MINUTE);
+    expect(w.items.map((i) => [i.state, i.problem, i.attempts])).toEqual([
+      ["skipped", "limited", 1],
+      ["done", null, 1],
+    ]);
+    expect(w.sim("A").runsStarted).toBe(0);
+    expect(w.run.status).toBe("running");
+  });
+
+  it("gives found posts a minute to be sent, then closes anyway", async () => {
+    const w = world(["A"], { A: { limitedAt: 0, queue: 4 } });
+    await w.pass(40_000);
+    expect(w.state("A")).toBe("sending");
+    await w.pass(3 * MINUTE);
+    expect(w.state("A")).toBe("skipped");
+  });
+
+  it("pauses the run after two limited profiles, and opens no more", async () => {
+    const w = world(["A", "B", "C"], { A: { limitedAt: 0 }, B: { limitedAt: 0 } }, 1);
+    await w.pass(20 * MINUTE);
+    expect(w.run.status).toBe("paused");
+    expect(w.alert).toMatch(/Nextdoor limited 2 profiles/);
+    expect(w.sim("C").launches).toBe(0);
+  });
+});
 
 describe("a normal run", () => {
   it("runs every profile once, within capacity, and closes them all", async () => {

@@ -16,12 +16,16 @@ const TIMES = {
   connect: 2.5 * MINUTE, // open, but JellyJar hasn't reported
   otherName: 1 * MINUTE, // before accepting a JellyJar that has another name saved
   begin: 3 * MINUTE, // connected, but the run hasn't started
-  run: 45 * MINUTE,
+  run: 75 * MINUTE,
+  lastPosts: 1 * MINUTE, // to send what a limited profile had found
   send: 5 * MINUTE,
   silent: 3 * MINUTE,
   help: 15 * MINUTE,
 };
 const FAILS_BEFORE_PAUSE = 3;
+/** This many profiles limited by Nextdoor within this time pause the run. */
+const LIMITS_BEFORE_PAUSE = 2;
+const LIMITS_WITHIN = 30 * MINUTE;
 const FINISHED = new Set(["done", "failed", "skipped", "cancelled"]);
 /** Problems of the Nextdoor page that a person fixes in the open profile. */
 const PAGE_PROBLEMS = { logged_out: "logged_out", verify: "verify" };
@@ -43,6 +47,7 @@ class Runner {
     this.events = [];
     this.pause = null;
     this.failsInARow = 0;
+    this.limits = []; // when Nextdoor limited a profile, lately
     this.incognitonStarts = 0;
     this.canary = null; // JellyJar version that must prove itself in one profile
     this.canaryMisses = 0;
@@ -141,12 +146,14 @@ class Runner {
     const id = run ? run.id : null;
     if (id !== (this.run ? this.run.id : null)) {
       this.capacity.reset();
+      this.limits = [];
       this.failsInARow = 0;
       this.incognitonStarts = 0;
     }
     // A pause made here stays until the CRM has heard of it.
     const status = run && this.pause && this.pause.run_id === id ? "paused" : run && run.status;
     if (run && status === "running" && this.run && this.run.status === "paused") {
+      this.limits = [];
       this.failsInARow = 0;
       this.incognitonStarts = 0;
     }
@@ -293,6 +300,7 @@ class Runner {
 
   /** Moves a profile along with what its JellyJar says. */
   follow(item, { report }) {
+    if (item.limitedAt || Number(report.limited) > 0) return this.limited(item, report);
     const problem = PAGE_PROBLEMS[report.page];
     if (item.state === "needs_help") {
       // Logged in again: no need to press anything in the CRM.
@@ -323,6 +331,30 @@ class Runner {
       this.set(item, { posts, progress: `${Number(report.queue) || 0} to send` });
       if (!Number(report.queue)) this.finish(item, "done");
     }
+  }
+
+  /**
+   * Nextdoor asks this profile to wait. It is closed and left out of the run;
+   * the CRM keeps it out of new runs until the wait is over.
+   */
+  limited(item, report) {
+    if (item.closingTo) return;
+    if (!item.limitedAt) {
+      const seconds = Math.ceil(Number(report.limited));
+      item.limitedAt = this.clock.now();
+      this.event(item, "limited by Nextdoor", `wait ${seconds} seconds`);
+      const problemDetail = String(seconds);
+      this.set(item, { state: "sending", problem: "limited", problemDetail, progress: null });
+      this.limits = this.limits.filter((at) => item.limitedAt - at < LIMITS_WITHIN);
+      this.limits.push(item.limitedAt);
+      if (this.limits.length >= LIMITS_BEFORE_PAUSE) {
+        this.limits = [];
+        this.pauseRun(
+          `Nextdoor limited ${LIMITS_BEFORE_PAUSE} profiles within 30 minutes. Wait at least an hour, then press Resume.`,
+        );
+      }
+    }
+    if (!Number(report.queue)) this.finish(item, "skipped");
   }
 
   /** Starts JellyJar's run once more; the second time a person is asked. */
@@ -372,7 +404,7 @@ class Runner {
     this.background(item, async () => {
       const closed = await closeProfile(this.inc, item.profileId, { clock: this.clock });
       this.event(item, closed.forced ? "closed by force" : "closed", closed.detail);
-      const failed = then === "failed";
+      const failed = then === "failed" || (then === "skipped" && !!item.limitedAt);
       this.set(item, {
         state: then,
         closingTo: null,
@@ -521,7 +553,10 @@ class Runner {
       return this.runAgain(item, "start_failed", run.error || "JellyJar did not start its run.");
     }
     if (item.state === "running" && waited > TIMES.run) {
-      return this.help(item, "run_too_long", "The run did not end within 45 minutes.");
+      return this.help(item, "run_too_long", "The run did not end within 75 minutes.");
+    }
+    if (item.limitedAt && now - item.limitedAt > TIMES.lastPosts) {
+      return this.finish(item, "skipped"); // JellyJar keeps unsent posts for next time
     }
     if (item.state === "sending" && waited > TIMES.send) {
       return this.help(item, "posts_not_sending", "Posts are still waiting to be sent to the CRM.");

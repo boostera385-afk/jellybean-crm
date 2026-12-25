@@ -48,6 +48,19 @@ export function useAutoRuns() {
   });
 }
 
+/** What Auto Run last saw of Nextdoor, by profile id. */
+export function useNextdoorStates() {
+  return useQuery({
+    queryKey: [...AUTO_RUN_QUERY_KEY, "nextdoor"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("nextdoor_state").select("*");
+      if (error) throw error;
+      return new Map(data.map((s) => [s.profile_id, s]));
+    },
+    refetchInterval: 30_000,
+  });
+}
+
 export type AutoRunWithItems = NonNullable<ReturnType<typeof useAutoRuns>["data"]>["runs"][number];
 export type HelpCommand = "retry" | "continue" | "skip";
 export type RunAction = "pause" | "resume" | "stop";

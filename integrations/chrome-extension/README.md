@@ -90,6 +90,16 @@ can't reach this PC. Without a proxy JellyJar also reports by itself to
 `http://127.0.0.1:27842/agent`. It also reports when Nextdoor shows a login page or a check.
 In a profile opened by hand it does nothing extra.
 
+**Nextdoor's limit (from 7.8.0).** When the page says "Throttled, wait 3600
+seconds", JellyJar stops, reports it, and refuses to start before the wait is
+over. There is 1 minute between two searches. The CRM leaves a profile out of
+new runs while it is limited, and for 4 hours after its last round
+(`supabase/migrations/20261225150000_nextdoor_state.sql`).
+
+**Logins.** People log in. A logged-out profile pops up in the CRM and stays
+marked on Browser Profiles until it works again. The CRM never stores Nextdoor
+passwords; a password saved in the profile's own browser can fill the form.
+
 ## Updating JellyJar in the Incogniton profiles
 
 A PC connected under **Browser Profiles → Auto Run** updates JellyJar by itself

@@ -4,6 +4,10 @@
 import { compareVersions, LATEST_JELLYJAR_VERSION } from "@/lib/extension-heartbeat";
 
 export const JELLYJAR_RELEASE_NOTES: Record<string, string[]> = {
+  "7.8.0": [
+    'Stops at once when Nextdoor says "Throttled, wait", and does not search again before the wait is over.',
+    "Pauses 1 minute between two searches, so a full round takes about 25 minutes.",
+  ],
   "7.7.0": [
     "Works with Auto Run: the Bridge opens the profile, and JellyJar starts by itself.",
     "Gets the profile name and Account area from the Bridge. Nobody has to pick them.",

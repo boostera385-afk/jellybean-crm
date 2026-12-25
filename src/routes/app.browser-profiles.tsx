@@ -42,6 +42,8 @@ import {
   Check,
   Settings2,
 } from "lucide-react";
+import { useNextdoorStates } from "@/hooks/use-auto-run";
+import { nextdoorNotice } from "@/lib/auto-run";
 import { AutoRunPanel } from "@/components/auto-run-panel";
 import { ExtensionSettingsDialog } from "@/components/extension-settings-dialog";
 import { ExtensionDownloadDialog } from "@/components/extension-download-dialog";
@@ -50,7 +52,7 @@ import { supabase } from "@/integrations/supabase/client";
 import type { Database, Json } from "@/integrations/supabase/types";
 import { cn } from "@/lib/utils";
 import { launchIncognitonProfile } from "@/lib/incogniton";
-import { pktDayKey, pktNextMidnight, pktTodayKey } from "@/lib/timezone";
+import { pktDayKey, pktNextMidnight, pktTodayKey, formatPKT } from "@/lib/timezone";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   accountKey,
@@ -325,6 +327,16 @@ function Inner() {
     staleTime: 60_000,
     refetchInterval: 5 * 60_000,
   });
+  const nextdoor = useNextdoorStates();
+  const noticeOf = (p: Profile) =>
+    nextdoorNotice(
+      nextdoor.data?.get(p.id),
+      Date.now(),
+      heartbeats.data?.get(accountKey(p.profile_name))?.last_capture_at,
+    );
+  const loginNeeded = (profiles.data ?? []).filter(
+    (p) => p.is_active !== false && noticeOf(p)?.kind === "login",
+  );
   const jellyJarOf = useMemo(() => {
     const now = new Date();
     const map = heartbeats.data;
@@ -755,6 +767,13 @@ function Inner() {
         </p>
       )}
 
+      {loginNeeded.length > 0 && (
+        <p role="status" className="rounded-md border border-warning px-3 py-2 text-sm">
+          <strong>Log in to Nextdoor in {loginNeeded.length} profile(s):</strong>{" "}
+          {loginNeeded.map((p) => p.profile_name).join(", ")}. Open each one, log in, then close it.
+        </p>
+      )}
+
       {profileView === "performance" ? (
         <ProfilePerformance todayKey={todayKey} />
       ) : profileView === "auto_run" ? (
@@ -883,7 +902,10 @@ function Inner() {
                         }
                       />
                     </td>
-                    <td className="font-medium">{p.profile_name}</td>
+                    <td className="font-medium">
+                      {p.profile_name}
+                      <NextdoorBadge notice={noticeOf(p)} />
+                    </td>
                     <td className="font-mono text-[11px] text-muted-foreground">
                       {p.incogniton_profile_id}
                     </td>
@@ -2753,5 +2775,16 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
       <Label className="block mb-1.5 text-[12px]">{label}</Label>
       {children}
     </div>
+  );
+}
+
+/** A login, a check or a wait this profile needs on Nextdoor, as Auto Run last saw it. */
+function NextdoorBadge({ notice }: { notice: ReturnType<typeof nextdoorNotice> }) {
+  if (!notice) return null;
+  return (
+    <span className="mt-0.5 block text-xs font-medium text-warning">
+      {notice.label}
+      {notice.until && ` until ${formatPKT(notice.until)}`}
+    </span>
   );
 }
