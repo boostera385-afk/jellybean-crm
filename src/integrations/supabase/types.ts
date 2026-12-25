@@ -969,6 +969,180 @@ export type Database = {
         }
         Relationships: []
       }
+      auto_run_events: {
+        Row: {
+          at: string
+          detail: string | null
+          id: number
+          item_id: string | null
+          kind: string
+          pc_id: string
+          run_id: string | null
+        }
+        Insert: {
+          at?: string
+          detail?: string | null
+          id?: number
+          item_id?: string | null
+          kind: string
+          pc_id: string
+          run_id?: string | null
+        }
+        Update: {
+          at?: string
+          detail?: string | null
+          id?: number
+          item_id?: string | null
+          kind?: string
+          pc_id?: string
+          run_id?: string | null
+        }
+        Relationships: []
+      }
+      auto_run_items: {
+        Row: {
+          account_area: string | null
+          attempts: number
+          command: string | null
+          finished_at: string | null
+          group_name: string | null
+          id: string
+          incogniton_profile_id: string
+          position: number
+          posts: number
+          problem: string | null
+          problem_detail: string | null
+          profile_id: string | null
+          profile_name: string
+          progress: string | null
+          run_id: string
+          started_at: string | null
+          state: string
+          updated_at: string
+        }
+        Insert: {
+          account_area?: string | null
+          attempts?: number
+          command?: string | null
+          finished_at?: string | null
+          group_name?: string | null
+          id?: string
+          incogniton_profile_id: string
+          position: number
+          posts?: number
+          problem?: string | null
+          problem_detail?: string | null
+          profile_id?: string | null
+          profile_name: string
+          progress?: string | null
+          run_id: string
+          started_at?: string | null
+          state?: string
+          updated_at?: string
+        }
+        Update: {
+          account_area?: string | null
+          attempts?: number
+          command?: string | null
+          finished_at?: string | null
+          group_name?: string | null
+          id?: string
+          incogniton_profile_id?: string
+          position?: number
+          posts?: number
+          problem?: string | null
+          problem_detail?: string | null
+          profile_id?: string | null
+          profile_name?: string
+          progress?: string | null
+          run_id?: string
+          started_at?: string | null
+          state?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      auto_runs: {
+        Row: {
+          alert: string | null
+          created_at: string
+          created_by: string | null
+          created_by_name: string | null
+          finished_at: string | null
+          id: string
+          pc_id: string
+          source: string
+          started_at: string | null
+          status: string
+        }
+        Insert: {
+          alert?: string | null
+          created_at?: string
+          created_by?: string | null
+          created_by_name?: string | null
+          finished_at?: string | null
+          id?: string
+          pc_id: string
+          source?: string
+          started_at?: string | null
+          status?: string
+        }
+        Update: {
+          alert?: string | null
+          created_at?: string
+          created_by?: string | null
+          created_by_name?: string | null
+          finished_at?: string | null
+          id?: string
+          pc_id?: string
+          source?: string
+          started_at?: string | null
+          status?: string
+        }
+        Relationships: []
+      }
+      bridge_pcs: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          daily_start: string | null
+          id: string
+          last_daily_on: string | null
+          last_seen_at: string | null
+          max_capacity: number
+          name: string
+          revoked_at: string | null
+          start_capacity: number
+          status: Json
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          daily_start?: string | null
+          id?: string
+          last_daily_on?: string | null
+          last_seen_at?: string | null
+          max_capacity?: number
+          name: string
+          revoked_at?: string | null
+          start_capacity?: number
+          status?: Json
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          daily_start?: string | null
+          id?: string
+          last_daily_on?: string | null
+          last_seen_at?: string | null
+          max_capacity?: number
+          name?: string
+          revoked_at?: string | null
+          start_capacity?: number
+          status?: Json
+        }
+        Relationships: []
+      }
       extension_unnamed_reports: {
         Row: {
           captures: number
@@ -2728,6 +2902,48 @@ export type Database = {
       }
       people_book_save: { Args: { p_entries: Json }; Returns: number }
       people_book_touch: { Args: { p_keys: string[] }; Returns: number }
+      bridge_key_valid: {
+        Args: { p_key: string }
+        Returns: boolean
+      }
+      bridge_pair: {
+        Args: { p_code: string; p_key: string }
+        Returns: Json
+      }
+      bridge_sync: {
+        Args: { p_key: string; p_report: Json }
+        Returns: Json
+      }
+      control_auto_run: {
+        Args: { p_action: string; p_run_id: string }
+        Returns: undefined
+      }
+      create_bridge_code: {
+        Args: { p_pc_name: string }
+        Returns: string
+      }
+      disconnect_bridge_pc: {
+        Args: { p_pc_id: string }
+        Returns: undefined
+      }
+      help_auto_run_item: {
+        Args: { p_command: string; p_item_id: string }
+        Returns: undefined
+      }
+      start_auto_run: {
+        Args: { p_pc_id: string; p_profile_ids: string[]; p_user_name: string }
+        Returns: Json
+      }
+      update_bridge_pc: {
+        Args: {
+          p_daily_start: string | null
+          p_max: number
+          p_name: string
+          p_pc_id: string
+          p_start: number
+        }
+        Returns: undefined
+      }
       record_unnamed_extension_report: {
         Args: { p_captures: number; p_version: string | null }
         Returns: undefined
