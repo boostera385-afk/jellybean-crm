@@ -15,6 +15,14 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **The same post is saved once**: two profiles that sent one post at the same
+  moment both got it saved (624 extra rows in 14 days). New rows use the post ID
+  as their unique key, so the database refuses the copy. A repost (same person,
+  area and text within 7 days) goes to Duplicate, and a different post by the
+  same customer stays a new lead. If a duplicate check fails, nothing is saved and
+  JellyJar sends again. See `docs/duplicate-handling.md`. _Risk:_ a problem with
+  the lookups delays new leads instead of letting copies in. _Verify:_ the query
+  at the end of that document returns 0 for new days.
 - **Nextdoor's limit is noticed** (JellyJar 7.8.0, Bridge 2.1.0, migration
   `20261225150000_nextdoor_state.sql`): on "Throttled, wait 3600 seconds"
   JellyJar stops, Auto Run closes the profile and shows until when it must stay

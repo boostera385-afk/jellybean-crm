@@ -30,9 +30,13 @@ function query(table: string) {
       calls.push({ table, op: "insert", args });
       return Promise.resolve({ data: null, error: null });
     },
+    order: () => builder,
+    range: () => builder,
+    gte: () => builder,
     upsert: (...args: unknown[]) => {
       calls.push({ table, op: "upsert", args });
-      return Promise.resolve({ data: null, error: null });
+      const saved = (args[0] as Array<{ row_key: string }>).map((r) => ({ row_key: r.row_key }));
+      return { select: () => Promise.resolve({ data: saved, error: null }) };
     },
     then: (resolve: (value: unknown) => void) => {
       const data =
@@ -106,7 +110,7 @@ describe("nextdoor leads webhook", () => {
     const upserts = calls.filter((c) => c.op === "upsert");
     expect(upserts).toHaveLength(1);
     const stored = upserts[0].args[0] as Array<{ row_key: string }>;
-    expect(stored.map((r) => r.row_key)).toEqual(["client-BBB"]);
+    expect(stored.map((r) => r.row_key)).toEqual(["post:BBB"]);
     expect(body.skippedIds).toContain("client-AAA");
     expect(body.acceptedIds).toEqual(["client-BBB"]);
   });
@@ -115,7 +119,7 @@ describe("nextdoor leads webhook", () => {
     const res = await post([row("CCC"), { ...row("CCC"), postId: "client-CCC-again" }]);
     const body = await res.json();
     const stored = calls.find((c) => c.op === "upsert")!.args[0] as Array<{ row_key: string }>;
-    expect(stored.map((r) => r.row_key)).toEqual(["client-CCC"]);
+    expect(stored.map((r) => r.row_key)).toEqual(["post:CCC"]);
     expect(body.skippedIds).toContain("client-CCC-again");
   });
 
