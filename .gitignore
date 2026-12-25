@@ -37,3 +37,4 @@ package-lock.json
 # Python bytecode from scripts/
 __pycache__/
 *.pyc
+dist-downloads
