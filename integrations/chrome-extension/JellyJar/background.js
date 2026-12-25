@@ -90,6 +90,7 @@ const SHEETS_RETRY_BASE_MS = 15000;
 const SHEETS_RATE_LIMIT_RETRY_MS = 60000;
 const SHEETS_RETRY_MAX_MS = 15 * 60 * 1000;
 const NEIGHBORHOOD_POST_LIMIT = 20;
+const SEARCH_GAP_MS = 60_000;
 const NEIGHBORHOOD_PROGRESS_POLL_MS = 1000;
 const NEIGHBORHOOD_INITIAL_WAIT_MS = 10000;
 const NEIGHBORHOOD_SECOND_WAIT_MS = 10000;
@@ -2109,8 +2110,16 @@ async function continueAutoCycle() {
       : segments.findIndex((s) => s.sourceMode === currentSource);
   const nextIndex = currentIndex + 1;
 
+  if (await stopWhenLimited()) return { ok: false, error: "nextdoor_limit" };
   if (nextIndex < segments.length) {
     await stopAllTabs();
+    // Search after search without a break is what Nextdoor limits.
+    if (autoState.phase !== "gap") {
+      const nextRunAt = Date.now() + SEARCH_GAP_MS;
+      await setAutoState({ phase: "gap", currentSegmentIndex: currentIndex, nextRunAt });
+      createAlarm(ALARM_AUTO_CYCLE, SEARCH_GAP_MS);
+      return { ok: true };
+    }
     await runCycleSegment(segments[nextIndex], config, nextIndex);
     return;
   }
@@ -2153,6 +2162,7 @@ async function continueAutoCycle() {
 }
 
 async function startAutoCycle(resetSession = false) {
+  if (await limitedSeconds()) return { ok: false, error: "nextdoor_limit" };
   const config = await getConfig();
   if (!hasActiveFilters(config)) {
     return { ok: false, error: "no_filters_enabled" };
@@ -2206,6 +2216,7 @@ async function stopAutoCycle() {
 }
 
 async function startManualRun(tabId) {
+  if (await limitedSeconds()) return { ok: false, error: "nextdoor_limit" };
   const config = await getConfig();
   if (!hasActiveFilters(config)) return { ok: false, error: "no_filters_enabled" };
   if (String(config.sourceMode || "").toLowerCase() === "neighborhood") {
@@ -2356,12 +2367,12 @@ async function continuePausedRunNow() {
   await storageSet({ [STATS_KEY]: stats });
   emitMessage({ type: "STATS_UPDATED", stats });
 
-  if (autoState.pausedFromPhase === "rest") {
+  if (["rest", "gap"].includes(autoState.pausedFromPhase)) {
     const restMs = Math.max(1000, remainingMs || Number(config.restMinutes || 0) * 60 * 1000);
     await setAutoState({
       running: true,
       paused: false,
-      phase: "rest",
+      phase: autoState.pausedFromPhase,
       nextRunAt: Date.now() + restMs,
       runDeadlineAt,
       error: "",
@@ -2464,19 +2475,20 @@ async function resumeSavedRun() {
     return { ok: true };
   }
 
-  if (autoState.phase === "rest") {
+  if (["rest", "gap"].includes(autoState.phase)) {
     const remainingMs = Math.max(0, Number(autoState.nextRunAt || 0) - Date.now());
     if (remainingMs > 0) {
       createAlarm(ALARM_AUTO_CYCLE, remainingMs);
       await setAutoState({
         running: true,
         mode: "auto",
-        phase: "rest",
+        phase: autoState.phase,
         nextRunAt: Date.now() + remainingMs,
         runDeadlineAt: Number(autoState.runDeadlineAt || 0),
       });
       return { ok: true };
     }
+    if (autoState.phase === "gap") return continueAutoCycle();
     return startAutoCycle(false);
   }
 

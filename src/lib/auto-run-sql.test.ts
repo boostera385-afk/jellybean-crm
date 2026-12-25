@@ -69,6 +69,7 @@ beforeAll(async () => {
   db = new PGlite();
   await db.exec(BASE);
   await db.exec(readFileSync("supabase/migrations/20261225120000_auto_run.sql", "utf8"));
+  await db.exec(readFileSync("supabase/migrations/20261225150000_nextdoor_state.sql", "utf8"));
 }, 30_000);
 afterAll(() => db?.close());
 beforeEach(async () => {
@@ -87,6 +88,79 @@ beforeEach(async () => {
       [profile(n), `inc-${n}`, `P${n}`, active, priority],
     );
   }
+});
+
+describe("Nextdoor's limit, rest and logins", () => {
+  const state = async (n: number) => {
+    await owner();
+    const { rows } = await db.query<{ page: string; wait: number | null }>(
+      `SELECT page, round(extract(epoch FROM limited_until - now()))::int AS wait
+         FROM public.nextdoor_state WHERE profile_id = $1`,
+      [profile(n)],
+    );
+    return rows[0];
+  };
+  const report = async (item: Record<string, unknown>) => {
+    const id = (await sync())!.run!.items[0].id;
+    await sync({ items: [{ id, ...item }] });
+  };
+
+  it("leaves a limited profile out until its wait is over", async () => {
+    const pc = await pair();
+    await start(pc.id, [profile(1)]);
+    await report({ state: "skipped", problem: "limited", problem_detail: "3600" });
+    expect(await state(1)).toEqual({ page: "limited", wait: 3600 });
+    expect(await start(pc.id, [profile(1), profile(2)])).toMatchObject({ added: 1, resting: 1 });
+    await owner();
+    await db.exec(`UPDATE public.nextdoor_state SET limited_until = now() - interval '1 second'`);
+    expect(await start(pc.id, [profile(1)])).toMatchObject({ added: 1, resting: 0 });
+  });
+
+  it("waits an hour when the wait is unreadable, and never more than a day", async () => {
+    const pc = await pair();
+    await start(pc.id, [profile(1), profile(2)]);
+    await report({ state: "skipped", problem: "limited", problem_detail: "soon" });
+    await report({ state: "skipped", problem: "limited", problem_detail: "999999" });
+    expect((await state(1)).wait).toBe(3600);
+    expect((await state(2)).wait).toBe(86400);
+  });
+
+  it("keeps 4 hours between two rounds, also in the daily run", async () => {
+    const pc = await pair();
+    await start(pc.id, [profile(2)]);
+    await report({ state: "running" });
+    await report({ state: "done" });
+    const again = await start(pc.id, [profile(2)]);
+    expect(again).toMatchObject({ run_id: null, added: 0, resting: 1 });
+    await owner();
+    await db.exec(`UPDATE public.bridge_pcs
+      SET daily_start = greatest((now() AT TIME ZONE 'Asia/Karachi')::time - interval '1 minute', '00:00')`);
+    expect((await sync())!.run!.items.map((i) => i.name)).toEqual(["P3", "P1"]);
+    await owner();
+    await db.exec(`UPDATE public.nextdoor_state SET last_round_at = now() - interval '4 hours'`);
+    expect(await start(pc.id, [profile(2)])).toMatchObject({ added: 1 });
+  });
+
+  it("remembers a needed login after the run, until the profile works again", async () => {
+    const pc = await pair();
+    await start(pc.id, [profile(1)]);
+    await report({ state: "failed", problem: "logged_out" });
+    expect((await state(1)).page).toBe("logged_out");
+    expect(await start(pc.id, [profile(1)])).toMatchObject({ added: 1 });
+    await report({ state: "running" });
+    expect((await state(1)).page).toBe("ok");
+  });
+
+  it("is read by the profile roles only, and written by nobody", async () => {
+    const pc = await pair();
+    await start(pc.id, [profile(1)]);
+    await report({ state: "running" });
+    await as(CS_USER);
+    expect((await db.query(`SELECT * FROM public.nextdoor_state`)).rows).toHaveLength(0);
+    await as(SCRAPER);
+    expect((await db.query(`SELECT * FROM public.nextdoor_state`)).rows).toHaveLength(1);
+    await expect(db.query(`DELETE FROM public.nextdoor_state`)).rejects.toThrow(/permission/);
+  });
 });
 
 describe("connecting a PC", () => {
@@ -144,7 +218,7 @@ describe("runs", () => {
     const other = await pair("Second PC", "key-2");
     await start(pc.id, [profile(1), profile(2)]);
     expect(await start(other.id, [profile(1), profile(3)])).toMatchObject({ added: 1 });
-    expect(await start(other.id, [profile(1)])).toEqual({ run_id: null, added: 0 });
+    expect(await start(other.id, [profile(1)])).toMatchObject({ run_id: null, added: 0 });
   });
 
   it("records progress and launches, then completes and moves to the next run", async () => {

@@ -23,6 +23,7 @@ type Tab = { id: number; url: string; title: string; status: string; active: boo
 type Report = {
   session: string;
   page: string;
+  limited: number;
   pageUrl: string;
   profile: string;
   queue: number;
@@ -37,6 +38,7 @@ function worker({ tabs = [] as Tab[], bridgeUp = true } = {}) {
     addListener: (fn: (...args: never[]) => unknown) => (listeners[name] = fn),
   });
   const reports: Report[] = [];
+  const page = { text: "" };
   const bridge = { reply: { command: "none" } as Record<string, unknown> };
   const area = (data: Record<string, unknown>) => ({
     get: (ask: string | Record<string, unknown>, cb?: (v: unknown) => void) => {
@@ -57,7 +59,7 @@ function worker({ tabs = [] as Tab[], bridgeUp = true } = {}) {
       onMessage: on("message"),
       onInstalled: on("installed"),
       onStartup: on("startup"),
-      getManifest: () => ({ version: "7.7.0" }),
+      getManifest: () => JSON.parse(read("manifest.json")),
       getURL: (name: string) => name,
       reload: () => {},
       sendMessage: (_: unknown, cb?: () => void) => cb?.(),
@@ -83,7 +85,7 @@ function worker({ tabs = [] as Tab[], bridgeUp = true } = {}) {
       onRemoved: on("removed"),
       onActivated: on("activated"),
     },
-    scripting: { executeScript: async () => [] },
+    scripting: { executeScript: async () => [{ result: page.text }] },
     alarms: {
       create: () => {},
       clear: (_: unknown, cb?: (v: boolean) => void) => (cb ? cb(true) : Promise.resolve(true)),
@@ -119,8 +121,10 @@ function worker({ tabs = [] as Tab[], bridgeUp = true } = {}) {
     store,
     tabs,
     bridge,
+    page,
     reports,
     alarm,
+    auto: () => store.nd_auto_cycle as Record<string, unknown>,
     listeners,
     wait,
     report: async () => {
@@ -155,6 +159,10 @@ describe("JellyJar in Auto Run", () => {
       run: { key: "item:1", phase: "running", progress: "1 of 2 · Search: doors" },
     });
     await w.alarm("nd_auto_cycle_alarm");
+    // A pause first, then the next search.
+    expect(w.auto()).toMatchObject({ phase: "gap" });
+    expect((await w.report()).run).toMatchObject({ progress: "1 of 2 · Search: doors" });
+    await w.alarm("nd_auto_cycle_alarm");
     expect((await w.report()).run).toMatchObject({
       phase: "running",
       progress: "2 of 2 · Search: paint",
@@ -163,6 +171,31 @@ describe("JellyJar in Auto Run", () => {
     expect((await w.report()).run).toMatchObject({ phase: "finished" });
     // The same key again starts nothing.
     expect((await w.report()).run).toMatchObject({ phase: "finished" });
+  });
+
+  it("stops at Nextdoor's limit and does not search again before the wait is over", async () => {
+    const w = worker();
+    w.bridge.reply = START;
+    await w.report();
+    w.page.text = "Throttled, wait 3600 seconds.";
+    const report = await w.report();
+    expect(report).toMatchObject({ page: "limited", run: { phase: "limited" } });
+    expect(report.limited).toBeGreaterThan(3500);
+    expect(w.auto()).toMatchObject({ running: false });
+    // Still waiting when the page itself is gone.
+    w.page.text = "";
+    w.bridge.reply = { ...START, key: "item:2" };
+    await w.report();
+    expect(await w.report()).toMatchObject({ page: "limited", run: { phase: "error" } });
+    expect(w.auto()).toMatchObject({ running: false });
+  });
+
+  it("does not take a post about waiting for the limit", async () => {
+    const w = worker();
+    w.bridge.reply = START;
+    await w.report();
+    w.page.text = "The plumber made me wait 3600 seconds!";
+    expect(await w.report()).toMatchObject({ page: "ok", limited: 0, run: { phase: "running" } });
   });
 
   it("replaces a wrong saved name and other run settings", async () => {

@@ -15,6 +15,14 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **Nextdoor's limit is noticed** (JellyJar 7.8.0, Bridge 2.1.0, migration
+  `20261225150000_nextdoor_state.sql`): on "Throttled, wait 3600 seconds"
+  JellyJar stops, Auto Run closes the profile and shows until when it must stay
+  closed, and new runs leave it out until then. Two limited profiles within 30
+  minutes pause the run. JellyJar pauses 1 minute between searches, and a
+  profile rests 4 hours between two rounds, also in the daily run.
+- **Logins stay visible**: a profile that Nextdoor logged out, or asks for a
+  check, is marked on Browser Profiles until it works again, also after the run.
 - **Auto Run in profiles with a proxy** (Bridge 2.0.1): Incogniton sends every
   request through the proxy, so JellyJar never reached the Bridge and the profile
   stayed at "Waiting for JellyJar". The Bridge now asks JellyJar itself, through

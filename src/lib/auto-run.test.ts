@@ -7,6 +7,8 @@ import {
   runAllOrder,
   runProgress,
   STATE_LABELS,
+  limitedUntil,
+  nextdoorNotice,
 } from "./auto-run";
 
 const T = Date.parse("2026-12-25T10:00:00Z");
@@ -41,7 +43,7 @@ describe("progress", () => {
       percent: 50,
       minutesLeft: 30,
     });
-    expect(runProgress([item("waiting")], 6).minutesLeft).toBe(13);
+    expect(runProgress([item("waiting")], 6).minutesLeft).toBe(26);
     expect(runProgress([], 6)).toMatchObject({ percent: 0, minutesLeft: 0 });
   });
 
@@ -91,4 +93,31 @@ it("knows a PC that stopped reporting, and explains every problem", () => {
   expect(problemOf(null)).toBeNull();
   expect(problemOf("new_code")?.fix).toBeTruthy();
   expect(STATE_LABELS.needs_help).toBe("Needs help");
+});
+
+describe("what a profile needs on Nextdoor", () => {
+  const now = Date.parse("2026-12-25T12:00:00Z");
+  const state = (page: string, limited_until: string | null = null) => ({
+    page,
+    limited_until,
+    updated_at: "2026-12-25T11:00:00Z",
+  });
+
+  it("shows a login until posts arrive again, and a limit until it ends", () => {
+    expect(nextdoorNotice(undefined, now)).toBeNull();
+    expect(nextdoorNotice(state("ok"), now)).toBeNull();
+    expect(nextdoorNotice(state("logged_out"), now)?.label).toBe("Login needed");
+    expect(nextdoorNotice(state("verify"), now)?.label).toBe("Check needed");
+    expect(nextdoorNotice(state("logged_out"), now, "2026-12-25T11:30:00Z")).toBeNull();
+    expect(nextdoorNotice(state("limited", "2026-12-25T12:30:00Z"), now)?.kind).toBe("limited");
+    expect(nextdoorNotice(state("limited", "2026-12-25T11:30:00Z"), now)).toBeNull();
+  });
+
+  it("says until when a limited profile stays closed", () => {
+    const item = { finished_at: "2026-12-25T12:00:00Z", updated_at: "2026-12-25T12:00:00Z" };
+    expect(limitedUntil({ ...item, problem: "limited", problem_detail: "3600" })).toBe(
+      "2026-12-25T13:00:00.000Z",
+    );
+    expect(limitedUntil({ ...item, problem: null, problem_detail: null })).toBeNull();
+  });
 });

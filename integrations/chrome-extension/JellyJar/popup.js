@@ -487,6 +487,10 @@ function getRunStateText() {
     return `Resting now. Next run resumes in ${formatDuration(remaining)}.`;
   }
 
+  if (autoState.phase === "gap") {
+    return `Short pause between searches. Next search in ${formatDuration(remaining)}.`;
+  }
+
   if (autoState.phase === "scroll") {
     if (sourceLabel) {
       return `${formatReason(sourceLabel)} phase active. Next switch in ${formatDuration(remaining)}.`;

@@ -1652,6 +1652,38 @@ export type Database = {
         }
         Relationships: []
       }
+      nextdoor_state: {
+        Row: {
+          last_round_at: string | null
+          limited_until: string | null
+          page: string
+          profile_id: string
+          updated_at: string
+        }
+        Insert: {
+          last_round_at?: string | null
+          limited_until?: string | null
+          page?: string
+          profile_id: string
+          updated_at?: string
+        }
+        Update: {
+          last_round_at?: string | null
+          limited_until?: string | null
+          page?: string
+          profile_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "nextdoor_state_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: true
+            referencedRelation: "incogniton_profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       people_book: {
         Row: {
           created_at: string

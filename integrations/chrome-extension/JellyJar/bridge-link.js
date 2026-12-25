@@ -14,6 +14,10 @@ const ALARM_BRIDGE = "nd_bridge_alarm";
 const BRIDGE_FAST_MS = 10_000;
 const BRIDGE_START_MS = 3 * 60_000;
 
+const LIMIT_KEY = "nd_limited_until";
+const LIMIT_TEXT = /throttled,?\s*(?:please\s*)?wait\s+(\d+)\s*seconds?|too many requests/i;
+const LIMIT_DEFAULT_S = 3600;
+
 let bridgeBusy = null;
 let bridgeTimer = null;
 let bridgeInstalling = Promise.resolve();
@@ -40,6 +44,50 @@ function nextdoorPageState(tab) {
   return "ok";
 }
 
+/** Seconds left of the wait Nextdoor asked for; 0 when there is none. */
+async function limitedSeconds() {
+  const { [LIMIT_KEY]: until = 0 } = await storageGet({ [LIMIT_KEY]: 0 });
+  return Math.max(0, Math.ceil((Number(until) - Date.now()) / 1000));
+}
+
+/** The wait on the page, in seconds. Such a page holds that one line and nothing else. */
+async function readLimit(tab) {
+  if (!tab || !tab.id) return 0;
+  try {
+    const reading = chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      injectImmediately: true,
+      func: () => {
+        const text = (document.body && document.body.innerText) || "";
+        return text.length < 300 ? text : "";
+      },
+    });
+    const late = new Promise((done) => setTimeout(done, 3_000, []));
+    const [frame] = await Promise.race([reading, late]);
+    const match = LIMIT_TEXT.exec((frame && frame.result) || "");
+    if (!match) return 0;
+    return Math.min(86_400, Math.max(60, Number(match[1]) || LIMIT_DEFAULT_S));
+  } catch {
+    return 0; // the page is loading or closed
+  }
+}
+
+/** Stops searching at once when Nextdoor limits this profile. Returns the seconds to wait. */
+async function stopWhenLimited() {
+  let left = await limitedSeconds();
+  if (!left) {
+    left = await readLimit((await queryPrimaryNextdoorTabs())[0]);
+    if (!left) return 0;
+    await storageSet({ [LIMIT_KEY]: Date.now() + left * 1000 });
+  }
+  const run = await getBridgeRun();
+  if (run && ["starting", "running"].includes(run.phase)) {
+    await storageSet({ [BRIDGE_RUN_KEY]: { ...run, phase: "limited" } });
+  }
+  if ((await getAutoState()).running) await stopAllRunsNow();
+  return left;
+}
+
 /** One id per opened browser: it is gone when the profile closes. */
 async function bridgeSession() {
   const area = chrome.storage.session;
@@ -64,6 +112,7 @@ async function finishBridgeRun() {
 }
 
 async function bridgeReport() {
+  const limited = await stopWhenLimited();
   const [config, autoState, queue, stats, tabs, session, saved] = await Promise.all([
     getConfig(),
     getAutoState(),
@@ -92,7 +141,8 @@ async function bridgeReport() {
     session,
     version: chrome.runtime.getManifest().version,
     profile: cleanTextValue(config.incogAccountName || ""),
-    page: nextdoorPageState(tab),
+    page: limited ? "limited" : nextdoorPageState(tab),
+    limited,
     // The page only, never what is in its address after the "?".
     pageUrl: tab ? String(tab.url || "").split(/[?#]/)[0] : "",
     queue: queue.length,
