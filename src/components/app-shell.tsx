@@ -25,6 +25,7 @@ import {
 
 import { CrmUpdatesNotifier } from "@/components/crm-updates-notifier";
 import { LeadReminderNotifier } from "@/components/lead-reminder-notifier";
+import { AutoRunAlerts } from "@/components/auto-run-alerts";
 import { CrispMessageNotifier } from "@/components/crisp-message-notifier";
 import { CrispVisitorAlerts } from "@/components/crisp-visitor-alerts";
 
@@ -511,6 +512,7 @@ export function AppShell({ auth, children }: { auth: AuthState; children: React.
       <LeadReminderNotifier />
       <CrispMessageNotifier />
       <CrispVisitorAlerts />
+      <AutoRunAlerts role={auth.primaryRole} />
     </div>
   );
 }

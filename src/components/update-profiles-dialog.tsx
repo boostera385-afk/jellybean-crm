@@ -33,9 +33,8 @@ import { checkStoredVersion } from "@/lib/jellyjar-releases";
 const SELF_RELOAD_VERSION = "7.6.0";
 
 const INSTALL_STEPS = [
-  "Download the Bridge and unzip it. If this PC already has one, replace the files in its folder.",
-  "Double-click install.bat in that folder.",
-  "Paste the JellyJar folder your profiles use. It is under Details → “Loaded from” on the JellyJar card at chrome://extensions. Press Enter on an empty line when done.",
+  "Download the Bridge, unzip it and double-click install.bat. It replaces an older Bridge.",
+  "It finds the JellyJar folder by itself. If it asks, paste the folder shown under Details → “Loaded from” on the JellyJar card at chrome://extensions.",
   "Come back here and press Check again.",
 ];
 

@@ -33,11 +33,34 @@ async function bridgeGet(path: string): Promise<Response> {
   }
 }
 
-export async function launchIncognitonProfile(profileId: string): Promise<void> {
-  const res = await bridgeGet(`/launch/${encodeURIComponent(profileId)}`);
-  if (!res.ok) {
-    const body = (await res.json().catch(() => ({}))) as { error?: string };
-    throw new Error(body.error ?? `Launch failed (HTTP ${res.status})`);
+const LAUNCH_PROBLEMS: Record<string, string> = {
+  already_open: "This profile is already open.",
+  incogniton_down: "Incogniton is not running on this PC. Open it, then try again.",
+  launch_failed: "Incogniton did not open this profile after 3 tries.",
+};
+
+/**
+ * Opens a profile and resolves once it is really open (Bridge 2.0.0 checks it,
+ * and tries up to 3 times). Bridge 1.x only passes the command on, so there
+ * `confirmed` is false.
+ */
+export async function launchIncognitonProfile(profileId: string): Promise<{ confirmed: boolean }> {
+  const res = await bridgeGet(`/open/${encodeURIComponent(profileId)}`);
+  if (res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { ok?: boolean; code?: string };
+    if (body.ok) return { confirmed: true };
+    throw new Error(LAUNCH_PROBLEMS[body.code ?? ""] ?? "The profile did not open.");
+  }
+  if (res.status !== 404) throw new Error(`Launch failed (HTTP ${res.status})`);
+
+  for (let attempt = 1; ; attempt++) {
+    const old = await bridgeGet(`/launch/${encodeURIComponent(profileId)}`);
+    if (old.ok) return { confirmed: false };
+    if (attempt === 3) {
+      const body = (await old.json().catch(() => ({}))) as { error?: string };
+      throw new Error(body.error ?? `Launch failed (HTTP ${old.status})`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1500));
   }
 }
 
@@ -136,6 +159,36 @@ export async function updateJellyJarFiles(
     throw new Error(body.error ?? `Update failed (HTTP ${res.status})`);
   }
   return body.results;
+}
+
+export type BridgePcInfo = { bridge: string; pc: { id: string; name: string } | null };
+
+async function readPc(res: Response): Promise<BridgePcInfo> {
+  const body = (await res.json().catch(() => ({}))) as Partial<BridgePcInfo> & { error?: string };
+  if (!res.ok || !body.bridge) throw new Error(body.error ?? `HTTP ${res.status}`);
+  return { bridge: body.bridge, pc: body.pc ?? null };
+}
+
+/** This PC's Bridge: "missing", "old" (before 2.0.0), or who it is connected as. */
+export async function getBridgePc(): Promise<BridgePcInfo | "missing" | "old"> {
+  let res: Response;
+  try {
+    res = await bridgeGet("/pc");
+  } catch {
+    return "missing";
+  }
+  return res.status === 404 ? "old" : readPc(res);
+}
+
+/** Connects this PC to the CRM with a code from create_bridge_code. */
+export async function connectBridgePc(code: string): Promise<BridgePcInfo> {
+  return readPc(
+    await fetch(`${BRIDGE_URL}/pc`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code }),
+    }),
+  );
 }
 
 // Not needed anymore (bridge handles it) but kept for compatibility

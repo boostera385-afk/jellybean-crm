@@ -15,6 +15,18 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Auto Run** (Browser Profiles): pick groups or profiles, or Run all, and one
+  click opens, runs, checks and closes them on a connected PC, as many at a time
+  as the PC can take. Problems are retried first, then pop up in the CRM with
+  Try again / I fixed it / Skip. Needs migration `20261225120000_auto_run.sql`,
+  Bridge 2.0.0 and JellyJar 7.7.0. _Risk:_ the Bridge downloads its own updates;
+  it takes them only from the CRM, checks a fingerprint and undoes a broken one.
+  _Verify:_ connect one PC, run one profile, then one group.
+- **Launch waits until the profile is open** (with Bridge 2.0.0), up to 3 tries,
+  so a group no longer opens faster than Incogniton can follow.
+- **Release downloads** workflow: builds the JellyJar and Bridge zips after a
+  merge and uploads them. Needs the repository secret
+  `SUPABASE_SERVICE_ROLE_KEY`; without it nothing is uploaded.
 - **JellyJar column** (Browser Profiles): profiles launched in the last 7 days
   without a report now show "Launched, no report" instead of "Not reporting". A
   yellow badge opens Update all profiles. Posts sent without a profile name are

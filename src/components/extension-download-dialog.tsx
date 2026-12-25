@@ -195,8 +195,8 @@ export function ExtensionDownloadDialog({
         <div className="text-sm">
           <h3 className="mb-1 font-medium">How to update with one click</h3>
           <p className="text-muted-foreground">
-            On a PC with Bridge 1.1.0, press <strong>Update all profiles</strong> on this page
-            instead of downloading. Profiles must already be on 7.6.0.
+            A PC connected under <strong>Auto Run</strong> updates JellyJar by itself. On other PCs
+            with the Bridge, press <strong>Update all profiles</strong> on this page.
           </p>
         </div>
 
