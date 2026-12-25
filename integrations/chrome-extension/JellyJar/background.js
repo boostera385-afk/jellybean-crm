@@ -11,6 +11,7 @@ importScripts(
   "apply-crm-config.js",
   "profile-match.js",
   "self-reload.js",
+  "bridge-link.js",
 );
 
 const DEFAULT_WEBHOOK_URL = "https://jellybean-crm.lovable.app/api/public/nextdoor-leads";
@@ -2096,6 +2097,7 @@ async function continueAutoCycle() {
   const runDeadlineAt = Number(autoState.runDeadlineAt || 0);
   if (runDeadlineAt && runDeadlineAt <= Date.now()) {
     await stopAutoCycle();
+    await finishBridgeRun();
     return;
   }
   const segments = getCycleSegments(config);
@@ -2118,6 +2120,7 @@ async function continueAutoCycle() {
     String(config.searchPlanMode || "rotation").toLowerCase() === "rotation";
   if (isSearchRotation) {
     await stopAutoCycle();
+    await finishBridgeRun();
     return { ok: true, completed: true };
   }
 
@@ -2528,6 +2531,10 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
       });
       return;
     }
+    if (alarm.name === ALARM_BRIDGE) {
+      await bridgeCheckin();
+      return;
+    }
     if (alarm.name === ALARM_SELF_RELOAD) {
       await reloadWhenFilesChanged();
       return;
@@ -2541,6 +2548,17 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
 });
 
 chrome.runtime.onInstalled.addListener(async () => {
+  let installed = () => {};
+  bridgeInstalling = new Promise((done) => (installed = done));
+  try {
+    await prepareAfterInstall();
+  } finally {
+    installed();
+    watchBridge();
+  }
+});
+
+async function prepareAfterInstall() {
   watchExtensionFiles();
   const config = await getConfig();
   await storageSet({
@@ -2569,10 +2587,11 @@ chrome.runtime.onInstalled.addListener(async () => {
     },
   });
   await stopAllRunsNow();
-});
+}
 
 chrome.runtime.onStartup.addListener(async () => {
   watchExtensionFiles();
+  watchBridge();
   const queue = await getSheetsQueue();
   if (queue.length) createAlarm(ALARM_SHEETS_FLUSH, FLUSH_INTERVAL_MS);
   await clearAlarm(ALARM_RESUME_JOBS);

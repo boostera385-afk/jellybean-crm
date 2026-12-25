@@ -4,6 +4,11 @@
 import { compareVersions, LATEST_JELLYJAR_VERSION } from "@/lib/extension-heartbeat";
 
 export const JELLYJAR_RELEASE_NOTES: Record<string, string[]> = {
+  "7.7.0": [
+    "Works with Auto Run: the Bridge opens the profile, and JellyJar starts by itself.",
+    "Gets the profile name and Account area from the Bridge. Nobody has to pick them.",
+    "Reports progress, a Nextdoor login or check, and when all posts are sent.",
+  ],
   "7.6.0": [
     "Fills in the Account area from Browser Profiles, and the profile name when it recognises the Nextdoor account.",
     "If it can't tell, pick the profile once from a list. No typing.",
