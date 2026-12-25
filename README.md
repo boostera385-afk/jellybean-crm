@@ -531,6 +531,7 @@ is mitigated in practice — but see [`docs/known-issues.md`](docs/known-issues.
 | [`docs/daily-tasks.md`](docs/daily-tasks.md)                           | **Start here** — daily routine for every role           |
 | [`CHANGELOG.md`](CHANGELOG.md)                                         | Changes grouped into review units, with risk and checks |
 | [`docs/architecture.md`](docs/architecture.md)                         | Request lifecycle, data layer, caching, realtime design |
+| [`docs/duplicate-handling.md`](docs/duplicate-handling.md)             | How repeated posts are caught, and how to check it      |
 | [`docs/backend-verification.md`](docs/backend-verification.md)         | Read-only production audit: schema, RLS, storage, auth  |
 | [`docs/known-issues.md`](docs/known-issues.md)                         | Open defects and inconsistencies, with severity         |
 | [`docs/database-io-optimization.md`](docs/database-io-optimization.md) | Database I/O audit and applied optimisations            |

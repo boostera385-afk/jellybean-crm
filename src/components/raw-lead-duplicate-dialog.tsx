@@ -98,6 +98,7 @@ function currentLeadLocation(row: CacheEntry): string {
 function labelForMatchType(match: string | null | undefined): string {
   if (match === "post_id") return "Post ID";
   if (match === "canonical_link") return "Canonical Link";
+  if (match === "repost") return "Same person, area and text (repost)";
   if (match === "details_all_four") return "Account + Area + Time + Text";
   return match || "—";
 }
