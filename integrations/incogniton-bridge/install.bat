@@ -29,7 +29,7 @@ if not defined NODE_EXE (
     pause
     exit /b 1
 )
-"%NODE_EXE%" -e "process.exit(Number(process.versions.node.split('.')[0]) >= 20 ? 0 : 1)"
+"%NODE_EXE%" -e "process.exit(Number(process.versions.node.split('.')[0]) >= 22 ? 0 : 1)"
 if errorlevel 1 (
     echo ERROR: Node.js on this PC is too old. Install the LTS version from https://nodejs.org,
     echo then run this again.

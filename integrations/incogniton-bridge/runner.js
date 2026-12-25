@@ -212,8 +212,11 @@ class Runner {
   }
 
   // ─── JellyJar ───────────────────────────────────────────────────────────
-  /** One report from a JellyJar on this PC, and what it should do. */
-  checkin(report) {
+  /**
+   * One report from a JellyJar on this PC, and what it should do. `profileId` is
+   * known when the Bridge asked for the report itself (browser.js).
+   */
+  checkin(report, profileId = null) {
     const now = this.clock.now();
     const id = String(report.session || "").slice(0, 80);
     if (!id) return { command: "none" };
@@ -224,7 +227,7 @@ class Runner {
       if (now - s.lastSeen > 60 * MINUTE) this.sessions.delete(other);
     }
 
-    const item = this.itemOf(session) || this.bind(session);
+    const item = this.itemOf(session) || this.bind(session, profileId);
     if (!item) return { command: "none" };
     const reply = { command: "none", profile: { name: item.name, area: item.area } };
     if (item.busy) return reply;
@@ -247,12 +250,16 @@ class Runner {
    * another profile's name saved, someone may have opened that profile by hand:
    * it is accepted only when no better one shows up.
    */
-  bind(session) {
+  bind(session, profileId) {
     const now = this.clock.now();
     const name = key(session.report.profile);
     const items = [...this.items.values()];
-    let item = items.find((i) => i.state === "opening" && i.openedAt && !i.session);
-    if (item) {
+    let item = profileId
+      ? items.find((i) => i.profileId === profileId && i.open && !i.closingTo)
+      : items.find((i) => i.state === "opening" && i.openedAt && !i.session);
+    if (profileId) {
+      if (!item) return null;
+    } else if (item) {
       if (session.firstSeen < item.launchedAt) return null;
       const other = name && name !== key(item.name);
       if (other && now - item.openedAt < TIMES.otherName) return null;

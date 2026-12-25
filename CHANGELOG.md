@@ -13,6 +13,13 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Auto Run in profiles with a proxy** (Bridge 2.0.1): Incogniton sends every
+  request through the proxy, so JellyJar never reached the Bridge and the profile
+  stayed at "Waiting for JellyJar". The Bridge now asks JellyJar itself, through
+  the profile's local debugging port. Connected PCs update by themselves.
+
 ### Added
 
 - **Auto Run** (Browser Profiles): pick groups or profiles, or Run all, and one

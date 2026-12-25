@@ -83,8 +83,11 @@ zip is released (below) and the PCs have updated. Reports are stored in `public.
 
 In a profile that the Bridge opened, JellyJar gets its profile name and Account
 area from the Bridge, starts by itself, runs the searches once, and reports its
-progress every 10 to 30 seconds to `http://127.0.0.1:27842/agent`
-(`bridge-link.js`). It also reports when Nextdoor shows a login page or a check.
+progress (`bridge-link.js`). The Bridge asks for it every 5 seconds through the
+local debugging port Incogniton opens for each profile
+(`integrations/incogniton-bridge/browser.js`), because a profile with a proxy
+can't reach this PC. Without a proxy JellyJar also reports by itself to
+`http://127.0.0.1:27842/agent`. It also reports when Nextdoor shows a login page or a check.
 In a profile opened by hand it does nothing extra.
 
 ## Updating JellyJar in the Incogniton profiles
