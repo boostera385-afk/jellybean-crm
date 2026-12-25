@@ -43,7 +43,8 @@ version is unchanged; older builds simply don't send it):
 The CRM records it per profile name in `public.extension_heartbeats`, and
 Browser Profiles shows which profiles run an old JellyJar. For a build without
 `client`, the profile name is taken from the rows' `incogAccount` and the
-version is unknown. Recording it never blocks the request.
+version is unknown. Posts that name no profile are counted per day and version
+in `public.extension_unnamed_reports`. Recording never blocks the request.
 
 ## Test Connection
 

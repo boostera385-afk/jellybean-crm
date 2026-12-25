@@ -15,6 +15,13 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **JellyJar column** (Browser Profiles): profiles launched in the last 7 days
+  without a report now show "Launched, no report" instead of "Not reporting". A
+  yellow badge opens Update all profiles. Posts sent without a profile name are
+  counted per version (`extension_unnamed_reports`) instead of being ignored.
+  Needs migration `20261225090000_extension_unnamed_reports.sql`; until it is
+  applied, only that count is missing.
+  - **Verify:** `bunx vitest run src/lib/extension-heartbeat.test.ts src/lib/extension-heartbeats-sql.test.ts`.
 - **Update all profiles** (Browser Profiles) and **Bridge 1.1.0**: one click
   replaces JellyJar's files on this PC. The Bridge source now lives in
   `integrations/incogniton-bridge/`. It takes updates only from the live CRM

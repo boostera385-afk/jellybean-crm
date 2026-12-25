@@ -58,6 +58,11 @@ beforeEach(async () => {
   );
   expect(files).toHaveLength(1);
   await exec(readFileSync(`supabase/migrations/${files[0]}`, "utf8"));
+  const unnamed = readdirSync("supabase/migrations").filter((f) =>
+    f.endsWith("_extension_unnamed_reports.sql"),
+  );
+  expect(unnamed).toHaveLength(1);
+  await exec(readFileSync(`supabase/migrations/${unnamed[0]}`, "utf8"));
   await exec(`INSERT INTO public.user_roles VALUES ('${ADMIN}','admin'), ('${CS_USER}','cs');`);
 });
 
@@ -119,6 +124,42 @@ describe("extension_heartbeats", () => {
     ).rejects.toThrow(/permission denied/);
     await exec(`SELECT set_config('request.jwt.claim.sub', '${CS_USER}', false)`);
     expect((await db.query(`SELECT * FROM public.extension_heartbeats`)).rows).toHaveLength(0);
+    await exec(`RESET ROLE`);
+  });
+});
+
+describe("extension_unnamed_reports", () => {
+  const report = (version: string | null, n: number) =>
+    db.query(`SELECT public.record_unnamed_extension_report($1, $2)`, [version, n]);
+  const counts = async () =>
+    (await db.query(`SELECT version, captures FROM public.extension_unnamed_reports ORDER BY 1`))
+      .rows;
+
+  it("adds up the posts per version and stores an unknown version as empty", async () => {
+    await report("7.6.0", 2);
+    await report(" 7.6.0 ", 3);
+    await report(null, 4);
+    await report("junk", 1);
+    await report("7.6.0", 0);
+    expect(await counts()).toEqual([
+      { version: "", captures: 5 },
+      { version: "7.6.0", captures: 5 },
+    ]);
+  });
+
+  it("is readable by Browser Profiles roles only and written only by the service role", async () => {
+    await exec(`SET ROLE service_role`);
+    await report("7.6.0", 1);
+    await exec(
+      `SET ROLE authenticated; SELECT set_config('request.jwt.claim.sub', '${ADMIN}', false)`,
+    );
+    expect(await counts()).toHaveLength(1);
+    await expect(report("7.6.0", 1)).rejects.toThrow(/permission denied/);
+    await expect(db.query(`DELETE FROM public.extension_unnamed_reports`)).rejects.toThrow(
+      /permission denied/,
+    );
+    await exec(`SELECT set_config('request.jwt.claim.sub', '${CS_USER}', false)`);
+    expect(await counts()).toHaveLength(0);
     await exec(`RESET ROLE`);
   });
 });

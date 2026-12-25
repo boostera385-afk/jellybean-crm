@@ -10,7 +10,7 @@ import { extractNextdoorPostId, canonicalizeLeadLink } from "./lead-link-canonic
 import { formatPhone } from "./crm-lite";
 import { extractPostPhone } from "./post-phone";
 import { cleanCapture } from "./capture-cleanup";
-import { heartbeatFromBody } from "./extension-heartbeat";
+import { heartbeatFromBody, unnamedReportFromBody } from "./extension-heartbeat";
 
 const SCHEMA_VERSION = "2026-04-08.nd.v1";
 
@@ -221,15 +221,21 @@ async function fillPhonesFromEarlierLeads(
 
 async function recordHeartbeat(body: Record<string, unknown>) {
   const heartbeat = heartbeatFromBody(body);
-  if (!heartbeat) return;
+  const unnamed = heartbeat ? null : unnamedReportFromBody(body);
+  if (!heartbeat && !unnamed) return;
   try {
     const supabaseAdmin = await loadSupabaseAdmin();
-    const { error } = await supabaseAdmin.rpc("record_extension_heartbeat", {
-      p_incog_account: heartbeat.incogAccount,
-      p_version: heartbeat.version,
-      p_account_area: heartbeat.accountArea,
-      p_captures: heartbeat.captures,
-    });
+    const { error } = heartbeat
+      ? await supabaseAdmin.rpc("record_extension_heartbeat", {
+          p_incog_account: heartbeat.incogAccount,
+          p_version: heartbeat.version,
+          p_account_area: heartbeat.accountArea,
+          p_captures: heartbeat.captures,
+        })
+      : await supabaseAdmin.rpc("record_unnamed_extension_report", {
+          p_version: unnamed!.version,
+          p_captures: unnamed!.captures,
+        });
     if (error) console.warn("[Nextdoor webhook] heartbeat not recorded:", error.message);
   } catch (error) {
     console.warn("[Nextdoor webhook] heartbeat not recorded:", errorReason(error));
