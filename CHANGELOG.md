@@ -41,6 +41,14 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   stayed at "Waiting for JellyJar". The Bridge now asks JellyJar itself, through
   the profile's local debugging port. Connected PCs update by themselves.
 
+### Changed
+
+- **Auto Run is easier to read**: one set of status colours (blue working, green
+  done, amber needs a person, red failed, grey waiting), number tiles, groups by
+  priority with Select all, and a bar that moves with every search. Run all asks
+  first. Table headings sit exactly above their values, in every table with this
+  style. The other Browser Profiles tabs use the same colours.
+
 ### Added
 
 - **Posted before** (Raw Leads): a label when maybe the same customer posted

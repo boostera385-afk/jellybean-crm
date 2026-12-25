@@ -132,13 +132,43 @@ export const pcStatus = (pc: Pick<BridgePc, "status">): PcStatus =>
     ? (pc.status as PcStatus)
     : {};
 
-type ProgressItem = Pick<AutoRunItem, "state" | "posts" | "started_at" | "finished_at">;
+type ProgressItem = Pick<AutoRunItem, "state" | "posts" | "started_at" | "finished_at"> & {
+  progress?: string | null;
+};
+
+/** How much of one profile is done, 0 to 1. "9 of 12 · Search: …" is in its 9th search. */
+export function itemShare(item: Pick<ProgressItem, "state" | "progress">): number {
+  if (isFinished(item.state)) return 1;
+  if (item.state === "sending") return 0.93;
+  if (item.state === "closing") return 0.97;
+  if (!["running", "needs_help"].includes(item.state)) return 0;
+  const [, now, total] = /^(\d+) of (\d+)/.exec(item.progress ?? "") ?? [];
+  if (!Number(total)) return 0;
+  return Math.min(0.9, (Math.max(0, Number(now) - 0.5) / Number(total)) * 0.9);
+}
+
+/**
+ * Minutes until everything is done with `atOnce` profiles side by side. Open
+ * profiles count for what is left of them; a waiting one takes the first free place.
+ */
+export function minutesFor(shares: number[], atOnce: number, each: number): number {
+  const places = new Array<number>(Math.max(1, Math.min(atOnce, shares.length))).fill(0);
+  for (const share of [...shares].sort((a, b) => b - a)) {
+    const next = places.indexOf(Math.min(...places));
+    places[next] += (1 - share) * each;
+  }
+  return Math.max(...places);
+}
+/** For a run that hasn't started. */
+export const estimateMinutes = (profiles: number, atOnce: number) =>
+  profiles ? minutesFor(new Array<number>(profiles).fill(0), atOnce, DEFAULT_MINUTES) : 0;
 
 /** Counts and the time left, from how long this run's profiles really take. */
 export function runProgress(items: ProgressItem[], atOnce: number) {
   const count = (states: string[]) => items.filter((i) => states.includes(i.state)).length;
   const finished = count(FINISHED);
-  const left = items.length - finished;
+  const open = items.filter((i) => !isFinished(i.state)).map(itemShare);
+  const share = items.length ? (finished + open.reduce((a, b) => a + b, 0)) / items.length : 0;
   const times = items
     .filter((i) => i.state === "done" && i.started_at && i.finished_at)
     .map((i) => (Date.parse(i.finished_at!) - Date.parse(i.started_at!)) / 60_000)
@@ -154,8 +184,9 @@ export function runProgress(items: ProgressItem[], atOnce: number) {
     needsHelp: count(["needs_help"]),
     active: count(["opening", "connected", "running", "sending", "closing"]),
     posts: items.reduce((sum, i) => sum + i.posts, 0),
-    percent: items.length ? Math.round((finished / items.length) * 100) : 0,
-    minutesLeft: left ? Math.ceil(left / Math.max(1, atOnce)) * each : 0,
+    // 100% only when every profile is really finished.
+    percent: open.length ? Math.min(99, Math.round(share * 100)) : items.length ? 100 : 0,
+    minutesLeft: open.length ? minutesFor(open, atOnce, each) : 0,
   };
 }
 

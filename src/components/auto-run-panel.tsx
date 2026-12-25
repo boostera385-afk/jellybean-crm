@@ -3,19 +3,37 @@
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  BellRing,
+  CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Clock,
   Download,
+  Globe,
   Loader2,
+  MessageSquare,
   Monitor,
   Pause,
   Play,
   PlayCircle,
   Settings2,
   Square,
+  Star,
+  type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 import { HelpButtons } from "@/components/auto-run-alerts";
+import { StatusChip, ToneBar } from "@/components/status-chip";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -28,7 +46,6 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Progress } from "@/components/ui/progress";
 import {
   Select,
   SelectContent,
@@ -47,9 +64,11 @@ import { supabase } from "@/integrations/supabase/client";
 import {
   aboutTime,
   AUTO_RUN_QUERY_KEY,
+  estimateMinutes,
   isActiveRun,
   isFinished,
   isOnline,
+  itemShare,
   limitedUntil,
   NEXTDOOR_REST_HOURS,
   pcStatus,
@@ -62,7 +81,9 @@ import {
   type BridgePc,
 } from "@/lib/auto-run";
 import { connectBridgePc, getBridgePc } from "@/lib/incogniton";
+import { RUN_LOOKS, STATE_LOOKS, TONE_CLASSES, UNKNOWN_LOOK, type Tone } from "@/lib/status-tones";
 import { formatPKT } from "@/lib/timezone";
+import { cn } from "@/lib/utils";
 
 export type AutoRunProfile = {
   id: string;
@@ -132,6 +153,9 @@ export function AutoRunPanel({
   );
 }
 
+/** Percent free. Below this the Bridge opens no further profile (runner.js). */
+const LOW_MEMORY = 15;
+
 // ─── PCs ─────────────────────────────────────────────────────────────────────
 
 function PcList({
@@ -152,37 +176,63 @@ function PcList({
       {pcs.map((pc) => {
         const status = pcStatus(pc);
         const online = isOnline(pc, now);
+        const open = online ? (status.open ?? 0) : 0;
+        const room = status.capacity ?? pc.start_capacity;
+        const lowMemory = online && status.memory !== undefined && status.memory < LOW_MEMORY;
         return (
-          <div key={pc.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-            <Monitor className={`h-4 w-4 ${online ? "text-success" : "text-muted-foreground"}`} />
-            <span className="font-medium">{pc.name}</span>
-            <span className={online ? "text-success" : "text-warning"}>
-              {online
-                ? "Online"
-                : pc.last_seen_at
-                  ? `Offline since ${formatPKT(pc.last_seen_at)}`
-                  : "Offline"}
-            </span>
-            <span className="text-xs text-muted-foreground">
-              {[
-                status.incogniton === false && "Incogniton is closed (starts by itself)",
-                `${pc.start_capacity} at once, up to ${pc.max_capacity}`,
-                pc.daily_start && `every day at ${pc.daily_start.slice(0, 5)}`,
-                status.jellyjar?.[0] ? `JellyJar v${status.jellyjar[0]}` : "JellyJar not found",
-                status.bridge && `Bridge v${status.bridge}`,
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-            </span>
-            {canManage && (
-              <Button
-                size="sm"
-                variant="ghost"
-                aria-label={`Settings of ${pc.name}`}
-                onClick={() => setEditing(pc)}
-              >
-                <Settings2 className="h-3.5 w-3.5" />
-              </Button>
+          <div key={pc.id} className="space-y-2 rounded-md border bg-background/40 p-3 text-sm">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <Monitor
+                className={cn("h-4 w-4", online ? "text-success" : "text-muted-foreground")}
+                aria-hidden
+              />
+              <span className="font-medium">{pc.name}</span>
+              <StatusChip tone={online ? "green" : "amber"}>
+                {online
+                  ? "Online"
+                  : pc.last_seen_at
+                    ? `Offline since ${formatPKT(pc.last_seen_at)}`
+                    : "Offline"}
+              </StatusChip>
+              <span className="text-xs text-muted-foreground">
+                {[
+                  status.incogniton === false && "Incogniton is closed (starts by itself)",
+                  pc.daily_start && `every day at ${pc.daily_start.slice(0, 5)}`,
+                  status.jellyjar?.[0] ? `JellyJar v${status.jellyjar[0]}` : "JellyJar not found",
+                  status.bridge && `Bridge v${status.bridge}`,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
+              {canManage && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="ml-auto"
+                  aria-label={`Settings of ${pc.name}`}
+                  onClick={() => setEditing(pc)}
+                >
+                  <Settings2 className="mr-1.5 h-3.5 w-3.5" /> Settings
+                </Button>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+              <ToneBar
+                className="w-40"
+                tone={lowMemory ? "amber" : "blue"}
+                value={(open / Math.max(1, room, open)) * 100}
+                label={`${open} of ${room} profiles open on ${pc.name}`}
+              />
+              <span className="tabular-nums">
+                {open} open · {pc.start_capacity} at once, up to {pc.max_capacity}
+                {online && status.memory !== undefined && ` · ${status.memory}% memory free`}
+              </span>
+            </div>
+            {lowMemory && (
+              <p className="text-xs text-amber-700 dark:text-amber-300">
+                Memory is low. New profiles wait until there is room. Close other programs, or set a
+                lower number in Settings.
+              </p>
             )}
           </div>
         );
@@ -390,6 +440,39 @@ function PcSettings({ pc, onClose }: { pc: BridgePc; onClose: () => void }) {
   );
 }
 
+type Section = {
+  priority: "first" | "second" | "other";
+  title: string;
+  icon: LucideIcon;
+  iconClass: string;
+  picked: string;
+};
+const SECTIONS: Section[] = [
+  {
+    priority: "first",
+    title: "1st Priority",
+    icon: Star,
+    iconClass: "fill-amber-400 text-amber-500",
+    picked: "border-amber-500/60 bg-amber-500/10",
+  },
+  {
+    priority: "second",
+    title: "2nd Priority",
+    icon: Star,
+    iconClass: "text-sky-500",
+    picked: "border-sky-500/60 bg-sky-500/10",
+  },
+  {
+    priority: "other",
+    title: "Other groups",
+    icon: Globe,
+    iconClass: "text-muted-foreground",
+    picked: "border-primary/60 bg-primary/10",
+  },
+];
+const sectionOf = (priority: string): Section["priority"] =>
+  priority === "first" || priority === "second" ? priority : "other";
+
 // ─── Start ───────────────────────────────────────────────────────────────────
 
 function StartRun({
@@ -412,18 +495,27 @@ function StartRun({
   const [busy, setBusy] = useState(false);
   const pc = pcs.find((p) => p.id === pcId) ?? pcs.find((p) => isOnline(p, now)) ?? pcs[0];
   const everyone = useMemo(() => runAllOrder(profiles), [profiles]);
-  const groups = useMemo(() => {
-    const sizes = new Map<string, number>();
+  const sections = useMemo(() => {
+    const groups = new Map<string, { size: number; priority: string }>();
+    // everyone starts with the 1st priority, so a mixed group shows under its highest.
     for (const p of everyone) {
-      if (p.group_name) sizes.set(p.group_name, (sizes.get(p.group_name) ?? 0) + 1);
+      if (!p.group_name) continue;
+      const group = groups.get(p.group_name) ?? { size: 0, priority: p.profile_priority };
+      groups.set(p.group_name, { ...group, size: group.size + 1 });
     }
-    return [...sizes].sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }));
+    const sorted = [...groups].sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }));
+    return SECTIONS.map((section) => ({
+      ...section,
+      groups: sorted.filter(([, g]) => sectionOf(g.priority) === section.priority),
+    })).filter((section) => section.groups.length);
   }, [everyone]);
   const picked = useMemo(
     () => pickedOrder(profiles, pickedGroups, selectedIds),
     [profiles, pickedGroups, selectedIds],
   );
   const singles = everyone.filter((p) => selectedIds.has(p.id)).length;
+  const [confirmingAll, setConfirmingAll] = useState(false);
+  const takes = (count: number) => aboutTime(estimateMinutes(count, pc.start_capacity));
 
   const start = async (list: AutoRunProfile[]) => {
     setBusy(true);
@@ -469,26 +561,58 @@ function StartRun({
           soon as there is room.
         </p>
       </div>
-      <div className="flex flex-wrap gap-2">
-        {groups.map(([name, size]) => (
-          <label
-            key={name}
-            className="flex cursor-pointer items-center gap-2 rounded-md border px-3 py-1.5 text-sm hover:bg-muted"
-          >
-            <Checkbox
-              checked={pickedGroups.includes(name)}
-              onCheckedChange={(on) =>
-                setPickedGroups((old) =>
-                  on === true ? [...old, name] : old.filter((g) => g !== name),
-                )
-              }
-            />
-            {name}
-            <span className="text-xs text-muted-foreground">{size}</span>
-          </label>
-        ))}
-        {!groups.length && <p className="text-sm text-muted-foreground">There are no groups.</p>}
-      </div>
+      {sections.map(({ priority, title, icon: Icon, iconClass, picked: pickedClass, groups }) => {
+        const names = groups.map(([name]) => name);
+        const all = names.every((name) => pickedGroups.includes(name));
+        return (
+          <fieldset key={priority} className="space-y-2">
+            <legend className="sr-only">{title}</legend>
+            <div className="flex items-center gap-2 text-xs font-semibold">
+              <Icon className={cn("h-3.5 w-3.5", iconClass)} aria-hidden />
+              {title}
+              <button
+                type="button"
+                className="font-normal text-muted-foreground underline-offset-2 hover:underline"
+                onClick={() =>
+                  setPickedGroups((old) => [
+                    ...old.filter((name) => !names.includes(name)),
+                    ...(all ? [] : names),
+                  ])
+                }
+              >
+                {all ? "Clear" : "Select all"}
+                <span className="sr-only"> {title}</span>
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {groups.map(([name, { size }]) => {
+                const on = pickedGroups.includes(name);
+                return (
+                  <label
+                    key={name}
+                    className={cn(
+                      "flex cursor-pointer items-center gap-2 rounded-md border px-3 py-1.5 text-sm transition-colors hover:bg-muted",
+                      on && pickedClass,
+                    )}
+                  >
+                    <Checkbox
+                      checked={on}
+                      onCheckedChange={(checked) =>
+                        setPickedGroups((old) =>
+                          checked === true ? [...old, name] : old.filter((g) => g !== name),
+                        )
+                      }
+                    />
+                    {name}
+                    <span className="text-xs text-muted-foreground">{size}</span>
+                  </label>
+                );
+              })}
+            </div>
+          </fieldset>
+        );
+      })}
+      {!sections.length && <p className="text-sm text-muted-foreground">There are no groups.</p>}
       <div className="flex flex-wrap items-center gap-2">
         {pcs.length > 1 && (
           <Select value={pc.id} onValueChange={setPcId}>
@@ -506,15 +630,20 @@ function StartRun({
         )}
         <Button disabled={busy || !picked.length} onClick={() => void start(picked)}>
           <PlayCircle className="mr-1.5 h-4 w-4" />
-          {picked.length ? `Start ${plural(picked.length, "profile")}` : "Start"}
+          {picked.length ? `Start ${plural(picked.length, "profile")}` : "Pick a group first"}
         </Button>
         <Button
           variant="outline"
           disabled={busy || !everyone.length}
-          onClick={() => void start(everyone)}
+          onClick={() => setConfirmingAll(true)}
         >
           Run all {everyone.length}
         </Button>
+        {picked.length > 0 && (
+          <span className="text-xs text-muted-foreground">
+            {plural(picked.length, "picked profile")}: {takes(picked.length)}
+          </span>
+        )}
         {singles > 0 && (
           <span className="text-xs text-muted-foreground">
             Includes {plural(singles, "ticked profile")}.{" "}
@@ -524,20 +653,50 @@ function StartRun({
           </span>
         )}
       </div>
+      <AlertDialog open={confirmingAll} onOpenChange={setConfirmingAll}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Run all {everyone.length} profiles?</AlertDialogTitle>
+            <AlertDialogDescription>
+              They run on {pc.name}, {pc.start_capacity} at once, 1st priority first. This takes{" "}
+              {takes(everyone.length)}. You can pause or stop it at any time.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void start(everyone)}>
+              Run all {everyone.length}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </section>
   );
 }
 
 // ─── Runs ────────────────────────────────────────────────────────────────────
 
-const STATE_COLORS: Record<string, string> = {
-  done: "text-success",
-  failed: "text-destructive",
-  needs_help: "text-warning font-medium",
-  waiting: "text-muted-foreground",
-  skipped: "text-muted-foreground",
-  cancelled: "text-muted-foreground",
-};
+function RunTile({
+  label,
+  value,
+  icon: Icon,
+  tone,
+}: {
+  label: string;
+  value: string | number;
+  icon: LucideIcon;
+  tone: Tone;
+}) {
+  return (
+    <div className={cn("rounded-md border px-3 py-2", TONE_CLASSES[tone])}>
+      <dt className="flex items-center gap-1.5 text-[11px] font-medium">
+        <Icon className="h-3.5 w-3.5" aria-hidden /> {label}
+      </dt>
+      <dd className="text-lg font-semibold tabular-nums">{value}</dd>
+    </div>
+  );
+}
+
 /** What needs eyes first: problems, then open profiles, waiting ones, finished ones. */
 const viewRank = (state: string) =>
   state === "needs_help" ? 0 : state === "waiting" ? 2 : isFinished(state) ? 3 : 1;
@@ -562,19 +721,18 @@ function RunCard({
     (a, b) => viewRank(a.state) - viewRank(b.state) || a.position - b.position,
   );
   const summary = [
-    `${p.finished} of ${p.total} finished`,
-    p.active && `${p.active} open`,
-    p.waiting && `${p.waiting} waiting`,
-    p.needsHelp && `${p.needsHelp} ${p.needsHelp === 1 ? "needs" : "need"} help`,
+    // The tiles of an active run already say the rest.
+    live ? `${p.percent}%` : `${p.finished} of ${p.total} finished`,
     p.failed && `${p.failed} failed`,
     p.skipped && `${p.skipped} skipped`,
-    plural(p.posts, "post"),
+    !live && plural(p.posts, "post"),
     live && run.status === "running" && p.minutesLeft > 0 && `${aboutTime(p.minutesLeft)} left`,
   ].filter(Boolean);
+  const look = RUN_LOOKS[run.status] ?? UNKNOWN_LOOK;
 
   return (
     <section className="rounded-lg border bg-card">
-      <div className="space-y-3 p-4">
+      <div className={live ? "space-y-3 p-4" : "px-4 py-2.5"}>
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
@@ -587,7 +745,10 @@ function RunCard({
             ) : (
               <ChevronRight className="h-4 w-4 shrink-0" />
             )}
-            <span className="text-sm font-semibold">{RUN_LABELS[run.status] ?? run.status}</span>
+            <StatusChip tone={look.tone} icon={look.icon} spin={look.spin}>
+              {RUN_LABELS[run.status] ?? run.status}
+            </StatusChip>
+            {!live && <span className="shrink-0 text-xs font-medium">{summary.join(" · ")}</span>}
             <span className="truncate text-xs text-muted-foreground">
               {[pc?.name ?? "Disconnected PC", run.created_by_name, formatPKT(run.created_at)]
                 .filter(Boolean)
@@ -625,8 +786,34 @@ function RunCard({
             </>
           )}
         </div>
-        <Progress value={p.percent} aria-label={`${p.percent}% finished`} />
-        <p className="text-xs text-muted-foreground">{summary.join(" · ")}</p>
+        {live && (
+          <>
+            <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+              <RunTile
+                label="Finished"
+                value={`${p.finished} of ${p.total}`}
+                icon={CheckCircle2}
+                tone="green"
+              />
+              <RunTile label="Open now" value={p.active} icon={Monitor} tone="blue" />
+              <RunTile label="Waiting" value={p.waiting} icon={Clock} tone="grey" />
+              <RunTile
+                label="Needs help"
+                value={p.needsHelp}
+                icon={BellRing}
+                tone={p.needsHelp ? "amber" : "grey"}
+              />
+              <RunTile label="Posts" value={p.posts} icon={MessageSquare} tone="grey" />
+            </dl>
+            <ToneBar
+              className="h-2"
+              value={p.percent}
+              tone={look.tone === "grey" ? "blue" : look.tone}
+              label="Progress of this run"
+            />
+            <p className="text-xs text-muted-foreground">{summary.join(" · ")}</p>
+          </>
+        )}
         {run.alert && (
           <p role="alert" className="text-sm text-warning">
             {run.alert}
@@ -659,12 +846,16 @@ function RunCard({
               {items.map((item) => {
                 const problem = problemOf(item.problem);
                 const until = limitedUntil(item);
+                const itemLook = STATE_LOOKS[item.state] ?? UNKNOWN_LOOK;
+                const share = itemShare(item);
                 return (
                   <tr key={item.id}>
                     <td className="font-medium">{item.profile_name}</td>
                     <td>{item.group_name ?? "—"}</td>
-                    <td className={STATE_COLORS[item.state]}>
-                      {STATE_LABELS[item.state] ?? item.state}
+                    <td className="whitespace-nowrap">
+                      <StatusChip tone={itemLook.tone} icon={itemLook.icon} spin={itemLook.spin}>
+                        {STATE_LABELS[item.state] ?? item.state}
+                      </StatusChip>
                       {item.attempts > 1 && (
                         <span className="text-xs text-muted-foreground">
                           {" "}
@@ -682,6 +873,14 @@ function RunCard({
                         </p>
                       ) : (
                         !isFinished(item.state) && item.progress
+                      )}
+                      {share > 0 && share < 1 && (
+                        <ToneBar
+                          className="max-w-xs"
+                          value={share * 100}
+                          tone={itemLook.tone}
+                          label={`Progress of ${item.profile_name}`}
+                        />
                       )}
                       {item.state === "needs_help" && (
                         <HelpButtons itemId={item.id} command={item.command} />

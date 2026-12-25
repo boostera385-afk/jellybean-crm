@@ -53,6 +53,8 @@ import type { Database, Json } from "@/integrations/supabase/types";
 import { cn } from "@/lib/utils";
 import { launchIncognitonProfile } from "@/lib/incogniton";
 import { pktDayKey, pktNextMidnight, pktTodayKey, formatPKT } from "@/lib/timezone";
+import { StatusChip } from "@/components/status-chip";
+import { TONE_CLASSES } from "@/lib/status-tones";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   accountKey,
@@ -933,16 +935,9 @@ function Inner() {
                           className="flex flex-col gap-0.5 text-left hover:opacity-80"
                           title="View last 5 launches"
                         >
-                          <span
-                            className={cn(
-                              "text-[10.5px] px-2 py-0.5 rounded-full border w-fit",
-                              status === "Launched recently"
-                                ? "bg-success/10 text-success border-success/30"
-                                : "bg-muted text-muted-foreground border-border",
-                            )}
-                          >
+                          <StatusChip tone={status === "Launched recently" ? "green" : "grey"}>
                             {status}
-                          </span>
+                          </StatusChip>
                           <span className="text-[11px] font-medium text-foreground pl-0.5">
                             {p.launched_by_name ?? p.launched_by_email ?? "Unknown"}
                           </span>
@@ -972,10 +967,7 @@ function Inner() {
                                 type="button"
                                 onClick={() => setUpdateProfilesOpen(true)}
                                 title="Update JellyJar in the profiles on this PC"
-                                className={cn(
-                                  badge,
-                                  "bg-amber-500/10 text-amber-700 border-amber-400/40 hover:bg-amber-500/20 dark:text-amber-300",
-                                )}
+                                className={cn(badge, TONE_CLASSES.amber, "hover:bg-amber-500/20")}
                               >
                                 {jj.label}
                               </button>
@@ -988,9 +980,7 @@ function Inner() {
                                 }
                                 className={cn(
                                   badge,
-                                  jj.status === "current"
-                                    ? "bg-success/10 text-success border-success/30"
-                                    : "bg-muted text-muted-foreground border-border",
+                                  jj.status === "current" ? TONE_CLASSES.green : TONE_CLASSES.grey,
                                   jj.status === "launched_silent" && "border-dashed",
                                 )}
                               >
@@ -1025,7 +1015,8 @@ function Inner() {
                             "h-8 text-[11px]",
                             p.profile_priority === "first" &&
                               "border-amber-400/60 bg-amber-500/10 text-amber-700 dark:text-amber-300",
-                            p.profile_priority === "second" && "bg-muted/70",
+                            p.profile_priority === "second" &&
+                              "border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300",
                           )}
                           aria-label={`Change priority for ${p.profile_name}`}
                         >
@@ -1045,9 +1036,7 @@ function Inner() {
                         onClick={() => toggleActive(p)}
                         className={cn(
                           "text-[11px] h-7 px-2",
-                          p.is_active
-                            ? "text-success border-success/30"
-                            : "text-muted-foreground border-border",
+                          p.is_active ? TONE_CLASSES.green : TONE_CLASSES.grey,
                         )}
                       >
                         {p.is_active ? "Active" : "Inactive"}
@@ -1512,7 +1501,11 @@ function PriorityBadge({ priority }: { priority: ProfilePriority }) {
     );
   }
   if (priority === "second") {
-    return <span className="rounded-full bg-muted px-2 py-1 text-[11px]">2nd Priority</span>;
+    return (
+      <span className="rounded-full bg-sky-500/10 px-2 py-1 text-[11px] font-medium text-sky-700 dark:text-sky-300">
+        2nd Priority
+      </span>
+    );
   }
   return <span className="text-[11px] text-muted-foreground">No priority</span>;
 }
@@ -2782,9 +2775,9 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 function NextdoorBadge({ notice }: { notice: ReturnType<typeof nextdoorNotice> }) {
   if (!notice) return null;
   return (
-    <span className="mt-0.5 block text-xs font-medium text-warning">
+    <StatusChip tone={notice.kind === "login" ? "amber" : "grey"} className="mt-1">
       {notice.label}
       {notice.until && ` until ${formatPKT(notice.until)}`}
-    </span>
+    </StatusChip>
   );
 }

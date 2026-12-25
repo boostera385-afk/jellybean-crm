@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   aboutTime,
+  estimateMinutes,
   isOnline,
+  itemShare,
   pickedOrder,
   problemOf,
   runAllOrder,
@@ -45,6 +47,22 @@ describe("progress", () => {
     });
     expect(runProgress([item("waiting")], 6).minutesLeft).toBe(26);
     expect(runProgress([], 6)).toMatchObject({ percent: 0, minutesLeft: 0 });
+  });
+
+  it("moves with every search, and is full only when all profiles are finished", () => {
+    const running = { ...item("running"), progress: "9 of 12 · Search: Furniture assembly" };
+    expect(runProgress([running], 6).percent).toBe(64);
+    expect(runProgress([running], 6).minutesLeft).toBeCloseTo(9.4, 1);
+    expect(runProgress([{ ...item("closing"), progress: null }], 6).percent).toBe(97);
+    expect(itemShare({ state: "running", progress: "Waiting for JellyJar" })).toBe(0);
+    expect(itemShare({ state: "waiting", progress: null })).toBe(0);
+    expect(runProgress([item("done", 10), item("skipped")], 6).percent).toBe(100);
+  });
+
+  it("estimates a run before it starts", () => {
+    expect(estimateMinutes(0, 6)).toBe(0);
+    expect(estimateMinutes(6, 6)).toBe(26);
+    expect(estimateMinutes(7, 6)).toBe(52);
   });
 
   it("writes times people read easily", () => {
