@@ -969,6 +969,60 @@ export type Database = {
         }
         Relationships: []
       }
+      auto_cycles: {
+        Row: {
+          alert: string | null
+          created_at: string
+          created_by: string | null
+          created_by_name: string | null
+          days_off: number[]
+          end_time: string
+          id: string
+          next_at: string | null
+          pc_id: string
+          repeat: boolean
+          run_id: string | null
+          start_time: string
+          status: string
+          steps: Json
+          updated_at: string
+        }
+        Insert: {
+          alert?: string | null
+          created_at?: string
+          created_by?: string | null
+          created_by_name?: string | null
+          days_off?: number[]
+          end_time?: string
+          id?: string
+          next_at?: string | null
+          pc_id: string
+          repeat?: boolean
+          run_id?: string | null
+          start_time?: string
+          status?: string
+          steps: Json
+          updated_at?: string
+        }
+        Update: {
+          alert?: string | null
+          created_at?: string
+          created_by?: string | null
+          created_by_name?: string | null
+          days_off?: number[]
+          end_time?: string
+          id?: string
+          next_at?: string | null
+          pc_id?: string
+          repeat?: boolean
+          run_id?: string | null
+          start_time?: string
+          status?: string
+          steps?: Json
+          updated_at?: string
+        }
+        Relationships: []
+      }
       auto_run_events: {
         Row: {
           at: string
@@ -1068,36 +1122,45 @@ export type Database = {
           created_at: string
           created_by: string | null
           created_by_name: string | null
+          cycle_id: string | null
           finished_at: string | null
           id: string
+          label: string | null
           pc_id: string
           source: string
           started_at: string | null
           status: string
+          step_key: string | null
         }
         Insert: {
           alert?: string | null
           created_at?: string
           created_by?: string | null
           created_by_name?: string | null
+          cycle_id?: string | null
           finished_at?: string | null
           id?: string
+          label?: string | null
           pc_id: string
           source?: string
           started_at?: string | null
           status?: string
+          step_key?: string | null
         }
         Update: {
           alert?: string | null
           created_at?: string
           created_by?: string | null
           created_by_name?: string | null
+          cycle_id?: string | null
           finished_at?: string | null
           id?: string
+          label?: string | null
           pc_id?: string
           source?: string
           started_at?: string | null
           status?: string
+          step_key?: string | null
         }
         Relationships: []
       }
@@ -2946,6 +3009,10 @@ export type Database = {
         Args: { p_key: string; p_report: Json }
         Returns: Json
       }
+      control_auto_cycle: {
+        Args: { p_action: string; p_cycle_id: string }
+        Returns: undefined
+      }
       control_auto_run: {
         Args: { p_action: string; p_run_id: string }
         Returns: undefined
@@ -2961,6 +3028,18 @@ export type Database = {
       help_auto_run_item: {
         Args: { p_command: string; p_item_id: string }
         Returns: undefined
+      }
+      save_auto_cycle: {
+        Args: {
+          p_days_off: number[]
+          p_end: string
+          p_pc_id: string
+          p_repeat: boolean
+          p_start: string
+          p_steps: Json
+          p_user_name: string
+        }
+        Returns: string
       }
       start_auto_run: {
         Args: { p_pc_id: string; p_profile_ids: string[]; p_user_name: string }

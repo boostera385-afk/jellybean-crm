@@ -19,7 +19,7 @@ FROM THEN ON THE BRIDGE
 - starts with Windows, without a window, and restarts itself after a crash
 - starts Incogniton when it is needed
 - keeps itself and JellyJar up to date, while no profile of a run is open
-- keeps the PC awake during a run
+- keeps the PC awake during a run, and during the working hours of its plan
 JellyJar must be loaded once in every profile. The Bridge can't do that part.
 
 TO REMOVE

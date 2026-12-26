@@ -52,6 +52,7 @@ class Runner {
     this.canary = null; // JellyJar version that must prove itself in one profile
     this.canaryMisses = 0;
     this.hold = false; // an update is being installed
+    this.awake = false; // a plan is on: the PC must not sleep between two groups
     this.ticking = false;
     this.restore();
   }
@@ -141,8 +142,10 @@ class Runner {
   }
 
   /** The CRM's answer: the run to work on (or null), its open profiles and commands. */
-  receive({ pc, run }) {
+  receive({ pc, run, awake, notice }) {
     if (pc) this.pc = pc;
+    this.awake = !!awake;
+    if (notice) this.system.notify(String(notice.title), String(notice.text));
     const id = run ? run.id : null;
     if (id !== (this.run ? this.run.id : null)) {
       this.capacity.reset();
@@ -509,7 +512,7 @@ class Runner {
         if (!item.busy && !FINISHED.has(item.state)) await this.step(item);
       }
       this.openNext();
-      this.system.keepAwake(!!this.run && this.run.status !== "paused");
+      this.system.keepAwake(this.run ? this.run.status !== "paused" : this.awake);
     } finally {
       this.ticking = false;
     }
