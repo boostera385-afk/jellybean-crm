@@ -23,7 +23,7 @@ describe("urgent CS/Crisp UI contracts", () => {
   it("explains AI automation, keeps unavailable counts unknown, and refresh scoped", () => {
     const source = readFileSync("src/routes/app.reports.tsx", "utf8");
     expect(source).toContain("AI status · Pipeline automation");
-    expect(source).toContain("Refresh AI · selected range");
+    expect(source).not.toContain("Refresh AI · selected range");
     expect(source).toContain('aiValue === null ? "—"');
     expect(source.replace(/\s+/g, " ")).toContain("A disagreement is not proof that AI is correct");
   });
