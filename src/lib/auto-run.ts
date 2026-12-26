@@ -2,11 +2,13 @@
 // by the Bridge (integrations/incogniton-bridge/runner.js); the rules for
 // starting and changing runs are in the auto_run migration.
 import type { Database } from "@/integrations/supabase/types";
+import { pktDayKey, pktParts } from "@/lib/timezone";
 
 type Tables = Database["public"]["Tables"];
 export type BridgePc = Tables["bridge_pcs"]["Row"];
 export type AutoRun = Tables["auto_runs"]["Row"];
 export type AutoRunItem = Tables["auto_run_items"]["Row"];
+export type AutoCycle = Tables["auto_cycles"]["Row"];
 export type NextdoorState = Tables["nextdoor_state"]["Row"];
 
 export const AUTO_RUN_QUERY_KEY = ["auto_run"] as const;
@@ -226,4 +228,73 @@ export function pickedOrder<T extends Runnable>(profiles: T[], groups: string[],
     ...runAllOrder(profiles.filter((p) => ids.has(p.id))),
   ];
   return [...new Map(picked.map((p) => [p.id, p])).values()];
+}
+
+// ─── Plans ───────────────────────────────────────────────────────────────────
+// Which group is next is decided in the auto_cycles migration, not here.
+
+export const PLAN_DEFAULTS = { start: "12:00", end: "22:00", daysOff: [0] };
+export const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+/** A PC that restarts is back within this time. */
+const PLAN_OFFLINE_MS = 5 * 60_000;
+
+export type PlanStep = { key: string; name: string; group?: string; profiles?: string[] };
+export const planSteps = (cycle: Pick<AutoCycle, "steps">) =>
+  (Array.isArray(cycle.steps) ? cycle.steps : []) as unknown as PlanStep[];
+
+export const groupStep = (group: string): PlanStep => ({ key: `g:${group}`, name: group, group });
+export function profilesStep(ids: string[], name: string): PlanStep {
+  const profiles = [...ids].sort();
+  return { key: `p:${profiles.join()}`, name, profiles };
+}
+export const addSteps = (steps: PlanStep[], more: PlanStep[]) => [
+  ...new Map([...steps, ...more].map((s) => [s.key, s])).values(),
+];
+/** The list with one step moved up (-1) or down (1). */
+export function moveStep(steps: PlanStep[], index: number, by: -1 | 1): PlanStep[] {
+  const to = index + by;
+  if (to < 0 || to >= steps.length) return steps;
+  const next = [...steps];
+  [next[index], next[to]] = [next[to], next[index]];
+  return next;
+}
+
+type Hours = Pick<AutoCycle, "start_time" | "end_time" | "days_off">;
+/** Is it a working hour of this plan now, in Pakistan? */
+export function inShift(cycle: Hours, now: number): boolean {
+  const p = pktParts(new Date(now));
+  const time = [p.hour, p.minute].map((n) => String(n).padStart(2, "0")).join(":");
+  const weekday = new Date(Date.UTC(p.year, p.month - 1, p.day)).getUTCDay();
+  return (
+    !cycle.days_off.includes(weekday) &&
+    time >= cycle.start_time.slice(0, 5) &&
+    time < cycle.end_time.slice(0, 5)
+  );
+}
+/** A plan should be working now, but its PC does not answer. */
+export const planIsOffline = (
+  cycle: Hours & Pick<AutoCycle, "status">,
+  pc: Pick<BridgePc, "last_seen_at">,
+  now: number,
+) =>
+  cycle.status === "active" &&
+  inShift(cycle, now) &&
+  (!pc.last_seen_at || now - Date.parse(pc.last_seen_at) > PLAN_OFFLINE_MS);
+
+/** How often each step ran today (Pakistan time), and which one runs now. */
+export function planToday(
+  runs: Pick<AutoRun, "step_key" | "created_at" | "status">[],
+  now: number,
+): { times: Map<string, number>; current: string | null } {
+  const today = pktDayKey(new Date(now));
+  const times = new Map<string, number>();
+  let current: string | null = null;
+  for (const run of runs) {
+    if (!run.step_key) continue;
+    if (isActiveRun(run)) current = run.step_key;
+    else if (run.status === "completed" && pktDayKey(run.created_at) === today) {
+      times.set(run.step_key, (times.get(run.step_key) ?? 0) + 1);
+    }
+  }
+  return { times, current };
 }

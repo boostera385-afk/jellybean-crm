@@ -54,6 +54,36 @@ export function useAutoRuns() {
   });
 }
 
+/** The plan of each PC, or its last stopped one, with the runs of the last day. */
+export function useAutoCycles() {
+  return useQuery({
+    queryKey: [...AUTO_RUN_QUERY_KEY, "cycles"],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("auto_cycles")
+        .select("*")
+        .order("updated_at", { ascending: false })
+        .limit(20);
+      if (error) throw error;
+      const live = data.filter((c) => c.status !== "stopped");
+      if (!live.length) return { cycles: data, runs: [] };
+      const since = new Date(Date.now() - 86_400_000).toISOString();
+      const runs = await supabase
+        .from("auto_runs")
+        .select("cycle_id, step_key, created_at, status")
+        .in(
+          "cycle_id",
+          live.map((c) => c.id),
+        )
+        .gte("created_at", since)
+        .order("created_at");
+      if (runs.error) throw runs.error;
+      return { cycles: data, runs: runs.data };
+    },
+    refetchInterval: 15_000,
+  });
+}
+
 /** What Auto Run last saw of Nextdoor, by profile id. */
 export function useNextdoorStates() {
   return useQuery({
@@ -130,6 +160,8 @@ export function useAutoRunActions() {
     busy,
     help: (itemId: string, command: HelpCommand) =>
       call(() => supabase.rpc("help_auto_run_item", { p_item_id: itemId, p_command: command })),
+    controlPlan: (cycleId: string, action: RunAction) =>
+      call(() => supabase.rpc("control_auto_cycle", { p_cycle_id: cycleId, p_action: action })),
     control: (runId: string, action: RunAction) =>
       call(() => supabase.rpc("control_auto_run", { p_run_id: runId, p_action: action })),
   };

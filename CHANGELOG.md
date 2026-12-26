@@ -13,6 +13,18 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **Auto Run plans** (migration `20261226080000_auto_cycles.sql`, Bridge 2.2.0):
+  pick groups or profiles, their order and a PC, and they run one after the other
+  by themselves, in a cycle or once a day. Default: 12:00 to 22:00 Pakistan time,
+  Sunday off. The 4 hour rest stays. A failed profile never stops the plan; a
+  group where nobody worked pauses it. Popups and Windows messages tell when a
+  group had failures, the plan is paused or its PC is offline. A profile that
+  needs a login is left out until the next day. While a PC has a plan, its daily
+  run is off. _Risk:_ the plan opens real profiles without a person; Pause or
+  Stop ends that. _Verify:_ plan two small groups and watch one round.
+
 ### Changed
 
 - **Shorter first replies for CS** (composer v3.13, `cs-compose-lead`): the

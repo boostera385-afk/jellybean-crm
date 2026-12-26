@@ -553,6 +553,32 @@ describe("Incogniton's answers", () => {
   });
 });
 
+describe("a plan", () => {
+  it("keeps the PC awake between two groups, and passes on its news", async () => {
+    const awake: boolean[] = [];
+    const notes: string[] = [];
+    const runner = new Runner({
+      inc: {},
+      clock: virtualClock(),
+      system: {
+        load: () => ({ memory: 0.6, cpu: 0.3 }),
+        keepAwake: (on: boolean) => awake.push(on),
+        notify: (title: string, text: string) => notes.push(`${title}: ${text}`),
+      },
+      store: { load: () => null, save: () => {} },
+    });
+    const notice = { title: "A is finished", text: "6 done" };
+    runner.receive({ run: null, awake: true, notice });
+    await runner.tick();
+    runner.receive({ run: null, awake: false, notice: null });
+    await runner.tick();
+    runner.receive({ run: null }); // a CRM without plans
+    await runner.tick();
+    expect(awake).toEqual([true, false, false]);
+    expect(notes).toEqual(["A is finished: 6 done"]);
+  });
+});
+
 describe("finding JellyJar", () => {
   const home = mkdtempSync(join(tmpdir(), "discover-"));
   afterAll(() => rmSync(home, { recursive: true, force: true }));

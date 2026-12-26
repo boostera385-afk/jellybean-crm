@@ -7,10 +7,12 @@ import { Button } from "@/components/ui/button";
 import type { AppRole } from "@/hooks/use-auth";
 import { useAutoRunActions } from "@/hooks/use-auto-run";
 import { supabase } from "@/integrations/supabase/client";
-import { AUTO_RUN_QUERY_KEY, problemOf } from "@/lib/auto-run";
+import { AUTO_RUN_QUERY_KEY, planIsOffline, problemOf } from "@/lib/auto-run";
 
 const ROLES: AppRole[] = ["admin", "sub_admin", "scraping", "acc_handler", "maturing"];
 const SHOWN = 3;
+/** A finished group with failures is news for this long. */
+const NEWS_MS = 30 * 60_000;
 
 function playHelpSound() {
   try {
@@ -65,7 +67,8 @@ export function AutoRunAlerts({ role }: { role: AppRole | null }) {
     // Also while the CRM is behind another window: that is when the sound matters.
     refetchIntervalInBackground: true,
     queryFn: async () => {
-      const [items, runs] = await Promise.all([
+      const since = new Date(Date.now() - NEWS_MS).toISOString();
+      const [items, runs, finished, plans, pcs] = await Promise.all([
         supabase
           .from("auto_run_items")
           .select("id, profile_name, problem, command, attempts")
@@ -78,10 +81,44 @@ export function AutoRunAlerts({ role }: { role: AppRole | null }) {
           .eq("status", "paused")
           .not("alert", "is", null)
           .limit(5),
+        supabase
+          .from("auto_runs")
+          .select("id, label, alert")
+          .eq("source", "cycle")
+          .eq("status", "completed")
+          .not("alert", "is", null)
+          .gte("finished_at", since)
+          .order("finished_at", { ascending: false })
+          .limit(5),
+        supabase
+          .from("auto_cycles")
+          .select("id, pc_id, status, alert, start_time, end_time, days_off")
+          .neq("status", "stopped"),
+        supabase.from("bridge_pcs").select("id, name, last_seen_at").is("revoked_at", null),
       ]);
       if (items.error) throw items.error;
       if (runs.error) throw runs.error;
+      // Plans are extra: when they can't be read, profiles that need help still show.
+      const pcOf = new Map((pcs.data ?? []).map((pc) => [pc.id, pc]));
+      const planAlerts = (plans.data ?? []).flatMap((plan) => {
+        const pc = pcOf.get(plan.pc_id);
+        if (!pc) return [];
+        if (plan.status === "paused" && plan.alert) {
+          const title = `The plan on ${pc.name} is paused`;
+          return [{ key: `${plan.id}:${plan.alert}`, title, fix: plan.alert, item: null }];
+        }
+        if (!planIsOffline(plan, pc, Date.now())) return [];
+        return [
+          {
+            key: `${plan.id}:offline:${pc.last_seen_at}`,
+            title: `${pc.name} is offline`,
+            fix: "Its plan should be running now. Switch the PC on and check its internet. The plan goes on by itself.",
+            item: null,
+          },
+        ];
+      });
       return [
+        ...planAlerts,
         ...runs.data.map((run) => ({
           key: `${run.id}:${run.alert}`,
           title: "Auto Run is paused",
@@ -93,6 +130,12 @@ export function AutoRunAlerts({ role }: { role: AppRole | null }) {
           title: `${item.profile_name}: ${problemOf(item.problem)?.title ?? "Needs help"}`,
           fix: problemOf(item.problem)?.fix ?? "",
           item,
+        })),
+        ...(finished.data ?? []).map((run) => ({
+          key: `${run.id}:finished`,
+          title: `${run.label ?? "A group"} finished with problems`,
+          fix: run.alert ?? "",
+          item: null,
         })),
       ];
     },

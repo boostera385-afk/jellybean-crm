@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { HelpButtons } from "@/components/auto-run-alerts";
+import { AutoRunPlan } from "@/components/auto-run-plan";
 import { StatusChip, ToneBar } from "@/components/status-chip";
 import {
   AlertDialog,
@@ -129,6 +130,9 @@ export function AutoRunPanel({
   return (
     <div className="space-y-5">
       <PcList pcs={pcs} now={now} onDownloadBridge={onDownloadBridge} />
+      {pcs.length > 0 && (
+        <AutoRunPlan pcs={pcs} now={now} profiles={profiles} selectedIds={selectedIds} />
+      )}
       {pcs.length > 0 && (
         <StartRun
           pcs={pcs}
@@ -750,7 +754,12 @@ function RunCard({
             </StatusChip>
             {!live && <span className="shrink-0 text-xs font-medium">{summary.join(" · ")}</span>}
             <span className="truncate text-xs text-muted-foreground">
-              {[pc?.name ?? "Disconnected PC", run.created_by_name, formatPKT(run.created_at)]
+              {[
+                run.label,
+                pc?.name ?? "Disconnected PC",
+                run.created_by_name,
+                formatPKT(run.created_at),
+              ]
                 .filter(Boolean)
                 .join(" · ")}
             </span>
