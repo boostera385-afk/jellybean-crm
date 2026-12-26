@@ -46,6 +46,7 @@ function worker({
   const reports: Report[] = [];
   const scans: Record<string, unknown>[] = [];
   const page = { text: "" };
+  const site = { broken: "", opened: [] as string[] };
   const bridge = { reply: { command: "none" } as Record<string, unknown> };
   const area = (data: Record<string, unknown>) => ({
     get: (ask: string | Record<string, unknown>, cb?: (v: unknown) => void) => {
@@ -80,8 +81,12 @@ function worker({
         tabs.push(tab);
         return tab;
       },
-      update: async (id: number, patch: Partial<Tab>) =>
-        Object.assign(tabs.find((t) => t.id === id)!, patch),
+      update: async (id: number, patch: Partial<Tab>) => {
+        const query = patch.url && new URL(patch.url).searchParams.get("query");
+        if (query) site.opened.push(query);
+        if (query && query === site.broken) throw new Error("net::ERR_PROXY_CONNECTION_FAILED");
+        return Object.assign(tabs.find((t) => t.id === id)!, patch);
+      },
       sendMessage: (
         _id: number,
         message: { type: string; config: Record<string, unknown> },
@@ -135,6 +140,7 @@ function worker({
     tabs,
     bridge,
     page,
+    site,
     reports,
     scans,
     alarm,
@@ -194,6 +200,44 @@ describe("JellyJar in Auto Run", () => {
     expect((await w.report()).run).toMatchObject({ phase: "finished" });
     // The same key again starts nothing.
     expect((await w.report()).run).toMatchObject({ phase: "finished" });
+  });
+
+  it("tries a search that does not load twice, names it and goes on in order", async () => {
+    const w = worker({ searches: [search("garage door"), search("paint"), search("doors")] });
+    w.bridge.reply = START;
+    await w.report();
+    w.site.broken = "paint";
+    for (let i = 0; i < 2; i += 1) await w.alarm("nd_auto_cycle_alarm");
+    expect(w.site.opened.filter((q) => q === "paint")).toHaveLength(2);
+    expect((await w.report()).run).toMatchObject({ phase: "running", missed: ["paint"] });
+    for (let i = 0; i < 2; i += 1) await w.alarm("nd_auto_cycle_alarm");
+    expect((await w.report()).run).toMatchObject({ progress: "3 of 3 · Search: doors" });
+    w.bridge.reply = { ...START, key: "item:2" };
+    w.site.broken = "";
+    await w.report();
+    expect((await w.report()).run).toMatchObject({
+      progress: "1 of 3 · Search: Garage Door",
+      missed: [],
+    });
+  });
+
+  it("trims old data at the start, never the sent list or unsent posts", async () => {
+    const w = worker();
+    const many = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `p${i}` }));
+    const seen = many(9_000).map((p) => p.id);
+    Object.assign(w.store, {
+      nd_posts: many(9_000),
+      nd_scan_logs: many(9_000),
+      nd_seen_ids: seen,
+      nd_sheets_queue: [{ id: "unsent" }],
+    });
+    w.bridge.reply = START;
+    await w.report();
+    expect(w.store.nd_posts).toHaveLength(2_000);
+    expect((w.store.nd_posts as { id: string }[])[0].id).toBe("p0");
+    expect(w.store.nd_scan_logs).toHaveLength(3_000);
+    expect(w.store.nd_seen_ids).toEqual(seen);
+    expect(w.store.nd_sheets_queue).toEqual([{ id: "unsent" }]);
   });
 
   it("stops at Nextdoor's limit and does not search again before the wait is over", async () => {

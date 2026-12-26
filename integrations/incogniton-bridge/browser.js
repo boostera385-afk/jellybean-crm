@@ -1,11 +1,17 @@
 /**
  * Talks to JellyJar inside the profiles of a run.
  *
- * JellyJar can't call the Bridge from a profile with a proxy: Incogniton sends
- * requests to this PC may fail. The Bridge uses the local automation port
- * Incogniton returns, or a fresh DevToolsActivePort file on older versions.
+ * In a profile with a proxy, JellyJar's own requests to this PC may fail. So the
+ * Bridge connects to the browser's local debugging port. Incogniton gives it in
+ * the launch answer. When that answer came too late, the port is read from the
+ * DevToolsActivePort file (5.x) or from the running browser itself (4.x, which
+ * writes no file).
+ *
+ * A profile can hold several JellyJars, one for every folder it was ever loaded
+ * from. Only one works for the run: the managed copy the Bridge loads.
  */
 
+const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 
@@ -13,7 +19,25 @@ const EVERY_MS = 1_000;
 const REPORT_MS = 5_000;
 const CONNECT_MS = 3_000;
 const ANSWER_MS = 10_000;
+/** How long the managed copy may take to start before another copy is used. */
+const MANAGED_MS = 8_000;
+const FIND_PORT_MS = 5_000;
 const PROFILE_ID = /^[A-Za-z0-9-]{8,80}$/;
+const SEND_AND_STOP = `void (async () => {
+  const state = typeof getAutoState === "function" ? await getAutoState() : { running: true };
+  if (state.running) await stopAllRunsNow();
+  if (typeof flushSheetsQueue === "function") await flushSheetsQueue();
+})()`;
+
+/** The ID the browser gives an extension loaded from this folder. */
+function extensionId(folder, platform = process.platform) {
+  const bytes = Buffer.from(folder, platform === "win32" ? "utf16le" : "utf8");
+  const hash = crypto.createHash("sha256").update(bytes).digest("hex").slice(0, 32);
+  return [...hash].map((h) => String.fromCharCode(97 + parseInt(h, 16))).join("");
+}
+
+/** An error with what it says about the profile: "no_port", "unreachable" or "missing". */
+const problem = (state, message) => Object.assign(new Error(message), { state });
 
 function configFolder(env = process.env) {
   if (env.INCOGNITON_CONFIG) return env.INCOGNITON_CONFIG;
@@ -102,36 +126,85 @@ function openTarget(url, WebSocketClass) {
   });
 }
 
-/** Finds JellyJar's background script in the browser at `port`; null when it sleeps. */
-async function findJellyJar(port, { fetchFn, WebSocketClass }) {
-  const res = await fetchFn(`http://127.0.0.1:${port}/json/list`, {
-    signal: AbortSignal.timeout(CONNECT_MS),
-  });
-  if (!res.ok) throw new Error(`Browser debugging answered HTTP ${res.status}.`);
-  for (const t of await res.json()) {
-    const isWorker = t.type === "service_worker" && /^chrome-extension:\/\//.test(t.url);
-    if (!isWorker || !t.webSocketDebuggerUrl) continue;
-    const { pathname } = new URL(t.webSocketDebuggerUrl);
-    const target = await openTarget(`ws://127.0.0.1:${port}${pathname}`, WebSocketClass).catch(
-      () => null,
-    );
-    if (!target) continue;
-    if ((await target.run("typeof bridgeReport").catch(() => "")) === "function") return target;
-    target.close();
+/** Every JellyJar that is awake in the browser at `port`: [{ id, target, auto }]. */
+async function findJellyJars(port, { fetchFn, WebSocketClass }) {
+  let list;
+  try {
+    const res = await fetchFn(`http://127.0.0.1:${port}/json/list`, {
+      signal: AbortSignal.timeout(CONNECT_MS),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    list = await res.json();
+  } catch (err) {
+    throw problem("unreachable", `The profile's browser did not answer (${err.message}).`);
   }
-  return null;
+  const workers = list.filter(
+    (t) =>
+      t.type === "service_worker" && /^chrome-extension:\/\//.test(t.url) && t.webSocketDebuggerUrl,
+  );
+  const looked = await Promise.all(
+    workers.map(async (t) => {
+      const { pathname } = new URL(t.webSocketDebuggerUrl);
+      const target = await openTarget(`ws://127.0.0.1:${port}${pathname}`, WebSocketClass).catch(
+        () => null,
+      );
+      if (!target) return null;
+      const kind = await target
+        .run('typeof bridgeReport === "function" ? "auto" : typeof stopAllRunsNow')
+        .catch(() => "");
+      // Versions before 7.7.0 can't do Auto Run, but can be told to stop.
+      if (kind === "auto" || kind === "function") {
+        return { id: new URL(t.url).hostname, target, auto: kind === "auto" };
+      }
+      target.close();
+      return null;
+    }),
+  );
+  return looked.filter(Boolean);
 }
 
 function createBrowserLink({
   runner,
   log,
   folder = configFolder(),
+  extension = () => null,
+  findPort = async () => null,
   fetchFn = fetch,
   WebSocketClass = globalThis.WebSocket,
 }) {
   const links = new Map(); // profile id → target
   const working = new Set();
+  const portAsked = new Map(); // profile id → when the running browser was looked for
   let timer = null;
+
+  async function portOf(item) {
+    const { profileId } = item;
+    const known =
+      item.debugPort || (item.launchedAt && readPort(folder, profileId, item.launchedAt));
+    if (known && item.linkState !== "unreachable") return known;
+    if (Date.now() - (portAsked.get(profileId) || 0) < FIND_PORT_MS) return known;
+    portAsked.set(profileId, Date.now());
+    const found = PROFILE_ID.test(profileId) && (await findPort(profileId).catch(() => null));
+    if (found) item.debugPort = found;
+    return found || known;
+  }
+
+  /** The one JellyJar that works for the run. Every other copy sends its posts and stops. */
+  async function choose(item, port) {
+    const jars = await findJellyJars(port, { fetchFn, WebSocketClass });
+    item.reachableAt ||= Date.now();
+    const managed = extension();
+    const own = managed && jars.find((j) => j.auto && j.id === extensionId(managed));
+    const wait = item.managed && Date.now() - item.openedAt < MANAGED_MS;
+    const best = own || (!wait && jars.find((j) => j.auto));
+    for (const jar of jars) {
+      if (jar === best) continue;
+      if (best) await jar.target.run(SEND_AND_STOP).catch(() => {});
+      jar.target.close();
+    }
+    if (!best) throw problem("missing", "The profile opened, but JellyJar is not running in it.");
+    return best.target;
+  }
 
   async function visit(item) {
     const { profileId } = item;
@@ -144,12 +217,10 @@ function createBrowserLink({
       link = null;
     }
     if (!link) {
-      const port =
-        item.debugPort || (item.launchedAt && readPort(folder, profileId, item.launchedAt));
-      if (!port) throw new Error("Incogniton did not provide a debugging port for this launch.");
-      const target = await findJellyJar(port, { fetchFn, WebSocketClass });
-      if (!target)
-        throw new Error("The profile opened, but JellyJar's background worker is unavailable.");
+      const port = await portOf(item);
+      if (!port)
+        throw problem("no_port", "Incogniton did not provide a debugging port for this launch.");
+      const target = await choose(item, port);
       if (!stillOpen()) return target.close();
       link = { target, openedAt, due: 0 };
       links.set(profileId, link);
@@ -160,6 +231,7 @@ function createBrowserLink({
     if (!stillOpen()) return;
     if (!report || typeof report !== "object") throw new Error("JellyJar returned no status.");
     item.linkProblem = null;
+    item.linkState = null;
     link.due = Date.now() + REPORT_MS;
     const reply = runner.checkin(report, profileId);
     if (reply.command === "start") {
@@ -189,6 +261,7 @@ function createBrowserLink({
             // Closing, reloading or asleep: the next round looks again, and the
             // runner opens the profile again when it stays silent.
             item.linkProblem = err?.message || "Could not contact JellyJar.";
+            item.linkState = err?.state || "unreachable";
             links.get(item.profileId)?.target.close();
             links.delete(item.profileId);
           } finally {
@@ -212,4 +285,4 @@ function createBrowserLink({
   };
 }
 
-module.exports = { configFolder, createBrowserLink, readPort };
+module.exports = { configFolder, createBrowserLink, extensionId, readPort };

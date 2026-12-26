@@ -222,6 +222,7 @@ function PcList({
                 {[
                   status.incogniton === false && "Incogniton is closed (starts by itself)",
                   pc.daily_start && `every day at ${pc.daily_start.slice(0, 5)}`,
+                  status.incogniton_version && `Incogniton ${status.incogniton_version}`,
                   status.jellyjar?.[0] ? `JellyJar v${status.jellyjar[0]}` : "JellyJar not found",
                   status.bridge &&
                     `${online ? "Bridge" : "Last reported Bridge"} v${status.bridge}`,

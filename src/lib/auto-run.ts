@@ -54,6 +54,18 @@ const PROBLEMS: Record<string, { title: string; fix: string }> = {
     title: "Did not open",
     fix: "Check the run log for the Incogniton response. If you can open the profile manually, close it again and press Try again.",
   },
+  not_found: {
+    title: "Not in this Incogniton account",
+    fix: "Sign in to Incogniton on that PC with the team's account, or correct the profile ID in Browser Profiles, then press Try again.",
+  },
+  open_elsewhere: {
+    title: "Open on another PC",
+    fix: "Close this profile on the other PC to include it next time.",
+  },
+  proxy_failed: {
+    title: "The proxy does not work",
+    fix: "Check or replace this profile's proxy in Incogniton, then press Try again.",
+  },
   logged_out: {
     title: "Logged out of Nextdoor",
     fix: "Log in inside the open profile (its browser can fill in a saved password). It goes on by itself.",
@@ -136,6 +148,7 @@ export type PcStatus = {
   bridge?: string;
   jellyjar?: (string | null)[];
   incogniton?: boolean;
+  incogniton_version?: string | null;
   open?: number;
   capacity?: number | null;
   memory?: number;

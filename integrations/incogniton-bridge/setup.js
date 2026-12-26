@@ -6,6 +6,7 @@
 const readline = require("readline");
 const { addJellyJarFolders, discoverJellyJar } = require("./discover");
 const {
+  ensureManagedJellyJar,
   findJellyJarFolder,
   listFolders,
   newestLocalJellyJar,
@@ -58,7 +59,9 @@ main()
     if (!requested) return;
     const bundled = findJellyJarFolder(requested);
     if (!bundled) throw new Error("The JellyJar folder supplied to setup is missing or invalid.");
-    if (!listFolders().some(({ version }) => version))
+    const managed = ensureManagedJellyJar({ bundled });
+    if (managed) console.log(`  The Bridge loads JellyJar from: ${managed}`);
+    else if (!listFolders().some(({ version }) => version))
       throw new Error("Setup could not find a JellyJar folder in use on this PC.");
     const newest = newestLocalJellyJar(undefined, bundled);
     if (!newest) throw new Error("Setup could not find a complete JellyJar copy to install.");

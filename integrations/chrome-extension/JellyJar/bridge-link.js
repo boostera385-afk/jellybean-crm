@@ -153,7 +153,8 @@ async function bridgeReport() {
     limited,
     // The page only, never what is in its address after the "?".
     pageUrl: tab ? String(tab.url || "").split(/[?#]/)[0] : "",
-    queue: queue.length,
+    // While a batch is being sent its counts aren't in yet.
+    queue: queue.length || Number(sheetsFlushInProgress),
     run: run && {
       key: run.key,
       phase: run.phase,
@@ -164,6 +165,10 @@ async function bridgeReport() {
           ? `${step} · ${label}${autoState.error ? ` (${autoState.error})` : ""}`
           : "",
       posts: Number(stats.sessionCaptured || 0),
+      duplicates: Number(stats.sessionDuplicates || 0),
+      added: Number(stats.sessionSynced || 0),
+      known: Number(stats.skippedReasons?.duplicate || 0),
+      missed: autoState.missedSearches || [],
       scanned: Number((stats.scanDiagnostics && stats.scanDiagnostics.scanned) || 0),
     },
   };
@@ -198,6 +203,7 @@ async function beginBridgeRun(key, profile) {
       };
       if (!hasActiveFilters(config)) throw new Error("no_filters_enabled");
       await stopAllRunsNow();
+      await trimOldData();
       await storageSet({ [CONFIG_KEY]: config });
       if (!(await queryNextdoorTabs()).length) {
         const tab = await chrome.tabs.create({ url: getCycleSegments(config)[0].searchUrl });

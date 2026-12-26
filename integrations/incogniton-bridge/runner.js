@@ -1,5 +1,5 @@
 /**
- * Auto Run on this PC: opens the profiles of a run, one at a time and up to the
+ * Auto Run on this PC: opens the profiles of a run, two at a time and up to the
  * PC's capacity, watches JellyJar in each, closes them and goes on.
  *
  * The CRM holds the list and people's answers (cloud.js). JellyJar reports here
@@ -16,6 +16,9 @@ const { compareVersions } = require("./jellyjar");
 const MINUTE = 60_000;
 const TIMES = {
   connect: 1.5 * MINUTE, // includes time for the worker's startup alarm
+  findPort: 30_000, // for the port of a browser whose launch answer came too late
+  missing: 25_000, // the browser answers, but no JellyJar runs in it
+  missingBusy: 1 * MINUTE, // the same on a PC that is very busy
   otherName: 1 * MINUTE, // before accepting a JellyJar that has another name saved
   begin: 3 * MINUTE, // connected, but the run hasn't started
   run: 75 * MINUTE,
@@ -26,6 +29,10 @@ const TIMES = {
   closeRetry: 30_000,
 };
 const FAILS_BEFORE_PAUSE = 3;
+/** Profiles that may be starting side by side: one slow proxy doesn't hold up the next. */
+const MAX_STARTING = 2;
+/** Problems a proxy that doesn't work explains better. */
+const PROXY_SYMPTOMS = new Set(["start_failed", "run_stopped", "no_posts"]);
 /** This many profiles limited by Nextdoor within this time pause the run. */
 const LIMITS_BEFORE_PAUSE = 2;
 const LIMITS_WITHIN = 30 * MINUTE;
@@ -33,15 +40,39 @@ const FINISHED = new Set(["done", "failed", "skipped", "cancelled"]);
 /** Problems of the Nextdoor page that a person fixes in the open profile. */
 const PAGE_PROBLEMS = { logged_out: "logged_out", verify: "verify" };
 
+const seconds = (ms) => `${Math.max(0, Math.round(ms / 1000))} s`;
+
 const key = (name) =>
   String(name || "")
     .replace(/\s+/g, " ")
     .trim()
     .toLowerCase();
 
+/** What one profile brought, for the run log. */
+function resultText(run) {
+  const count = (value) => Math.max(0, Number(value) || 0);
+  const missed = (Array.isArray(run.missed) ? run.missed : []).map(String).slice(0, 20);
+  return [
+    `${count(run.posts)} found, ${count(run.added)} new in the CRM, ` +
+      `${count(run.known)} already in the CRM, ${count(run.duplicates)} seen before by this profile`,
+    missed.length && `keywords that did not load: ${missed.join(", ")}`,
+  ]
+    .filter(Boolean)
+    .join(" | ");
+}
+
 class Runner {
-  constructor({ inc, clock, system, store, log = () => {}, onCanary = () => {} }) {
-    Object.assign(this, { inc, clock, system, store, log, onCanary });
+  /** `extension` gives the JellyJar folder to load into every profile, or null. */
+  constructor({
+    inc,
+    clock,
+    system,
+    store,
+    log = () => {},
+    onCanary = () => {},
+    extension = () => null,
+  }) {
+    Object.assign(this, { inc, clock, system, store, log, onCanary, extension });
     this.capacity = new Capacity(clock);
     this.sessions = new Map(); // JellyJar's session id → its last report
     this.items = new Map();
@@ -78,7 +109,7 @@ class Runner {
 
   save() {
     const items = [...this.items.values()].map(
-      ({ busy, recheck, work, cancel, linkProblem, ...item }) => item,
+      ({ busy, recheck, work, cancel, linkProblem, linkState, reachableAt, ...item }) => item,
     );
     this.store.save({
       run: this.run,
@@ -206,7 +237,10 @@ class Runner {
     if (resumed && this.startupPaused) {
       this.startupPaused = false;
       for (const item of this.items.values()) {
-        if (item.state !== "needs_help" || !["launch_failed", "no_jellyjar"].includes(item.problem))
+        if (
+          item.state !== "needs_help" ||
+          !["launch_failed", "no_jellyjar", "not_found"].includes(item.problem)
+        )
           continue;
         item.relaunches = 0;
         this.event(item, "retrying after Resume");
@@ -284,10 +318,30 @@ class Runner {
   }
 
   /**
-   * Which profile a new JellyJar is in. Profiles open one at a time, so a
-   * JellyJar first heard after the launch is the one just opened. When it has
-   * another profile's name saved, someone may have opened that profile by hand:
-   * it is accepted only when no better one shows up.
+   * The Bridge connects to this profile's browser itself and picks its JellyJar
+   * (browser.js). Another copy in the same profile that calls here is ignored:
+   * two copies would search twice.
+   */
+  reachedByBridge(item) {
+    if (item.debugPort || item.reachableAt) return true;
+    // The port may still be found. After that, JellyJar's own call is welcome.
+    return !!item.managed && this.clock.now() - (item.openedAt || 0) < TIMES.findPort;
+  }
+
+  /** The opened profile a JellyJar that called by itself may be in. */
+  justOpened(items, name) {
+    const waiting = items.filter(
+      (i) => i.state === "opening" && i.openedAt && !i.session && !this.reachedByBridge(i),
+    );
+    // With two starting, only the saved name tells them apart.
+    return waiting.find((i) => name === key(i.name)) || (waiting.length === 1 ? waiting[0] : null);
+  }
+
+  /**
+   * Which profile a new JellyJar is in. A JellyJar first heard after the launch
+   * is the one just opened. When it has another profile's name saved, someone
+   * may have opened that profile by hand: it is accepted only when no better
+   * one shows up.
    */
   bind(session, profileId) {
     const now = this.clock.now();
@@ -295,13 +349,7 @@ class Runner {
     const items = [...this.items.values()];
     let item = profileId
       ? items.find((i) => i.profileId === profileId && i.open && !i.closingTo)
-      : items.find(
-          (i) =>
-            i.state === "opening" &&
-            i.openedAt &&
-            !i.session &&
-            (!i.debugPort || name === key(i.name)),
-        );
+      : this.justOpened(items, name);
     if (profileId) {
       if (!item) return null;
     } else if (item) {
@@ -312,12 +360,18 @@ class Runner {
       // JellyJar reloaded in a profile we opened: its session is new, its name is ours.
       item = items.find((i) => {
         const old = this.sessions.get(i.session);
-        return i.open && name === key(i.name) && (!old || now - old.lastSeen > 45_000);
+        return (
+          i.open &&
+          !this.reachedByBridge(i) &&
+          name === key(i.name) &&
+          (!old || now - old.lastSeen > 45_000)
+        );
       });
       if (!item) return null;
     }
     item.session = session.id;
-    this.event(item, "connected", `JellyJar ${session.report.version || "?"}`);
+    const took = item.openedAt ? ` after ${seconds(now - item.openedAt)}` : "";
+    this.event(item, "connected", `JellyJar ${session.report.version || "?"}${took}`);
     if (
       this.canary &&
       typeof session.report.version === "string" &&
@@ -390,7 +444,10 @@ class Runner {
     }
     if (item.state === "sending") {
       this.set(item, { posts, progress: `${Number(report.queue) || 0} to send` });
-      if (!Number(report.queue)) this.finish(item, "done");
+      if (!Number(report.queue)) {
+        this.event(item, "results", resultText(run));
+        this.finish(item, "done");
+      }
     }
   }
 
@@ -426,7 +483,8 @@ class Runner {
   }
 
   // ─── Outcomes ───────────────────────────────────────────────────────────
-  help(item, problem, detail = "") {
+  help(item, code, detail = "") {
+    const problem = item.proxyFailed && PROXY_SYMPTOMS.has(code) ? "proxy_failed" : code;
     this.event(item, `needs help: ${problem}`, detail);
     this.set(item, {
       state: "needs_help",
@@ -519,7 +577,7 @@ class Runner {
 
   // ─── Opening ────────────────────────────────────────────────────────────
   open(item) {
-    item.linkProblem = null;
+    Object.assign(item, { linkProblem: null, linkState: null, reachableAt: null });
     this.event(item, "opening in Incogniton");
     this.set(item, {
       state: "opening",
@@ -528,6 +586,8 @@ class Runner {
       openedAt: null,
       launchedAt: this.clock.now(),
       debugPort: null,
+      managed: false,
+      proxyFailed: false,
       progress: "Opening in Incogniton",
       problem: null,
       problemDetail: null,
@@ -536,9 +596,14 @@ class Runner {
       const result = await openProfile(this.inc, item.profileId, {
         clock: this.clock,
         automation: true,
+        extension: this.extension(),
         cancelled: () => !!item.cancel,
         onTry: ({ attempt, open, detail }) =>
-          this.event(item, open ? "opened" : `launch try ${attempt} failed`, detail),
+          this.event(
+            item,
+            open ? "opened" : `launch try ${attempt} failed`,
+            `${seconds(this.clock.now() - item.launchedAt)} | ${detail}`,
+          ),
       });
       if (item.cancel) {
         const state = item.cancel;
@@ -550,11 +615,22 @@ class Runner {
       if (result.ok) {
         const openedAt = this.clock.now();
         this.incognitonStarts = 0;
-        return this.set(item, {
+        this.set(item, {
           open: true,
           openedAt,
           debugPort: result.port || null,
+          managed: !!result.managed,
           progress: "Waiting for JellyJar",
+        });
+        return this.checkProxy(item);
+      }
+      if (result.code === "open_elsewhere") {
+        this.event(item, "skipped", result.detail);
+        return this.set(item, {
+          state: "skipped",
+          problem: "open_elsewhere",
+          problemDetail: "This profile is open on another PC.",
+          progress: null,
         });
       }
       if (result.code === "already_open") {
@@ -572,9 +648,18 @@ class Runner {
     });
   }
 
+  /** Incogniton opens a profile also when its proxy doesn't work. Say so early. */
+  async checkProxy(item) {
+    const failed = await this.system.proxyFailed?.(item.profileId, item.launchedAt);
+    if (!failed) return;
+    this.event(item, "proxy check failed", "Incogniton could not connect to this profile's proxy.");
+    this.set(item, { proxyFailed: true });
+  }
+
   async incognitonDown(item) {
     this.event(item, "Incogniton API unreachable");
     this.set(item, { state: "waiting", progress: null, attempts: Math.max(0, item.attempts - 1) });
+    if (this.incognitonStarting) return; // two were opening: one start is enough
     this.incognitonStarting = true;
     try {
       this.incognitonStarts += 1;
@@ -593,11 +678,14 @@ class Runner {
     if (this.run?.status !== "running" || this.startupFailures.length < FAILS_BEFORE_PAUSE) return;
     const launchOnly = this.startupFailures.every((code) => code === "launch_failed");
     const linkOnly = this.startupFailures.every((code) => code === "no_jellyjar");
-    const reason = launchOnly
-      ? "did not open in Incogniton. Open the run log and check the launch errors"
-      : linkOnly
-        ? "opened but JellyJar did not connect. Check that JellyJar is enabled in those profiles and that Incogniton allows browser remote control"
-        : "could not start. Open the run log to check the Incogniton and JellyJar errors";
+    const unknown = this.startupFailures.every((code) => code === "not_found");
+    const reason = unknown
+      ? "are not in the Incogniton account that is signed in on this PC. Sign in with the team's account"
+      : launchOnly
+        ? "did not open in Incogniton. Open the run log and check the launch errors"
+        : linkOnly
+          ? "opened but JellyJar did not connect. Check that JellyJar is enabled in those profiles and that Incogniton allows browser remote control"
+          : "could not start. Open the run log to check the Incogniton and JellyJar errors";
     this.startupPaused = true;
     this.pauseRun(`${FAILS_BEFORE_PAUSE} profiles in a row ${reason}, then press Resume.`);
   }
@@ -633,9 +721,17 @@ class Runner {
     const session = this.sessions.get(item.session);
     const silent = now - Math.max(item.since, session ? session.lastSeen : 0) > TIMES.silent;
 
-    if (item.state === "opening" && item.openedAt && now - item.openedAt > TIMES.connect) {
+    const missing =
+      item.linkState === "missing" &&
+      now - item.reachableAt > (this.system.load().cpu > 0.9 ? TIMES.missingBusy : TIMES.missing);
+    if (
+      item.state === "opening" &&
+      item.openedAt &&
+      (missing || now - item.openedAt > TIMES.connect)
+    ) {
       const detail = item.linkProblem || "The profile opened, but JellyJar did not report.";
-      if (item.relaunches < 1) {
+      // Loaded with the launch and still not there: the same launch won't help.
+      if (item.relaunches < 1 && !(missing && item.managed)) {
         item.relaunches += 1;
         this.event(item, "reopening profile", detail);
         return this.again(item);
@@ -715,7 +811,7 @@ class Runner {
       }
       return;
     }
-    if (status.state === "closed") {
+    if (["closed", "elsewhere"].includes(status.state)) {
       item.open = false;
       const back = then || (item.state === "needs_help" ? "needs_help" : "waiting");
       return this.set(item, {
@@ -737,6 +833,20 @@ class Runner {
   }
 
   openNext() {
+    while (this.openOne());
+  }
+
+  /**
+   * Two side by side only while the Bridge reaches each browser itself. Without
+   * that, a JellyJar that calls in can't be matched to one of two new profiles.
+   */
+  startingLimit(items) {
+    const unmatched = items.some((i) => i.open && !i.session && !this.reachedByBridge(i));
+    return this.canary || !this.extension() || unmatched ? 1 : MAX_STARTING;
+  }
+
+  /** Opens the next profile if there is room. True when it did. */
+  openOne() {
     if (!this.run || this.run.status !== "running" || this.hold || this.incognitonStarting) return;
     const items = [...this.items.values()];
     const inUse = this.openItems().length;
@@ -749,17 +859,18 @@ class Runner {
     });
     // One at a time; a first one that waits for help leaves room for the second.
     if (this.canary) room = 1 + this.canaryMisses;
-    const starting = items.some(
-      (i) =>
-        i.state === "opening" || i.recheck || (i.closingTo === "waiting" && i.open && !i.session),
-    );
-    if (inUse >= room || starting) return;
+    if (items.some((i) => i.recheck)) return;
+    const starting = items.filter(
+      (i) => i.state === "opening" || (i.closingTo === "waiting" && i.open && !i.session),
+    ).length;
+    if (inUse >= room || starting >= this.startingLimit(items)) return;
     // Never stuck on low memory alone: with nothing open, one may always open.
     if (inUse > 0 && load.memory < 0.15) return;
     const next = items
       .filter((i) => i.state === "waiting" && !i.busy)
       .sort((a, b) => a.position - b.position)[0];
     if (next) this.open(next);
+    return !!next;
   }
 }
 

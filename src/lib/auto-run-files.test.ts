@@ -270,14 +270,16 @@ function fakePc(bridgePort: number) {
     const path = (req.url ?? "").split("/");
     const automation = path[1] === "automation";
     const [, , action] = path;
-    const id = path[automation ? 4 : 3];
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    const id = body ? JSON.parse(body).profileID : path[automation ? 4 : 3];
     let puppeteerUrl;
     if (action === "launch") {
       const jar: Jar = { session: `s${++sessions}`, run: "", since: 0 };
       open.set(id, jar);
       if (id === proxied) {
         jar.port = await debuggingPort((code) => {
-          if (code === "typeof bridgeReport") return "function";
+          if (code.startsWith("typeof bridgeReport")) return "auto";
           if (code === "bridgeReport()") return report(jar);
           const start = /^void startBridgeRun\((".*?"), (\{.*\})\)$/.exec(code);
           if (start) begin(jar, JSON.parse(start[1]), JSON.parse(start[2]));
@@ -376,6 +378,7 @@ describe("the whole chain", () => {
       env: {
         ...process.env,
         APPDATA: appData,
+        BRIDGE_JELLYJAR: join(root, "managed", "JellyJar"), // never this PC's real one
         BRIDGE_PORT: String(port),
         BRIDGE_CRM: url(crm),
         INCOGNITON_URL: url(pc.server),

@@ -82,6 +82,10 @@ const AUTO_STATE_KEY = "nd_auto_cycle";
 const MAX_POSTS = 10000;
 const MAX_SEEN = 50000;
 const MAX_SCAN_LOGS = 25000;
+// What an Auto Run keeps from earlier runs, newest first.
+const KEEP_POSTS = 2000;
+const KEEP_SCAN_LOGS = 3000;
+const SEARCH_RETRY_MS = 3000;
 const WEBHOOK_SCHEMA_VERSION = "2026-04-08.nd.v1";
 const SHEETS_SYNC_BATCH_SIZE = 15;
 const SHEETS_SYNC_BATCH_DELAY_MS = 3000;
@@ -634,6 +638,19 @@ async function setStats(patch) {
   await storageSet({ [STATS_KEY]: next });
   emitMessage({ type: "STATS_UPDATED", stats: next });
   return next;
+}
+
+/**
+ * Keeps old, already handled data small, so nobody has to press Clear Data: a full
+ * storage would stop the sent-posts list from growing. That list and the posts
+ * still waiting to be sent are never touched.
+ */
+async function trimOldData() {
+  const [posts, logs] = await Promise.all([getPosts(), getScanLogs()]);
+  if (posts.length > KEEP_POSTS) await storageSet({ [STORAGE_KEY]: posts.slice(0, KEEP_POSTS) });
+  if (logs.length > KEEP_SCAN_LOGS) {
+    await storageSet({ [SCAN_LOGS_KEY]: logs.slice(0, KEEP_SCAN_LOGS) });
+  }
 }
 
 async function resetSessionStats() {
@@ -1779,24 +1796,40 @@ async function runCycleSegment(segment, config, segmentIndex = 0) {
     error: "",
   });
 
+  const runConfig = segment.searchUrl
+    ? { ...config, searchUrl: segment.searchUrl, startFromTop: segment.startFromTop === true }
+    : config;
   let startError = "";
-  for (let i = 0; i < tabs.length; i++) {
-    const tab = tabs[i];
-    if (!tab.id) continue;
-    const runConfig = segment.searchUrl
-      ? { ...config, searchUrl: segment.searchUrl, startFromTop: segment.startFromTop === true }
-      : config;
-    const result = await startScanOnTab(tab.id, runConfig, segment.sourceMode, segment.durationMs);
-    if (!result || result.ok !== true) {
-      startError = cleanTextValue(result && result.error) || "segment_start_failed";
-      break;
+  // A search that doesn't load gets one more try. Then the next one has its turn.
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    startError = "";
+    for (const tab of tabs) {
+      if (!tab.id) continue;
+      const result = await startScanOnTab(
+        tab.id,
+        runConfig,
+        segment.sourceMode,
+        segment.durationMs,
+      );
+      if (!result || result.ok !== true) {
+        startError = cleanTextValue(result && result.error) || "segment_start_failed";
+        break;
+      }
     }
+    if (!startError || attempt === 2) break;
+    if (await stopWhenLimited()) return { ok: false, error: "nextdoor_limit" };
+    await new Promise((resolve) => setTimeout(resolve, SEARCH_RETRY_MS));
+    if (!(await getAutoState()).running) return { ok: false, error: "stopped" };
   }
 
   if (startError) {
     const advanceDelayMs = 3000;
     await stopAllTabs();
     await setAutoState({
+      missedSearches: [
+        ...((await getAutoState()).missedSearches || []),
+        String(segment.label || "").replace(/^Search: /, ""),
+      ],
       running: true,
       paused: false,
       mode: "auto",
@@ -2175,7 +2208,14 @@ async function startAutoCycle(resetSession = false, bridgeRunKey = null) {
   }
   const previousState = await getAutoState();
   const runDeadlineAt = getRunDeadlineAt(config, previousState.runDeadlineAt, resetSession);
-  await setAutoState({ runDeadlineAt, mode: "auto", paused: false, error: "", bridgeRunKey });
+  await setAutoState({
+    runDeadlineAt,
+    mode: "auto",
+    paused: false,
+    error: "",
+    bridgeRunKey,
+    missedSearches: [],
+  });
   const segments = getCycleSegments(config);
   const first = segments[0];
 

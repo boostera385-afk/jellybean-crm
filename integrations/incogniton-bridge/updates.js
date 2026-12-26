@@ -11,7 +11,10 @@ const { DATA_DIR } = require("./config");
 const { registerProfileFolders } = require("./discover");
 const {
   compareVersions,
+  ensureManagedJellyJar,
+  jellyJarVersion,
   listFolders,
+  managedFolder,
   newestLocalJellyJar,
   rollbackAll,
   updateAll,
@@ -77,6 +80,25 @@ function createUpdates({
     }
   }
 
+  /** The Bridge's own copy: from this PC, or else from the CRM. */
+  async function prepareManaged(release) {
+    const folder = managedFolder(env);
+    if (!folder || jellyJarVersion(folder)) return;
+    try {
+      const made =
+        ensureManagedJellyJar({ dataDir, env }) ||
+        (release &&
+          release.version !== config.read().badJellyJar &&
+          ensureManagedJellyJar({ dataDir, env, files: (await files("jellyjar")).files }));
+      if (!made) return;
+      config.save({ jellyjarStamp: null });
+      runner.event(null, "JellyJar prepared for every profile", `v${jellyJarVersion(made)}`);
+    } catch (err) {
+      // Profiles then use the copy they already have.
+      log(`✗ JellyJar folder ${folder}: ${err.message}`);
+    }
+  }
+
   function reportJellyJarUpdates(results) {
     for (const r of results) {
       runner.event(
@@ -129,6 +151,7 @@ function createUpdates({
         const release = await cloud.request({ action: "release" }, 5_000);
         checkedAt = clock.now();
         if (!runner.idle) return;
+        await prepareManaged(release.jellyjar);
         if (
           release.jellyjar &&
           release.jellyjar.version !== badJellyJar &&

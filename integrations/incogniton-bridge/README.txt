@@ -5,7 +5,8 @@ close Incogniton profiles by itself.
 
 SETUP (once per PC)
 -------------------
-You need Windows 10 or 11 and Incogniton, logged in. Enable the local API and
+You need Windows 10 or 11 and Incogniton (4.9 or newer), logged in with the
+team's account. Enable the local API and
 Allow browser remote control in Incogniton Settings > Automation.
 1. Unzip the whole download, then double-click "install.bat".
    It installs Node.js if needed and finds the JellyJar folder by itself. Only
@@ -23,7 +24,12 @@ FROM THEN ON THE BRIDGE
 - finds the JellyJar folders used by Incogniton and brings older copies up to
   the newest version available from those folders or the CRM
 - keeps the PC awake during a run, and during the working hours of its plan
-JellyJar must be loaded once in every profile. The Bridge can't do that part.
+- brings JellyJar into every profile it opens, from its own copy in
+  C:\ProgramData\JellyBean\JellyJar. Do not move or delete that folder. An
+  older copy in a profile sends its waiting posts and does not search
+- opens the next profile while the last one is still connecting (two at a time)
+- leaves out a profile that is open on another PC
+To use JellyJar in a profile you open by hand, load it there once yourself.
 
 TO REMOVE
 ---------
@@ -34,6 +40,8 @@ TROUBLESHOOTING
 ---------------
 - The PC shows "Offline" in the CRM: is it on and online? Then run install.bat
   again.
+- "The proxy does not work": Incogniton could not connect to that profile's
+  proxy. Check or replace the proxy in Incogniton, then press Try again.
 - If Windows shows a firewall question, press "Allow".
 - The Bridge uses port 27842. Nothing else may use it.
 - Open Run log in the CRM for each profile's launch, JellyJar connection and

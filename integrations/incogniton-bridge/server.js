@@ -15,7 +15,13 @@ const { CRM, createCloud } = require("./cloud");
 const { DATA_DIR, readConfig, readJson: readFile, saveConfig, writeJson } = require("./config");
 const { registerProfileFolders } = require("./discover");
 const { createIncogniton, openProfile } = require("./incogniton");
-const { listFolders, updateAll } = require("./jellyjar");
+const {
+  compareVersions,
+  jellyJarVersion,
+  listFolders,
+  managedFolder,
+  updateAll,
+} = require("./jellyjar");
 const { Runner } = require("./runner");
 const { createSystem } = require("./system");
 const { createUpdates } = require("./updates");
@@ -98,16 +104,23 @@ const store = {
   load: () => readFile("run.json"),
   save: (state) => writeJson("run.json", state),
 };
+/** The JellyJar to load into every profile of a run: 7.7.0 is the first that can do it. */
+const extension = () => {
+  const folder = managedFolder();
+  const version = folder && jellyJarVersion(folder);
+  return version && compareVersions(version, "7.7.0") >= 0 ? folder : null;
+};
 const runner = new Runner({
   inc,
   clock,
   system,
   store,
   log,
+  extension,
   onCanary: (works, version) => works || updates.undoJellyJar(version),
 });
 const cloud = createCloud({ url: process.env.BRIDGE_CRM || CRM, config, runner, info, log });
-const browser = createBrowserLink({ runner, log });
+const browser = createBrowserLink({ runner, log, extension, findPort: system.findPort });
 const updates = createUpdates({
   cloud,
   config,
@@ -126,6 +139,7 @@ async function info() {
     bridge: BRIDGE_VERSION,
     jellyjar: listFolders().map((f) => f.version),
     incogniton: await inc.alive(),
+    incogniton_version: system.incognitonVersion(),
     open: runner.openItems().length,
     capacity: runner.capacity.now || null,
     memory: Math.round(load.memory * 100),

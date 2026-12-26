@@ -1,6 +1,6 @@
 {
   "name": "incogniton-bridge",
-  "version": "2.2.3",
+  "version": "2.3.0",
   "description": "Local bridge between lead-flow-crm and Incogniton",
   "main": "server.js",
   "scripts": {

@@ -34,6 +34,16 @@ function jellyJarVersion(folder) {
   }
 }
 
+/**
+ * The Bridge's own JellyJar, which it loads into every profile it opens. The
+ * same path on every PC gives it the same extension ID everywhere, so a profile
+ * keeps its sent-posts memory on whichever PC it is opened.
+ */
+function managedFolder(env = process.env) {
+  if (env.BRIDGE_JELLYJAR) return env.BRIDGE_JELLYJAR; // for tests
+  return env.ProgramData ? path.join(env.ProgramData, "JellyBean", "JellyJar") : null;
+}
+
 /** The JellyJar folder at this path or directly inside it, or null. */
 function findJellyJarFolder(input) {
   const typed = String(input || "")
@@ -149,6 +159,55 @@ function updateAll(
   });
 }
 
+const teamSettings = (folder) => {
+  try {
+    const text = fs.readFileSync(path.join(folder, "crm-config.js"), "utf8");
+    return /JELLYJAR_CRM_CONFIG\s*=\s*\{/.test(text) ? text : null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Makes the managed copy when it isn't there: the newest JellyJar on this PC (or
+ * `files` from the CRM) with the team's settings. Afterwards the normal updates
+ * keep it current. Returns its folder, or null when there is nothing to copy.
+ */
+function ensureManagedJellyJar({
+  dataDir = DATA_DIR,
+  env = process.env,
+  bundled = null,
+  files = null,
+} = {}) {
+  const folder = managedFolder(env);
+  if (!folder) return null;
+  if (!jellyJarVersion(folder)) {
+    const source = files
+      ? null
+      : newestLocalJellyJar(dataDir, bundled, readConfig(dataDir).badJellyJar);
+    if (!files && !source) return null;
+    const { decoded } = decodeFiles(files || readFiles(source.folder));
+    const settings = !files && !teamSettings(source.folder) && findTeamSettings(dataDir);
+    if (settings) decoded.set("crm-config.js", Buffer.from(settings));
+    // The manifest goes last: without it the folder doesn't count as a JellyJar.
+    const names = [...decoded.keys()].filter((n) => n !== "manifest.json").concat("manifest.json");
+    for (const name of names) replaceFile(path.join(folder, name), decoded.get(name));
+  }
+  const known = readFolders(dataDir);
+  if (!known.some((f) => path.resolve(f).toLowerCase() === folder.toLowerCase())) {
+    saveFolders([...known, folder], dataDir);
+  }
+  return folder;
+}
+
+function findTeamSettings(dataDir) {
+  for (const { folder, version } of listFolders(dataDir)) {
+    const text = version && teamSettings(folder);
+    if (text) return text;
+  }
+  return null;
+}
+
 /** Puts back the files the last update replaced, in every folder that has a copy. */
 function rollbackAll(dataDir = DATA_DIR, eligible = () => true) {
   return readFolders(dataDir).flatMap((folder, index) => {
@@ -182,22 +241,29 @@ function newestLocalJellyJar(dataDir = DATA_DIR, bundledFolder, excludedVersion)
 function upgradeFromLocalJellyJar(source, dataDir = DATA_DIR) {
   const eligible = (_, version) => !!version && compareVersions(source.version, version) > 0;
   if (!listFolders(dataDir).some(({ folder, version }) => eligible(folder, version))) return [];
+  return updateAll(readFiles(source.folder), dataDir, { eligible, preserveConfig: true });
+}
+
+/** The files of a JellyJar folder, in the shape the CRM sends them. */
+function readFiles(folder) {
   const files = {};
-  for (const entry of fs.readdirSync(source.folder, { recursive: true, withFileTypes: true })) {
+  for (const entry of fs.readdirSync(folder, { recursive: true, withFileTypes: true })) {
     if (!entry.isFile() || !ALLOWED_TYPES.has(path.extname(entry.name).toLowerCase())) continue;
     const file = path.join(entry.parentPath, entry.name);
-    files[path.relative(source.folder, file).split(path.sep).join("/")] = fs
+    files[path.relative(folder, file).split(path.sep).join("/")] = fs
       .readFileSync(file)
       .toString("base64");
   }
-  return updateAll(files, dataDir, { eligible, preserveConfig: true });
+  return files;
 }
 
 module.exports = {
   compareVersions,
+  ensureManagedJellyJar,
   findJellyJarFolder,
   jellyJarVersion,
   listFolders,
+  managedFolder,
   newestLocalJellyJar,
   readFolders,
   rollbackAll,

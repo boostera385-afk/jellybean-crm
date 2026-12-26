@@ -1,6 +1,6 @@
 /** What the Bridge asks of Windows: load, staying awake, notifications, Incogniton. */
 
-const { spawn } = require("child_process");
+const { execFile, spawn } = require("child_process");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -32,6 +32,57 @@ function powershell(script, env = {}) {
   return child;
 }
 
+// 4.x keeps the port out of every file, but it is in the browser's command line.
+const FIND_PORT = `
+Get-CimInstance Win32_Process -Filter "CommandLine LIKE '%--remote-debugging-port=%'" |
+  Where-Object { $_.CommandLine.Contains($env:BRIDGE_PROFILE) -and $_.CommandLine -match '--remote-debugging-port=([1-9][0-9]*)' } |
+  Select-Object -First 1 | ForEach-Object { $Matches[1] }`;
+const VERSION = `
+Get-ItemProperty HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*, HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*, HKLM:\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\* -ErrorAction SilentlyContinue |
+  Where-Object { $_.DisplayName -like 'Incogniton*' } | Select-Object -First 1 | ForEach-Object { $_.DisplayVersion }
+exit 0`;
+
+/** What a script prints, or "" when it fails or takes too long. */
+function ask(script, env = {}) {
+  if (process.platform !== "win32") return Promise.resolve("");
+  return new Promise((done) => {
+    execFile(
+      "powershell.exe",
+      [...POWERSHELL, script],
+      { windowsHide: true, timeout: 15_000, env: { ...process.env, ...env } },
+      (_, out) => done(String(out || "").trim()),
+    );
+  });
+}
+
+/** Did Incogniton log a failed proxy for this profile after `since`? */
+function readProxyFailure(log, profileId, since) {
+  return log
+    .split("<record>")
+    .some(
+      (record) =>
+        record.includes("Proxy connection failed") &&
+        record.includes(profileId) &&
+        Number(/<millis>(\d+)</.exec(record)?.[1]) >= since,
+    );
+}
+
+/** The end of a file; "" when it can't be read. */
+async function tail(file, bytes = 512 * 1024) {
+  let handle;
+  try {
+    handle = await fs.promises.open(file, "r");
+    const { size } = await handle.stat();
+    const length = Math.min(size, bytes);
+    const { buffer } = await handle.read(Buffer.alloc(length), 0, length, size - length);
+    return buffer.toString("utf8");
+  } catch {
+    return "";
+  } finally {
+    await handle?.close();
+  }
+}
+
 function incognitonProgram() {
   const { LOCALAPPDATA = "", ProgramFiles = "" } = process.env;
   return [
@@ -46,6 +97,8 @@ function createSystem({ inc, clock, log }) {
   let lastAt = clock.now();
   let cpu = 0;
   let notifiedAt = 0;
+  let version = "";
+  let versionAt = 0;
 
   /** The busy share of the processor since the last look, at most every 5 seconds. */
   function cpuShare() {
@@ -66,6 +119,24 @@ function createSystem({ inc, clock, log }) {
 
   return {
     load: () => ({ memory: os.freemem() / os.totalmem(), cpu: cpuShare() }),
+    /** The debugging port of the running browser of this profile, or null. */
+    findPort: async (profileId) =>
+      Number(await ask(FIND_PORT, { BRIDGE_PROFILE: profileId })) || null,
+    async proxyFailed(profileId, since) {
+      const folder = path.join(process.env.APPDATA || "", "Incogniton", "Incogniton", "logs");
+      const logs = await Promise.all(
+        [0, 1].map((n) => tail(path.join(folder, `Incogniton-${n}.log`))),
+      );
+      return logs.some((log) => readProxyFailure(log, profileId, since));
+    },
+    /** The installed Incogniton. Looked up again every hour, beside the caller. */
+    incognitonVersion() {
+      if (!versionAt || clock.now() - versionAt > 3_600_000) {
+        versionAt = clock.now();
+        void ask(VERSION).then((found) => (version = found.slice(0, 20) || version));
+      }
+      return version || null;
+    },
     keepAwake(on) {
       if (on && !awake) {
         const child = powershell(AWAKE, { BRIDGE_PID: String(process.pid) });
@@ -102,4 +173,4 @@ function createSystem({ inc, clock, log }) {
   };
 }
 
-module.exports = { createSystem };
+module.exports = { createSystem, readProxyFailure };

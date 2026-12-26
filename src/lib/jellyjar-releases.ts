@@ -4,6 +4,11 @@
 import { compareVersions, LATEST_JELLYJAR_VERSION } from "@/lib/extension-heartbeat";
 
 export const JELLYJAR_RELEASE_NOTES: Record<string, string[]> = {
+  "7.9.0": [
+    "Tries a search that did not load once more, then goes on with the next one. The run log names it.",
+    "Trims old saved data by itself at the start of an Auto Run. Nobody has to press Clear Data or Reset.",
+    "Reports how many posts were new, already in the CRM or seen before.",
+  ],
   "7.8.2": [
     "Starts each search rotation with Garage Door, then runs the remaining keywords in order.",
   ],
