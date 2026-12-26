@@ -62,6 +62,7 @@ import {
   type AutoRunWithItems,
 } from "@/hooks/use-auto-run";
 import { supabase } from "@/integrations/supabase/client";
+import { compareVersions } from "@/lib/extension-heartbeat";
 import {
   aboutTime,
   AUTO_RUN_QUERY_KEY,
@@ -79,6 +80,7 @@ import {
   RUN_LABELS,
   runProgress,
   STATE_LABELS,
+  talhaPc,
   type BridgePc,
 } from "@/lib/auto-run";
 import { connectBridgePc, getBridgePc } from "@/lib/incogniton";
@@ -103,11 +105,13 @@ export function AutoRunPanel({
   profiles,
   selectedIds,
   onClearSelected,
+  bridgeVersion,
   onDownloadBridge,
 }: {
   profiles: AutoRunProfile[];
   selectedIds: Set<string>;
   onClearSelected: () => void;
+  bridgeVersion?: string;
   onDownloadBridge: () => void;
 }) {
   const now = useNow();
@@ -129,7 +133,12 @@ export function AutoRunPanel({
   }
   return (
     <div className="space-y-5">
-      <PcList pcs={pcs} now={now} onDownloadBridge={onDownloadBridge} />
+      <PcList
+        pcs={pcs}
+        now={now}
+        bridgeVersion={bridgeVersion}
+        onDownloadBridge={onDownloadBridge}
+      />
       {pcs.length > 0 && (
         <AutoRunPlan pcs={pcs} now={now} profiles={profiles} selectedIds={selectedIds} />
       )}
@@ -165,10 +174,12 @@ const LOW_MEMORY = 15;
 function PcList({
   pcs,
   now,
+  bridgeVersion,
   onDownloadBridge,
 }: {
   pcs: BridgePc[];
   now: number;
+  bridgeVersion?: string;
   onDownloadBridge: () => void;
 }) {
   const { primaryRole } = useAuth();
@@ -176,13 +187,22 @@ function PcList({
   const [editing, setEditing] = useState<BridgePc | null>(null);
   return (
     <section className="space-y-3 rounded-lg border bg-card p-4">
-      <h3 className="text-sm font-semibold">PCs</h3>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm font-semibold">PCs</h3>
+        {bridgeVersion && (
+          <Button size="sm" variant="ghost" onClick={onDownloadBridge}>
+            <Download className="h-3.5 w-3.5" /> Bridge download v{bridgeVersion}
+          </Button>
+        )}
+      </div>
       {pcs.map((pc) => {
         const status = pcStatus(pc);
         const online = isOnline(pc, now);
         const open = online ? (status.open ?? 0) : 0;
         const room = status.capacity ?? pc.start_capacity;
         const lowMemory = online && status.memory !== undefined && status.memory < LOW_MEMORY;
+        const bridgeNeedsUpdate =
+          status.bridge && bridgeVersion && compareVersions(status.bridge, bridgeVersion) < 0;
         return (
           <div key={pc.id} className="space-y-2 rounded-md border bg-background/40 p-3 text-sm">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -203,11 +223,13 @@ function PcList({
                   status.incogniton === false && "Incogniton is closed (starts by itself)",
                   pc.daily_start && `every day at ${pc.daily_start.slice(0, 5)}`,
                   status.jellyjar?.[0] ? `JellyJar v${status.jellyjar[0]}` : "JellyJar not found",
-                  status.bridge && `Bridge v${status.bridge}`,
+                  status.bridge &&
+                    `${online ? "Bridge" : "Last reported Bridge"} v${status.bridge}`,
                 ]
                   .filter(Boolean)
                   .join(" · ")}
               </span>
+              {bridgeNeedsUpdate && <StatusChip tone="amber">Bridge update available</StatusChip>}
               {canManage && (
                 <Button
                   size="sm"
@@ -497,7 +519,11 @@ function StartRun({
   const [pickedGroups, setPickedGroups] = useState<string[]>([]);
   const [pcId, setPcId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const pc = pcs.find((p) => p.id === pcId) ?? pcs.find((p) => isOnline(p, now)) ?? pcs[0];
+  const pc =
+    pcs.find((p) => p.id === pcId) ??
+    talhaPc(pcs, now) ??
+    pcs.find((p) => isOnline(p, now)) ??
+    pcs[0];
   const everyone = useMemo(() => runAllOrder(profiles), [profiles]);
   const sections = useMemo(() => {
     const groups = new Map<string, { size: number; priority: string }>();
@@ -717,6 +743,7 @@ function RunCard({
   const { busy, control } = useAutoRunActions();
   const live = isActiveRun(run);
   const [open, setOpen] = useState(live);
+  const [showLog, setShowLog] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const atOnce = (pc && (pcStatus(pc).capacity ?? pc.start_capacity)) || 1;
   const p = runProgress(run.items, atOnce);
@@ -764,6 +791,14 @@ function RunCard({
                 .join(" · ")}
             </span>
           </button>
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-expanded={showLog}
+            onClick={() => setShowLog(!showLog)}
+          >
+            Run log
+          </Button>
           {live && run.status !== "stopping" && (
             <>
               <Button
@@ -875,13 +910,16 @@ function RunCard({
                     <td className="tabular-nums">{item.posts}</td>
                     <td className="space-y-1 text-xs">
                       {problem ? (
-                        <p title={item.problem_detail ?? undefined}>
+                        <p>
                           <strong>{problem.title}.</strong>{" "}
                           {item.state === "needs_help" && problem.fix}
                           {until && `Leave it closed until ${formatPKT(until)}.`}
                         </p>
                       ) : (
                         !isFinished(item.state) && item.progress
+                      )}
+                      {item.problem_detail && item.problem !== "limited" && (
+                        <p className="break-words text-muted-foreground">{item.problem_detail}</p>
                       )}
                       {share > 0 && share < 1 && (
                         <ToneBar
@@ -902,6 +940,44 @@ function RunCard({
           </table>
         </div>
       )}
+      {showLog && <RunLog run={run} />}
     </section>
+  );
+}
+
+function RunLog({ run }: { run: AutoRunWithItems }) {
+  const log = useQuery({
+    queryKey: [...AUTO_RUN_QUERY_KEY, "events", run.id],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("auto_run_events")
+        .select("id, at, item_id, kind, detail")
+        .eq("run_id", run.id)
+        .order("id", { ascending: false })
+        .limit(100);
+      if (error) throw error;
+      return data;
+    },
+    refetchInterval: isActiveRun(run) ? 5_000 : false,
+  });
+  const profileNames = new Map(run.items.map((item) => [item.id, item.profile_name]));
+  return (
+    <div className="max-h-72 space-y-2 overflow-auto border-t p-4 text-xs" aria-label="Run log">
+      {log.isPending && <p>Loading run log…</p>}
+      {log.isError && <p role="alert">Could not load the run log. {log.error.message}</p>}
+      {log.data?.length === 0 && <p>Waiting for the Bridge to send run events.</p>}
+      {log.data?.map((entry) => (
+        <div key={entry.id} className="break-words border-b pb-2 last:border-b-0">
+          <time className="text-muted-foreground" dateTime={entry.at}>
+            {formatPKT(entry.at)}
+          </time>
+          {entry.item_id && (
+            <span className="ml-2 font-medium">{profileNames.get(entry.item_id)}</span>
+          )}
+          <span className="ml-2">{entry.kind}</span>
+          {entry.detail && <p className="text-muted-foreground">{entry.detail}</p>}
+        </div>
+      ))}
+    </div>
   );
 }

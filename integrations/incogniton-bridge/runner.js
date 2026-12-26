@@ -10,10 +10,12 @@
 
 const { closeProfile, openProfile } = require("./incogniton");
 const { Capacity } = require("./capacity");
+const { randomUUID } = require("crypto");
+const { compareVersions } = require("./jellyjar");
 
 const MINUTE = 60_000;
 const TIMES = {
-  connect: 2.5 * MINUTE, // open, but JellyJar hasn't reported
+  connect: 1.5 * MINUTE, // includes time for the worker's startup alarm
   otherName: 1 * MINUTE, // before accepting a JellyJar that has another name saved
   begin: 3 * MINUTE, // connected, but the run hasn't started
   run: 75 * MINUTE,
@@ -21,6 +23,7 @@ const TIMES = {
   send: 5 * MINUTE,
   silent: 3 * MINUTE,
   help: 15 * MINUTE,
+  closeRetry: 30_000,
 };
 const FAILS_BEFORE_PAUSE = 3;
 /** This many profiles limited by Nextdoor within this time pause the run. */
@@ -46,9 +49,11 @@ class Runner {
     this.pc = { start_capacity: 6, max_capacity: 10 };
     this.events = [];
     this.pause = null;
-    this.failsInARow = 0;
+    this.startupFailures = [];
+    this.startupPaused = false;
     this.limits = []; // when Nextdoor limited a profile, lately
     this.incognitonStarts = 0;
+    this.incognitonStarting = false;
     this.canary = null; // JellyJar version that must prove itself in one profile
     this.canaryMisses = 0;
     this.hold = false; // an update is being installed
@@ -62,6 +67,8 @@ class Runner {
     const saved = this.store.load() || {};
     this.run = saved.run || null;
     this.canary = saved.canary || null;
+    this.startupPaused = !!saved.startupPaused;
+    this.pause = saved.pause || null;
     for (const item of saved.items || []) {
       // What was in progress when the Bridge stopped is looked at again.
       const recheck = ["opening", "closing"].includes(item.state) || item.open;
@@ -70,8 +77,16 @@ class Runner {
   }
 
   save() {
-    const items = [...this.items.values()].map(({ busy, recheck, work, cancel, ...item }) => item);
-    this.store.save({ run: this.run, canary: this.canary, items });
+    const items = [...this.items.values()].map(
+      ({ busy, recheck, work, cancel, linkProblem, ...item }) => item,
+    );
+    this.store.save({
+      run: this.run,
+      canary: this.canary,
+      startupPaused: this.startupPaused,
+      pause: this.pause,
+      items,
+    });
   }
 
   event(item, kind, detail = "") {
@@ -150,14 +165,17 @@ class Runner {
     if (id !== (this.run ? this.run.id : null)) {
       this.capacity.reset();
       this.limits = [];
-      this.failsInARow = 0;
+      this.startupFailures = [];
+      this.startupPaused = false;
       this.incognitonStarts = 0;
     }
     // A pause made here stays until the CRM has heard of it.
     const status = run && this.pause && this.pause.run_id === id ? "paused" : run && run.status;
-    if (run && status === "running" && this.run && this.run.status === "paused") {
+    const resumed =
+      run && status === "running" && this.run?.id === id && this.run.status === "paused";
+    if (resumed) {
       this.limits = [];
-      this.failsInARow = 0;
+      this.startupFailures = [];
       this.incognitonStarts = 0;
     }
     this.run = run ? { id, status } : null;
@@ -184,6 +202,16 @@ class Runner {
       item.name = given.name;
       item.area = given.area || "";
       if (given.command && !item.commandDone) this.command(item, given.command);
+    }
+    if (resumed && this.startupPaused) {
+      this.startupPaused = false;
+      for (const item of this.items.values()) {
+        if (item.state !== "needs_help" || !["launch_failed", "no_jellyjar"].includes(item.problem))
+          continue;
+        item.relaunches = 0;
+        this.event(item, "retrying after Resume");
+        this.again(item);
+      }
     }
     // No longer in the CRM's list: stopped or deleted there.
     for (const item of this.items.values()) {
@@ -213,7 +241,6 @@ class Runner {
   goOn(item) {
     const fixed = { problem: null, problemDetail: null };
     if (!item.session) {
-      item.launchedAt = 0;
       return this.set(item, { ...fixed, state: "opening", openedAt: this.clock.now() });
     }
     if (item.problem === "posts_not_sending") return this.set(item, { ...fixed, state: "sending" });
@@ -237,7 +264,9 @@ class Runner {
       if (now - s.lastSeen > 60 * MINUTE) this.sessions.delete(other);
     }
 
-    const item = this.itemOf(session) || this.bind(session, profileId);
+    const existing = this.itemOf(session);
+    if (profileId && existing && existing.profileId !== profileId) return { command: "none" };
+    const item = existing || this.bind(session, profileId);
     if (!item) return { command: "none" };
     const reply = { command: "none", profile: { name: item.name, area: item.area } };
     if (item.busy) return reply;
@@ -266,7 +295,13 @@ class Runner {
     const items = [...this.items.values()];
     let item = profileId
       ? items.find((i) => i.profileId === profileId && i.open && !i.closingTo)
-      : items.find((i) => i.state === "opening" && i.openedAt && !i.session);
+      : items.find(
+          (i) =>
+            i.state === "opening" &&
+            i.openedAt &&
+            !i.session &&
+            (!i.debugPort || name === key(i.name)),
+        );
     if (profileId) {
       if (!item) return null;
     } else if (item) {
@@ -283,13 +318,17 @@ class Runner {
     }
     item.session = session.id;
     this.event(item, "connected", `JellyJar ${session.report.version || "?"}`);
-    if (this.canary && session.report.version === this.canary) {
+    if (
+      this.canary &&
+      typeof session.report.version === "string" &&
+      compareVersions(session.report.version, this.canary) >= 0
+    ) {
       this.canary = null;
       this.canaryMisses = 0;
       this.onCanary(true);
     }
     if (item.state === "opening") {
-      this.failsInARow = 0;
+      this.startupFailures = [];
       this.set(item, { state: "connected", progress: null, runKey: this.nextKey(item) });
     }
     this.save();
@@ -298,7 +337,7 @@ class Runner {
 
   nextKey(item) {
     item.runs = (item.runs || 0) + 1;
-    return `${item.id}:${item.runs}`;
+    return `${item.id}:${randomUUID()}`;
   }
 
   /** Moves a profile along with what its JellyJar says. */
@@ -319,9 +358,28 @@ class Runner {
     const run = report.run || {};
     if (run.key !== item.runKey) return;
     const posts = Math.max(item.posts || 0, Number(run.posts) || 0);
-    if (item.state === "connected") this.set(item, { state: "running" });
+    if (item.state === "connected") {
+      if (run.phase === "starting") return;
+      if (run.phase === "error" || run.phase === "stopped") {
+        return this.runAgain(
+          item,
+          "start_failed",
+          run.error || "JellyJar could not start the first search.",
+        );
+      }
+      if (!["running", "finished"].includes(run.phase)) return;
+      this.event(item, "scraping started", String(run.progress || ""));
+      this.set(item, { state: "running" });
+    }
     if (item.state === "running") {
-      this.set(item, { posts, progress: String(run.progress || "").slice(0, 200) || null });
+      const scanned = Number(run.scanned);
+      const progress = [
+        run.progress,
+        Number.isFinite(scanned) && scanned >= 0 ? `${scanned} scanned` : null,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      this.set(item, { posts, progress: progress.slice(0, 200) || null });
       if (run.phase === "finished") {
         // Posts seen but none wanted is a normal, quiet day. None seen is not.
         if (run.scanned === 0) this.runAgain(item, "no_posts", "JellyJar saw no posts at all.");
@@ -385,6 +443,7 @@ class Runner {
       item.cancel = state;
       return;
     }
+    if (item.retryCloseAt) return this.set(item, { retryCloseTo: state });
     if (!item.open) {
       this.event(item, state);
       return this.set(item, { state, session: null, progress: null });
@@ -405,14 +464,31 @@ class Runner {
     if (item.closingTo) return;
     this.set(item, { state: "closing", closingTo: then, progress: null });
     this.background(item, async () => {
-      const closed = await closeProfile(this.inc, item.profileId, { clock: this.clock });
+      const closed = await closeProfile(this.inc, item.profileId, { clock: this.clock }).catch(
+        (err) => ({
+          ok: false,
+          detail: err?.message || "Incogniton did not confirm the profile closed.",
+        }),
+      );
+      if (!closed.ok) {
+        this.event(item, "close unconfirmed", closed.detail);
+        return this.set(item, {
+          closingTo: null,
+          retryCloseTo: then,
+          retryCloseAt: this.clock.now() + TIMES.closeRetry,
+          progress: "Waiting to confirm the profile closed",
+        });
+      }
       this.event(item, closed.forced ? "closed by force" : "closed", closed.detail);
       const failed = then === "failed" || (then === "skipped" && !!item.limitedAt);
       this.set(item, {
         state: then,
         closingTo: null,
+        retryCloseAt: null,
+        retryCloseTo: null,
         open: false,
         openedAt: null,
+        debugPort: null,
         session: null,
         runKey: null,
         problem: failed ? item.problem : null,
@@ -443,19 +519,23 @@ class Runner {
 
   // ─── Opening ────────────────────────────────────────────────────────────
   open(item) {
+    item.linkProblem = null;
+    this.event(item, "opening in Incogniton");
     this.set(item, {
       state: "opening",
       attempts: (item.attempts || 0) + 1,
       session: null,
       openedAt: null,
+      launchedAt: this.clock.now(),
+      debugPort: null,
       progress: "Opening in Incogniton",
       problem: null,
       problemDetail: null,
     });
-    item.launchedAt = this.clock.now();
     this.background(item, async () => {
       const result = await openProfile(this.inc, item.profileId, {
         clock: this.clock,
+        automation: true,
         cancelled: () => !!item.cancel,
         onTry: ({ attempt, open, detail }) =>
           this.event(item, open ? "opened" : `launch try ${attempt} failed`, detail),
@@ -469,7 +549,13 @@ class Runner {
       }
       if (result.ok) {
         const openedAt = this.clock.now();
-        return this.set(item, { open: true, openedAt, progress: "Waiting for JellyJar" });
+        this.incognitonStarts = 0;
+        return this.set(item, {
+          open: true,
+          openedAt,
+          debugPort: result.port || null,
+          progress: "Waiting for JellyJar",
+        });
       }
       if (result.code === "already_open") {
         this.event(item, "skipped", result.detail);
@@ -482,25 +568,38 @@ class Runner {
       if (result.code === "incogniton_down") return this.incognitonDown(item);
       this.capacity.trouble();
       this.help(item, result.code, result.detail);
-      this.failed();
+      this.failed(result.code);
     });
   }
 
   async incognitonDown(item) {
-    this.event(item, "Incogniton is closed");
-    this.set(item, { state: "waiting", progress: null, attempts: item.attempts - 1 });
-    this.incognitonStarts += 1;
-    if (this.incognitonStarts > 3 || !(await this.system.startIncogniton())) {
-      this.pauseRun("Incogniton is closed and could not be started. Open it, then press Resume.");
+    this.event(item, "Incogniton API unreachable");
+    this.set(item, { state: "waiting", progress: null, attempts: Math.max(0, item.attempts - 1) });
+    this.incognitonStarting = true;
+    try {
+      this.incognitonStarts += 1;
+      if (this.incognitonStarts > 3 || !(await this.system.startIncogniton())) {
+        this.pauseRun(
+          "Incogniton's local API is unreachable. Open Incogniton and check Settings → Automation, then press Resume.",
+        );
+      }
+    } finally {
+      this.incognitonStarting = false;
     }
   }
 
-  failed() {
-    this.failsInARow += 1;
-    if (this.failsInARow < FAILS_BEFORE_PAUSE) return;
-    this.pauseRun(
-      `${FAILS_BEFORE_PAUSE} profiles in a row did not open. Check Incogniton and the internet on this PC, then press Resume.`,
-    );
+  failed(problem) {
+    this.startupFailures.push(problem);
+    if (this.run?.status !== "running" || this.startupFailures.length < FAILS_BEFORE_PAUSE) return;
+    const launchOnly = this.startupFailures.every((code) => code === "launch_failed");
+    const linkOnly = this.startupFailures.every((code) => code === "no_jellyjar");
+    const reason = launchOnly
+      ? "did not open in Incogniton. Open the run log and check the launch errors"
+      : linkOnly
+        ? "opened but JellyJar did not connect. Check that JellyJar is enabled in those profiles and that Incogniton allows browser remote control"
+        : "could not start. Open the run log to check the Incogniton and JellyJar errors";
+    this.startupPaused = true;
+    this.pauseRun(`${FAILS_BEFORE_PAUSE} profiles in a row ${reason}, then press Resume.`);
   }
 
   // ─── The loop ───────────────────────────────────────────────────────────
@@ -509,7 +608,10 @@ class Runner {
     this.ticking = true;
     try {
       for (const item of [...this.items.values()]) {
-        if (!item.busy && !FINISHED.has(item.state)) await this.step(item);
+        if (FINISHED.has(item.state)) continue;
+        if (item.busy && item.state === "opening" && this.run?.status === "stopping") {
+          this.finish(item, "cancelled");
+        } else if (!item.busy) await this.step(item);
       }
       this.openNext();
       this.system.keepAwake(this.run ? this.run.status !== "paused" : this.awake);
@@ -520,28 +622,42 @@ class Runner {
 
   async step(item) {
     if (item.recheck) return this.recheck(item);
-    if (this.run && this.run.status === "stopping") return this.finish(item, "cancelled");
     const now = this.clock.now();
+    if (item.retryCloseAt) {
+      if (now >= item.retryCloseAt)
+        this.close(item, this.run?.status === "stopping" ? "cancelled" : item.retryCloseTo);
+      return;
+    }
+    if (this.run && this.run.status === "stopping") return this.finish(item, "cancelled");
     const waited = now - item.since;
     const session = this.sessions.get(item.session);
     const silent = now - Math.max(item.since, session ? session.lastSeen : 0) > TIMES.silent;
 
     if (item.state === "opening" && item.openedAt && now - item.openedAt > TIMES.connect) {
+      const detail = item.linkProblem || "The profile opened, but JellyJar did not report.";
       if (item.relaunches < 1) {
         item.relaunches += 1;
-        this.event(item, "opened again", "JellyJar did not report.");
+        this.event(item, "reopening profile", detail);
         return this.again(item);
       }
-      const detail = "The profile opened, but JellyJar 7.7.0 or later did not report from it.";
       this.help(item, "no_jellyjar", detail);
       // One profile may simply not have JellyJar; two in a row means the new version.
       if (this.canary && ++this.canaryMisses >= 2) {
+        const version = this.canary;
         this.canary = null;
         this.canaryMisses = 0;
-        this.onCanary(false);
+        this.onCanary(false, version);
         return this.pauseRun("The new JellyJar did not start, so the old one was put back.");
       }
-      return this.failed();
+      return this.failed("no_jellyjar");
+    }
+    if (
+      item.state === "opening" &&
+      item.openedAt &&
+      item.linkProblem &&
+      now - item.openedAt > 10_000
+    ) {
+      this.set(item, { progress: item.linkProblem });
     }
     if (["connected", "running"].includes(item.state) && silent) {
       if (item.relaunches < 1) {
@@ -564,7 +680,7 @@ class Runner {
     if (item.state === "sending" && waited > TIMES.send) {
       return this.help(item, "posts_not_sending", "Posts are still waiting to be sent to the CRM.");
     }
-    if (item.state === "needs_help" && waited > TIMES.help) {
+    if (item.state === "needs_help" && waited > TIMES.help && this.run?.status !== "paused") {
       if (item.triedAtEnd) return this.finish(item, "failed");
       item.triedAtEnd = true;
       item.relaunches = 0;
@@ -583,17 +699,37 @@ class Runner {
       return;
     }
     item.recheck = false;
-    const then = item.closingTo;
+    const then = item.closingTo || item.retryCloseTo;
     item.closingTo = null;
+    if (status.state === "busy" || status.state === "unknown") {
+      item.recheck = true;
+      item.closingTo = then;
+      if (this.clock.now() - item.since > 3 * MINUTE) {
+        item.recheck = false;
+        item.closingTo = null;
+        if (then) {
+          this.set(item, { retryCloseAt: this.clock.now(), retryCloseTo: then });
+        } else {
+          this.help(item, "launch_failed", `Could not confirm Incogniton status: ${status.answer}`);
+        }
+      }
+      return;
+    }
     if (status.state === "closed") {
       item.open = false;
       const back = then || (item.state === "needs_help" ? "needs_help" : "waiting");
-      return this.set(item, { state: back, session: null, progress: null });
+      return this.set(item, {
+        state: back,
+        session: null,
+        progress: null,
+        retryCloseAt: null,
+        retryCloseTo: null,
+      });
     }
     item.open = true;
+    item.debugPort = status.port || item.debugPort || null;
     if (then) return this.close(item, then);
     if (["opening", "waiting"].includes(item.state)) {
-      item.launchedAt = 0;
       const openedAt = this.clock.now();
       this.set(item, { state: "opening", openedAt, session: null });
     }
@@ -601,7 +737,7 @@ class Runner {
   }
 
   openNext() {
-    if (!this.run || this.run.status !== "running" || this.hold) return;
+    if (!this.run || this.run.status !== "running" || this.hold || this.incognitonStarting) return;
     const items = [...this.items.values()];
     const inUse = this.openItems().length;
     const load = this.system.load();
@@ -613,7 +749,11 @@ class Runner {
     });
     // One at a time; a first one that waits for help leaves room for the second.
     if (this.canary) room = 1 + this.canaryMisses;
-    if (inUse >= room || items.some((i) => i.state === "opening" || i.recheck)) return;
+    const starting = items.some(
+      (i) =>
+        i.state === "opening" || i.recheck || (i.closingTo === "waiting" && i.open && !i.session),
+    );
+    if (inUse >= room || starting) return;
     // Never stuck on low memory alone: with nothing open, one may always open.
     if (inUse > 0 && load.memory < 0.15) return;
     const next = items

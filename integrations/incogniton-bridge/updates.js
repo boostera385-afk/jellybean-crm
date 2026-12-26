@@ -1,15 +1,22 @@
 /**
- * Keeps JellyJar and the Bridge on the CRM's version. Files are taken only from
- * the CRM, must match its fingerprint, and are swapped only while no profile of
- * a run is open. A new JellyJar proves itself in one profile first (runner.js);
- * a new Bridge is swapped in by supervisor.js, which also undoes a broken one.
+ * Updates JellyJar from the newest connected profile copy or the CRM release.
+ * CRM files must match their fingerprint. The Bridge swaps files while no
+ * profile of a run is open. supervisor.js can undo a broken Bridge release.
  */
 
 const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 const { DATA_DIR } = require("./config");
-const { listFolders, rollbackAll, updateAll } = require("./jellyjar");
+const { registerProfileFolders } = require("./discover");
+const {
+  compareVersions,
+  listFolders,
+  newestLocalJellyJar,
+  rollbackAll,
+  updateAll,
+  upgradeFromLocalJellyJar,
+} = require("./jellyjar");
 
 const CHECK_MS = 10 * 60_000;
 const FIRST_AUTO_RUN = "7.7.0";
@@ -23,7 +30,7 @@ function fingerprint(files) {
 }
 
 function atLeast(version, wanted) {
-  return String(version).localeCompare(wanted, undefined, { numeric: true }) >= 0;
+  return !!version && !!wanted && compareVersions(version, wanted) >= 0;
 }
 
 function createUpdates({
@@ -35,10 +42,10 @@ function createUpdates({
   version,
   restart,
   dataDir = DATA_DIR,
+  env = process.env,
 }) {
   let checkedAt = 0;
   let busy = false;
-  let lastRun = null;
 
   async function files(kind) {
     const got = await cloud.request({ action: "files", kind }, 120_000);
@@ -50,22 +57,19 @@ function createUpdates({
 
   async function updateJellyJar(release) {
     const { jellyjarStamp, badJellyJar } = config.read();
-    const folders = listFolders(dataDir).filter((f) => f.version);
+    const folders = listFolders(dataDir).filter(
+      (f) => f.version && atLeast(release.version, f.version),
+    );
     if (!folders.length || release.version === badJellyJar) return;
     if (release.stamp === jellyjarStamp && folders.every((f) => f.version === release.version)) {
       return;
     }
     const got = await files("jellyjar");
-    const results = updateAll(got.files, dataDir);
-    const failed = results.filter((r) => !r.ok);
-    for (const r of results) {
-      runner.event(
-        null,
-        r.ok ? `JellyJar ${r.from} → ${r.version}` : "JellyJar update failed",
-        r.error,
-      );
-    }
-    if (failed.length) return;
+    const results = updateAll(got.files, dataDir, {
+      eligible: (_, installed) => atLeast(got.version, installed),
+    });
+    reportJellyJarUpdates(results);
+    if (results.some((r) => !r.ok)) return;
     config.save({ jellyjarStamp: got.stamp });
     // Versions before 7.7.0 can't do Auto Run: going back to one would not help.
     if (results.some((r) => r.from !== r.version && atLeast(r.from, FIRST_AUTO_RUN))) {
@@ -73,8 +77,22 @@ function createUpdates({
     }
   }
 
+  function reportJellyJarUpdates(results) {
+    for (const r of results) {
+      runner.event(
+        null,
+        r.ok ? `JellyJar ${r.from} → ${r.version}` : "JellyJar update failed",
+        r.error,
+      );
+    }
+  }
+
   async function updateBridge(release) {
-    if (!restart || release.version === version || release.version === config.read().badBridge) {
+    if (
+      !restart ||
+      atLeast(version, release.version) ||
+      release.version === config.read().badBridge
+    ) {
       return;
     }
     const got = await files("bridge");
@@ -96,31 +114,51 @@ function createUpdates({
   return {
     async check() {
       if (busy || !config.read().key || !runner.idle) return;
-      const run = runner.run ? runner.run.id : null;
-      if (run && run !== lastRun) checkedAt = 0; // always before a new run
-      lastRun = run;
       if (checkedAt && clock.now() - checkedAt < CHECK_MS) return;
       busy = true;
       runner.hold = true; // nothing opens while files are being replaced
+      let local;
       try {
-        const release = await cloud.request({ action: "release" });
+        const added = registerProfileFolders({ dataDir, env });
+        if (added.length) {
+          config.save({ jellyjarStamp: null });
+          log(`✓ Found JellyJar: ${added.join(", ")}`);
+        }
+        const { badJellyJar } = config.read();
+        local = newestLocalJellyJar(dataDir, null, badJellyJar);
+        const release = await cloud.request({ action: "release" }, 5_000);
         checkedAt = clock.now();
         if (!runner.idle) return;
-        if (release.jellyjar) await updateJellyJar(release.jellyjar);
-        if (release.bridge && !runner.run) await updateBridge(release.bridge);
+        if (
+          release.jellyjar &&
+          release.jellyjar.version !== badJellyJar &&
+          (!local || atLeast(release.jellyjar.version, local.version))
+        ) {
+          await updateJellyJar(release.jellyjar);
+        } else if (local) {
+          reportJellyJarUpdates(upgradeFromLocalJellyJar(local, dataDir));
+        }
+        if (release.bridge && (!runner.run || runner.run.status === "paused"))
+          await updateBridge(release.bridge);
       } catch (err) {
         checkedAt = clock.now() - CHECK_MS + 60_000; // try again in a minute
         log(`✗ Update: ${err.message}`);
+        if (local && runner.idle) {
+          try {
+            reportJellyJarUpdates(upgradeFromLocalJellyJar(local, dataDir));
+          } catch (localErr) {
+            log(`✗ Local JellyJar update: ${localErr.message}`);
+          }
+        }
       } finally {
         runner.hold = false;
         busy = false;
       }
     },
     /** The new JellyJar didn't report from its first profile: put the old one back. */
-    undoJellyJar() {
-      const { version: bad } = listFolders(dataDir).find((f) => f.version) || {};
-      config.save({ badJellyJar: bad || null, jellyjarStamp: null });
-      const results = rollbackAll(dataDir);
+    undoJellyJar(bad) {
+      config.save({ badJellyJar: bad, jellyjarStamp: null });
+      const results = rollbackAll(dataDir, (folder, version) => version === bad);
       for (const r of results) {
         runner.event(null, r.ok ? `JellyJar back to ${r.version}` : "Undo failed", r.error);
       }

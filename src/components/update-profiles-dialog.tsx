@@ -44,10 +44,12 @@ const messageOf = (e: unknown) =>
 export function UpdateProfilesDialog({
   open,
   onOpenChange,
+  bridgeVersion,
   onDownloadBridge,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  bridgeVersion?: string;
   onDownloadBridge: () => void;
 }) {
   const [updating, setUpdating] = useState(false);
@@ -84,7 +86,18 @@ export function UpdateProfilesDialog({
   const folders = pc?.state === "ready" ? pc.folders : [];
   const needsBridge = !!pc && (pc.state !== "ready" || folders.length === 0);
   const storedOk = !!file && checkStoredVersion(file.version) === "ok";
-  const canUpdate = storedOk && folders.some((f) => f.version) && !updating && !bridge.isFetching;
+  const newestLocal = folders
+    .map((folder) => folder.version)
+    .filter((version) => version !== null)
+    .sort((a, b) => compareVersions(b, a))[0];
+  const useNewerLocal =
+    pc?.state === "ready" &&
+    compareVersions(pc.bridge, "2.2.3") >= 0 &&
+    !!file?.version &&
+    !!newestLocal &&
+    compareVersions(newestLocal, file.version) > 0;
+  const targetVersion = useNewerLocal ? newestLocal : file?.version;
+  const canUpdate = (storedOk || useNewerLocal) && !!newestLocal && !updating && !bridge.isFetching;
   const loadError = stored.error ?? bridge.error;
 
   const update = async () => {
@@ -121,6 +134,9 @@ export function UpdateProfilesDialog({
             list, into every JellyJar folder on this PC.
           </DialogDescription>
         </DialogHeader>
+        {pc?.state === "ready" && (
+          <p className="text-sm text-muted-foreground">Installed Bridge v{pc.bridge}</p>
+        )}
 
         {loadError ? (
           <p className="rounded-lg border border-destructive/40 p-3 text-sm">
@@ -129,6 +145,10 @@ export function UpdateProfilesDialog({
         ) : !file || !pc ? (
           <p className="flex items-center gap-2 rounded-lg border p-3 text-sm text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin" /> Checking this PC…
+          </p>
+        ) : results?.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            All detected folders already have the newest available JellyJar version.
           </p>
         ) : results ? (
           <ul className="space-y-2 text-sm">
@@ -178,15 +198,17 @@ export function UpdateProfilesDialog({
                   <span className="block break-all font-medium">{f.folder}</span>
                   <span className="text-muted-foreground">
                     {f.version
-                      ? f.version === file.version
-                        ? `v${f.version}. Updating refreshes its searches, keywords and profiles.`
-                        : `v${f.version} → v${file.version}`
+                      ? f.version === targetVersion
+                        ? useNewerLocal
+                          ? `v${f.version}`
+                          : `v${f.version}. Updating refreshes its searches, keywords and profiles.`
+                        : `v${f.version} → v${targetVersion ?? "unknown"}`
                       : "JellyJar is not in this folder any more. Run install.bat again."}
                   </span>
                 </li>
               ))}
             </ul>
-            {!storedOk && (
+            {!storedOk && !useNewerLocal && (
               <p className="text-sm text-destructive">
                 The stored JellyJar file doesn&apos;t match the version this CRM expects. Refresh
                 the page, or ask an admin to upload the right zip.
@@ -214,6 +236,7 @@ export function UpdateProfilesDialog({
               {needsBridge && (
                 <Button variant="outline" onClick={onDownloadBridge}>
                   <Download className="mr-1.5 h-3.5 w-3.5" /> Download Bridge
+                  {bridgeVersion && ` v${bridgeVersion}`}
                 </Button>
               )}
               <Button

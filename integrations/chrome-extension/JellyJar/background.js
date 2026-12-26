@@ -1,7 +1,5 @@
 // JellyJar — Background Service Worker
 
-const DEFAULT_SEARCH_URL =
-  "https://nextdoor.com/search/posts/?ccid=48929a0f-a231-49bc-ad47-6932dec901b8&navigationScreen=FEED&ssid=b71b3118-bde1-4804-a7ac-fdcc4769ca5e&query=garage+door+repair&postDistance=50&postDistanceUnit=MILES&postDateFilter=TODAY";
 const SINGLE_SEARCH_TEMPLATE_URL =
   "https://nextdoor.com/search/posts/?ccid=48929a0f-a231-49bc-ad47-6932dec901b8&navigationScreen=FEED&ssid=b71b3118-bde1-4804-a7ac-fdcc4769ca5e&query=handyman&postDistance=50&postDistanceUnit=MILES&postDateFilter=TODAY";
 importScripts(
@@ -13,12 +11,13 @@ importScripts(
   "self-reload.js",
   "bridge-link.js",
 );
+const DEFAULT_SEARCH_URL = buildSingleKeywordSearchUrl(FIRST_ROTATION_SEARCH);
 
 const DEFAULT_WEBHOOK_URL = "https://jellybean-crm.lovable.app/api/public/nextdoor-leads";
 const SEARCH_DURATION_VARIATION_SECONDS = 5;
 // Built-in rotation, used when the download has no CRM searches (crm-config.js).
 const BUILT_IN_SEARCH_SEQUENCE = [
-  { label: "Search: garage door repair", durationSeconds: 60, url: DEFAULT_SEARCH_URL },
+  { label: `Search: ${FIRST_ROTATION_SEARCH}`, durationSeconds: 60, url: DEFAULT_SEARCH_URL },
   {
     label: "Search: appliance repair",
     durationSeconds: 60,
@@ -137,7 +136,8 @@ function normalizeUrlForCompare(url) {
   try {
     const u = new URL(String(url || ""));
     u.hash = "";
-    return `${u.origin}${u.pathname}${u.search}`;
+    u.searchParams.sort();
+    return u.href;
   } catch {
     return cleanTextValue(url);
   }
@@ -1710,9 +1710,6 @@ async function startScanOnTab(tabId, config, assignedSourceMode, scrollDurationM
   const tab = await chrome.tabs.get(tabId).catch(() => null);
   if (!tab) return { ok: false, error: "tab_missing" };
 
-  const okScript = await ensureContentScript(tabId);
-  if (!okScript) return { ok: false, error: "content_script_failed" };
-
   let atSource = null;
   try {
     atSource = await ensureTabAtSource(tab, config, assignedSourceMode);
@@ -1786,7 +1783,9 @@ async function runCycleSegment(segment, config, segmentIndex = 0) {
   for (let i = 0; i < tabs.length; i++) {
     const tab = tabs[i];
     if (!tab.id) continue;
-    const runConfig = segment.searchUrl ? { ...config, searchUrl: segment.searchUrl } : config;
+    const runConfig = segment.searchUrl
+      ? { ...config, searchUrl: segment.searchUrl, startFromTop: segment.startFromTop === true }
+      : config;
     const result = await startScanOnTab(tab.id, runConfig, segment.sourceMode, segment.durationMs);
     if (!result || result.ok !== true) {
       startError = cleanTextValue(result && result.error) || "segment_start_failed";
@@ -2097,8 +2096,8 @@ async function continueAutoCycle() {
     return { ok: false, error: "not_running" };
   const runDeadlineAt = Number(autoState.runDeadlineAt || 0);
   if (runDeadlineAt && runDeadlineAt <= Date.now()) {
-    await stopAutoCycle();
     await finishBridgeRun();
+    await stopAutoCycle();
     return;
   }
   const segments = getCycleSegments(config);
@@ -2128,8 +2127,8 @@ async function continueAutoCycle() {
     ["search", "both"].includes(String(config.sourceMode || "").toLowerCase()) &&
     String(config.searchPlanMode || "rotation").toLowerCase() === "rotation";
   if (isSearchRotation) {
-    await stopAutoCycle();
     await finishBridgeRun();
+    await stopAutoCycle();
     return { ok: true, completed: true };
   }
 
@@ -2161,7 +2160,7 @@ async function continueAutoCycle() {
   await startAutoCycle(false);
 }
 
-async function startAutoCycle(resetSession = false) {
+async function startAutoCycle(resetSession = false, bridgeRunKey = null) {
   if (await limitedSeconds()) return { ok: false, error: "nextdoor_limit" };
   const config = await getConfig();
   if (!hasActiveFilters(config)) {
@@ -2176,7 +2175,7 @@ async function startAutoCycle(resetSession = false) {
   }
   const previousState = await getAutoState();
   const runDeadlineAt = getRunDeadlineAt(config, previousState.runDeadlineAt, resetSession);
-  await setAutoState({ runDeadlineAt, mode: "auto", paused: false, error: "" });
+  await setAutoState({ runDeadlineAt, mode: "auto", paused: false, error: "", bridgeRunKey });
   const segments = getCycleSegments(config);
   const first = segments[0];
 
@@ -2186,7 +2185,11 @@ async function startAutoCycle(resetSession = false) {
   await storageSet({ [STATS_KEY]: stats });
   emitMessage({ type: "STATS_UPDATED", stats });
 
-  const result = await runCycleSegment(first, config, 0);
+  const result = await runCycleSegment({ ...first, startFromTop: resetSession }, config, 0);
+  if (bridgeRunKey && result?.skipped) {
+    await stopAutoCycle();
+    return { ok: false, error: result.error };
+  }
   return result && result.ok === false ? result : { ok: true };
 }
 
@@ -2312,6 +2315,7 @@ async function stopAllRunsNow() {
     pausedRemainingMs: 0,
     pausedRunDeadlineRemainingMs: 0,
     managedTabId: 0,
+    bridgeRunKey: null,
     error: "",
   });
 
@@ -2603,13 +2607,18 @@ async function prepareAfterInstall() {
 
 chrome.runtime.onStartup.addListener(async () => {
   watchExtensionFiles();
-  watchBridge();
-  const queue = await getSheetsQueue();
-  if (queue.length) createAlarm(ALARM_SHEETS_FLUSH, FLUSH_INTERVAL_MS);
-  await clearAlarm(ALARM_RESUME_JOBS);
-  const autoState = await getAutoState();
-  if (autoState && autoState.running) {
-    await withRunControl(() => resumeSavedRun());
+  try {
+    const queue = await getSheetsQueue();
+    if (queue.length) createAlarm(ALARM_SHEETS_FLUSH, FLUSH_INTERVAL_MS);
+    await clearAlarm(ALARM_RESUME_JOBS);
+    await withRunControl(async () => {
+      const state = await getAutoState();
+      if (!state.running) return;
+      if (state.bridgeRunKey) await stopAllRunsNow();
+      else await resumeSavedRun();
+    });
+  } finally {
+    watchBridge();
   }
 });
 

@@ -2,17 +2,17 @@
  * Talks to JellyJar inside the profiles of a run.
  *
  * JellyJar can't call the Bridge from a profile with a proxy: Incogniton sends
- * every request through the proxy, also those to this PC. So the Bridge calls
- * JellyJar. Incogniton opens each profile with a local debugging port and writes
- * it to DevToolsActivePort in the profile's folder. Only JellyJar's own
- * background script is ever connected to, never a page.
+ * requests to this PC may fail. The Bridge uses the local automation port
+ * Incogniton returns, or a fresh DevToolsActivePort file on older versions.
  */
 
 const fs = require("fs");
 const path = require("path");
 
-const EVERY_MS = 5_000;
-const ANSWER_MS = 15_000;
+const EVERY_MS = 1_000;
+const REPORT_MS = 5_000;
+const CONNECT_MS = 3_000;
+const ANSWER_MS = 10_000;
 const PROFILE_ID = /^[A-Za-z0-9-]{8,80}$/;
 
 function configFolder(env = process.env) {
@@ -26,7 +26,7 @@ function readPort(folder, profileId, since = 0) {
   const file = path.join(folder, profileId, "DevToolsActivePort");
   try {
     // An older file is from an earlier launch: its port may be another profile's now.
-    if (fs.statSync(file).mtimeMs < since - 5_000) return null;
+    if (fs.statSync(file).mtimeMs < since) return null;
     const port = Number(fs.readFileSync(file, "utf8").split("\n")[0]);
     return Number.isInteger(port) && port > 0 && port < 65536 ? port : null;
   } catch {
@@ -51,7 +51,7 @@ function openTarget(url, WebSocketClass) {
     const timer = setTimeout(() => {
       end("No connection in time.");
       socket.close();
-    }, ANSWER_MS);
+    }, CONNECT_MS);
     const target = {
       get closed() {
         return closed;
@@ -70,7 +70,13 @@ function openTarget(url, WebSocketClass) {
             fail: (err) => (clearTimeout(late), fail(err)),
           });
           const params = { expression, awaitPromise: true, returnByValue: true };
-          socket.send(JSON.stringify({ id, method: "Runtime.evaluate", params }));
+          try {
+            socket.send(JSON.stringify({ id, method: "Runtime.evaluate", params }));
+          } catch (err) {
+            waiting.delete(id);
+            clearTimeout(late);
+            fail(err);
+          }
         }),
     };
     socket.onopen = () => {
@@ -99,8 +105,9 @@ function openTarget(url, WebSocketClass) {
 /** Finds JellyJar's background script in the browser at `port`; null when it sleeps. */
 async function findJellyJar(port, { fetchFn, WebSocketClass }) {
   const res = await fetchFn(`http://127.0.0.1:${port}/json/list`, {
-    signal: AbortSignal.timeout(5_000),
+    signal: AbortSignal.timeout(CONNECT_MS),
   });
+  if (!res.ok) throw new Error(`Browser debugging answered HTTP ${res.status}.`);
   for (const t of await res.json()) {
     const isWorker = t.type === "service_worker" && /^chrome-extension:\/\//.test(t.url);
     if (!isWorker || !t.webSocketDebuggerUrl) continue;
@@ -128,16 +135,32 @@ function createBrowserLink({
 
   async function visit(item) {
     const { profileId } = item;
-    let target = links.get(profileId);
-    if (!target || target.closed) {
+    const openedAt = item.openedAt;
+    const stillOpen = () => item.open && item.openedAt === openedAt && !item.closingTo;
+    let link = links.get(profileId);
+    if (link && (link.target.closed || link.openedAt !== openedAt)) {
+      link.target.close();
       links.delete(profileId);
-      const port = readPort(folder, profileId, item.launchedAt || 0);
-      target = port && (await findJellyJar(port, { fetchFn, WebSocketClass }));
-      if (!target) return;
-      links.set(profileId, target);
+      link = null;
     }
+    if (!link) {
+      const port =
+        item.debugPort || (item.launchedAt && readPort(folder, profileId, item.launchedAt));
+      if (!port) throw new Error("Incogniton did not provide a debugging port for this launch.");
+      const target = await findJellyJar(port, { fetchFn, WebSocketClass });
+      if (!target)
+        throw new Error("The profile opened, but JellyJar's background worker is unavailable.");
+      if (!stillOpen()) return target.close();
+      link = { target, openedAt, due: 0 };
+      links.set(profileId, link);
+    }
+    if (link.due > Date.now() && !["opening", "connected"].includes(item.state)) return;
+    const { target } = link;
     const report = await target.run("bridgeReport()");
-    if (!report || typeof report !== "object") return;
+    if (!stillOpen()) return;
+    if (!report || typeof report !== "object") throw new Error("JellyJar returned no status.");
+    item.linkProblem = null;
+    link.due = Date.now() + REPORT_MS;
     const reply = runner.checkin(report, profileId);
     if (reply.command === "start") {
       const args = [reply.key, reply.profile].map((a) => JSON.stringify(a)).join(", ");
@@ -150,7 +173,7 @@ function createBrowserLink({
   function round() {
     const open = runner.openItems().filter((i) => i.openedAt && !i.closingTo);
     const ids = new Set(open.map((i) => i.profileId));
-    for (const [id, target] of links) {
+    for (const [id, { target }] of links) {
       if (ids.has(id)) continue;
       target.close();
       links.delete(id);
@@ -162,11 +185,11 @@ function createBrowserLink({
           working.add(item.profileId);
           try {
             await visit(item);
-          } catch {
+          } catch (err) {
             // Closing, reloading or asleep: the next round looks again, and the
             // runner opens the profile again when it stays silent.
-            const target = links.get(item.profileId);
-            if (target) target.close();
+            item.linkProblem = err?.message || "Could not contact JellyJar.";
+            links.get(item.profileId)?.target.close();
             links.delete(item.profileId);
           } finally {
             working.delete(item.profileId);
@@ -183,7 +206,7 @@ function createBrowserLink({
     },
     stop() {
       clearInterval(timer);
-      for (const target of links.values()) target.close();
+      for (const { target } of links.values()) target.close();
       links.clear();
     },
   };

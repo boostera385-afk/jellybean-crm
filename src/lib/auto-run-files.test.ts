@@ -70,6 +70,7 @@ vi.mock("@/integrations/supabase/client.server", () => ({
 }));
 
 import { handleBridgePost } from "./bridge-api";
+import { readBridgeArchive } from "./bridge-archive";
 import { bridgeFiles, fileSet, fingerprint } from "./bridge-files";
 
 const require = createRequire(import.meta.url);
@@ -105,18 +106,26 @@ const freePort = () =>
     });
   });
 function call(port: number, path: string, headers: Record<string, string>, body?: unknown) {
-  return new Promise<{ status: number; json: Record<string, unknown> }>((done, fail) => {
-    const req = request(
-      { host: "127.0.0.1", port, path, method: body ? "POST" : "GET", headers },
-      (res) => {
-        let text = "";
-        res.on("data", (c) => (text += c));
-        res.on("end", () => done({ status: res.statusCode ?? 0, json: JSON.parse(text) }));
-      },
-    );
-    req.on("error", fail);
-    req.end(body ? JSON.stringify(body) : undefined);
-  });
+  return new Promise<{ status: number; json: Record<string, unknown>; allowOrigin?: string }>(
+    (done, fail) => {
+      const req = request(
+        { host: "127.0.0.1", port, path, method: body ? "POST" : "GET", headers },
+        (res) => {
+          let text = "";
+          res.on("data", (c) => (text += c));
+          res.on("end", () =>
+            done({
+              status: res.statusCode ?? 0,
+              json: JSON.parse(text),
+              allowOrigin: res.headers["access-control-allow-origin"],
+            }),
+          );
+        },
+      );
+      req.on("error", fail);
+      req.end(body ? JSON.stringify(body) : undefined);
+    },
+  );
 }
 
 beforeAll(async () => {
@@ -171,6 +180,11 @@ describe("files for the PCs", () => {
     expect(fingerprint({ b: "1", a: "2" })).toBe(fingerprint({ a: "2", b: "1" }));
   });
 
+  it("reads the Bridge download version from the published archive", async () => {
+    const bytes = Uint8Array.from(bucket.get("incogniton-bridge.zip")!);
+    expect((await readBridgeArchive(bytes.buffer)).version).toBe(BRIDGE_VERSION);
+  });
+
   it("hands out nothing when a zip is not the published one", async () => {
     bucket.set("incogniton-bridge.zip", bucket.get("JellyJar.zip")!);
     expect(await fileSet("bridge")).toBeNull();
@@ -196,7 +210,7 @@ type Jar = { session: string; run: string; since: number; port?: Server };
  * A profile's debugging port, as Chrome has it: a list of targets, and a socket
  * that runs an expression in one. Just enough of WebSocket for small messages.
  */
-async function debuggingPort(folder: string, id: string, evaluate: (code: string) => unknown) {
+async function debuggingPort(evaluate: (code: string) => unknown) {
   const server = createServer((req, res) => {
     const target = (type: string, url: string, path: string) => ({
       type,
@@ -240,9 +254,6 @@ async function debuggingPort(folder: string, id: string, evaluate: (code: string
     });
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
-  mkdirSync(join(folder, id), { recursive: true });
-  const { port } = server.address() as AddressInfo;
-  writeFileSync(join(folder, id, "DevToolsActivePort"), `${port}\n/devtools/browser/x`);
   return server;
 }
 
@@ -250,23 +261,28 @@ async function debuggingPort(folder: string, id: string, evaluate: (code: string
  * Incogniton's API for two profiles, and a JellyJar in each open one. The first
  * is behind a proxy: its JellyJar can't call this PC, and has to be asked.
  */
-function fakePc(bridgePort: number, config: string) {
+function fakePc(bridgePort: number) {
   const proxied = "profile-1";
   const open = new Map<string, Jar>();
   const seen: Record<string, unknown>[] = [];
   let sessions = 0;
-  const server: Server = createServer((req, res) => {
-    const [, , action, id] = (req.url ?? "").split("/");
+  const server: Server = createServer(async (req, res) => {
+    const path = (req.url ?? "").split("/");
+    const automation = path[1] === "automation";
+    const [, , action] = path;
+    const id = path[automation ? 4 : 3];
+    let puppeteerUrl;
     if (action === "launch") {
       const jar: Jar = { session: `s${++sessions}`, run: "", since: 0 };
       open.set(id, jar);
       if (id === proxied) {
-        void debuggingPort(config, id, (code) => {
+        jar.port = await debuggingPort((code) => {
           if (code === "typeof bridgeReport") return "function";
           if (code === "bridgeReport()") return report(jar);
           const start = /^void startBridgeRun\((".*?"), (\{.*\})\)$/.exec(code);
           if (start) begin(jar, JSON.parse(start[1]), JSON.parse(start[2]));
-        }).then((s) => (jar.port = s));
+        });
+        puppeteerUrl = `http://127.0.0.1:${(jar.port.address() as AddressInfo).port}`;
       }
     }
     if (action === "stop" || action === "force-stop") {
@@ -275,7 +291,7 @@ function fakePc(bridgePort: number, config: string) {
       open.delete(id);
     }
     const status = action === "status" ? (open.has(id) ? "Launched" : "Ready") : "ok";
-    res.end(JSON.stringify({ status }));
+    res.end(JSON.stringify({ status, puppeteerUrl }));
   });
   const report = (jar: Jar) => ({
     session: jar.session,
@@ -314,8 +330,9 @@ describe("a profile's debugging port", () => {
   it("is read from the profile's own folder, and only when it is from this launch", () => {
     const folder = join(root, "ports");
     mkdirSync(join(folder, "profile-9"), { recursive: true });
+    const launchedAt = Date.now() - 1_000;
     writeFileSync(join(folder, "profile-9", "DevToolsActivePort"), "5123\n/devtools/browser/x");
-    expect(readPort(folder, "profile-9", Date.now())).toBe(5123);
+    expect(readPort(folder, "profile-9", launchedAt)).toBe(5123);
     expect(readPort(folder, "profile-9", Date.now() + 60_000)).toBeNull();
     expect(readPort(folder, "../profile-9")).toBeNull();
     expect(readPort(folder, "profile-8")).toBeNull();
@@ -351,7 +368,7 @@ describe("the whole chain", () => {
     await new Promise<void>((r) => crm!.listen(0, "127.0.0.1", r));
     const port = await freePort();
     const profiles = join(root, "profiles");
-    pc = fakePc(port, profiles);
+    pc = fakePc(port);
     await new Promise<void>((r) => pc!.server.listen(0, "127.0.0.1", r));
     const url = (s: Server) => `http://127.0.0.1:${(s.address() as AddressInfo).port}`;
     let output = "";
@@ -374,6 +391,10 @@ describe("the whole chain", () => {
     expect((await call(port, "/pc", other)).status).toBe(403);
     expect((await call(port, "/agent", { origin }, { session: "x" })).status).toBe(403);
     const extension = { origin: `chrome-extension://${"a".repeat(32)}` };
+    expect(await call(port, "/agent", extension, { session: "unpaired" })).toMatchObject({
+      status: 200,
+      allowOrigin: extension.origin,
+    });
     for (const path of ["/pc", "/jellyjar", "/launch/p-1", "/open/p-1", "/stop/p-1"]) {
       expect((await call(port, path, extension)).status).toBe(403);
     }

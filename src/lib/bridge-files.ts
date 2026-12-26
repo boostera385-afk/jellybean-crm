@@ -4,8 +4,8 @@
 // holds their SHA-256; a zip that doesn't match it is never handed out.
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import JSZip from "jszip";
 import type { Database } from "@/integrations/supabase/types";
+import { BRIDGE_OBJECT, readBridgeArchive } from "./bridge-archive";
 import {
   buildExtensionZip,
   EXTENSION_BUCKET,
@@ -15,7 +15,6 @@ import {
   rowToSettings,
 } from "./extension-settings";
 
-export const BRIDGE_OBJECT = "incogniton-bridge.zip";
 export const RELEASE_OBJECT = "release.json";
 
 type Files = Record<string, string>;
@@ -35,12 +34,7 @@ export function fingerprint(files: Files): string {
 export async function bridgeFiles(
   zipBytes: ArrayBuffer,
 ): Promise<{ version: string; files: Files }> {
-  const zip = await JSZip.loadAsync(zipBytes);
-  const manifest = Object.keys(zip.files)
-    .filter((name) => /(^|\/)package\.json$/.test(name))
-    .sort((a, b) => a.length - b.length)[0];
-  if (!manifest) throw new Error("The Bridge zip has no package.json.");
-  const folder = manifest.slice(0, -"package.json".length);
+  const { zip, version, folder } = await readBridgeArchive(zipBytes);
   const files: Files = {};
   for (const [name, entry] of Object.entries(zip.files)) {
     const rest = name.slice(folder.length);
@@ -49,7 +43,6 @@ export async function bridgeFiles(
     }
     files[rest] = await entry.async("base64");
   }
-  const { version } = JSON.parse(await zip.file(manifest)!.async("string")) as { version: string };
   return { version, files };
 }
 

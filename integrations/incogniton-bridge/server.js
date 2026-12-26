@@ -7,19 +7,21 @@
  */
 
 const http = require("http");
+const fs = require("fs");
+const path = require("path");
 const { version: BRIDGE_VERSION } = require("./package.json");
 const { createBrowserLink } = require("./browser");
 const { CRM, createCloud } = require("./cloud");
-const { readConfig, readJson: readFile, saveConfig, writeJson } = require("./config");
-const { discoverJellyJar } = require("./discover");
+const { DATA_DIR, readConfig, readJson: readFile, saveConfig, writeJson } = require("./config");
+const { registerProfileFolders } = require("./discover");
 const { createIncogniton, openProfile } = require("./incogniton");
-const { listFolders, readFolders, saveFolders, updateAll } = require("./jellyjar");
+const { listFolders, updateAll } = require("./jellyjar");
 const { Runner } = require("./runner");
 const { createSystem } = require("./system");
 const { createUpdates } = require("./updates");
 
 const PORT = Number(process.env.BRIDGE_PORT) || 27842;
-const INCOGNITON_BASE = process.env.INCOGNITON_URL || "http://localhost:35000";
+const INCOGNITON_BASE = process.env.INCOGNITON_URL || "http://127.0.0.1:35000";
 const ALLOWED_ORIGINS = [
   "https://jellybean-crm.lovable.app",
   "https://lead-flow-crm-by-accboost.lovable.app",
@@ -72,8 +74,19 @@ function readJson(req) {
 }
 
 function log(msg) {
-  const time = new Date().toLocaleTimeString();
-  console.log(`[${time}] ${msg}`);
+  const line = `[${new Date().toISOString()}] ${msg}`;
+  console.log(line);
+  if (process.env.BRIDGE_SUPERVISED) {
+    try {
+      const file = path.join(DATA_DIR, "bridge.log");
+      if ((fs.statSync(file, { throwIfNoEntry: false })?.size || 0) >= 1_000_000) {
+        fs.renameSync(file, `${file}.old`);
+      }
+      fs.appendFileSync(file, `${line}\n`);
+    } catch {
+      // An unavailable log should never interrupt the run.
+    }
+  }
 }
 
 // ─── Auto Run ────────────────────────────────────────────────────────────────
@@ -91,7 +104,7 @@ const runner = new Runner({
   system,
   store,
   log,
-  onCanary: (works) => works || updates.undoJellyJar(),
+  onCanary: (works, version) => works || updates.undoJellyJar(version),
 });
 const cloud = createCloud({ url: process.env.BRIDGE_CRM || CRM, config, runner, info, log });
 const browser = createBrowserLink({ runner, log });
@@ -121,11 +134,8 @@ async function info() {
 }
 
 function findFolder() {
-  if (readFolders().length) return;
-  const { folders, certain } = discoverJellyJar();
-  if (!certain) return; // a guess is only for install.bat, which asks first
-  saveFolders(folders);
-  log(`✓ Found JellyJar: ${folders.join(", ")}`);
+  const added = registerProfileFolders();
+  if (added.length) log(`✓ Found JellyJar: ${added.join(", ")}`);
 }
 
 async function autoRun() {
@@ -163,13 +173,16 @@ function callIncogniton(path) {
 
 const server = http.createServer(async (req, res) => {
   const origin = req.headers["origin"] || "";
-  const allowOrigin = isOriginAllowed(origin) ? origin || ALLOWED_ORIGINS[0] : ALLOWED_ORIGINS[0];
+  const url = new URL(req.url, `http://localhost:${PORT}`);
+  const fromJellyJar = url.pathname === "/agent" && isFromExtension(req);
+  const allowOrigin = ((fromJellyJar || isOriginAllowed(origin)) && origin) || ALLOWED_ORIGINS[0];
 
   // Set CORS headers
   res.setHeader("Access-Control-Allow-Origin", allowOrigin);
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
   res.setHeader("Access-Control-Max-Age", "86400");
+  res.setHeader("Vary", "Origin");
   res.setHeader("Content-Type", "application/json");
 
   // Handle preflight
@@ -179,10 +192,7 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  const url = new URL(req.url, `http://localhost:${PORT}`);
-
   // Block requests not from your CRM (basic security). JellyJar may only use /agent.
-  const fromJellyJar = url.pathname === "/agent" && isFromExtension(req);
   if (origin && !isOriginAllowed(origin) && !fromJellyJar) {
     log(`✗ Blocked request from: ${origin}`);
     res.writeHead(403);
@@ -241,7 +251,7 @@ const server = http.createServer(async (req, res) => {
     // GET /ping — health check from CRM
     if (url.pathname === "/ping") {
       try {
-        await callIncogniton("/profile/all");
+        if (!(await inc.alive())) throw new Error("Incogniton API is unreachable.");
         res.writeHead(200);
         res.end(JSON.stringify({ ok: true, incogniton: "reachable" }));
       } catch {
@@ -306,6 +316,7 @@ const server = http.createServer(async (req, res) => {
         return;
       }
       if (req.method === "GET") {
+        findFolder();
         res.writeHead(200);
         res.end(JSON.stringify({ bridge: BRIDGE_VERSION, folders: listFolders() }));
         return;
@@ -313,7 +324,16 @@ const server = http.createServer(async (req, res) => {
       if (req.method === "POST") {
         try {
           const body = await readJson(req);
-          const results = updateAll(body && body.files);
+          if (!runner.idle) {
+            res.writeHead(409).end(
+              JSON.stringify({
+                error: "Wait for the Auto Run profiles to close before updating JellyJar.",
+              }),
+            );
+            return;
+          }
+          findFolder();
+          const results = updateAll(body && body.files, undefined, { preferNewerLocal: true });
           for (const r of results) {
             log(`${r.ok ? `✓ JellyJar ${r.from} → ${r.version}` : `✗ ${r.error}`}: ${r.folder}`);
           }

@@ -21,6 +21,8 @@ const LIMIT_DEFAULT_S = 3600;
 let bridgeBusy = null;
 let bridgeTimer = null;
 let bridgeInstalling = Promise.resolve();
+let bridgeStarting = null;
+let bridgeSessionId = null;
 
 /** What the Nextdoor tab shows: "ok", "logged_out", "verify" or "no_tab". */
 function nextdoorPageState(tab) {
@@ -89,13 +91,19 @@ async function stopWhenLimited() {
 }
 
 /** One id per opened browser: it is gone when the profile closes. */
-async function bridgeSession() {
-  const area = chrome.storage.session;
-  const { [BRIDGE_SESSION_KEY]: saved } = await area.get(BRIDGE_SESSION_KEY);
-  if (saved) return saved;
-  const id = crypto.randomUUID();
-  await area.set({ [BRIDGE_SESSION_KEY]: id });
-  return id;
+function bridgeSession() {
+  bridgeSessionId ||= (async () => {
+    const area = chrome.storage.session;
+    const { [BRIDGE_SESSION_KEY]: saved } = await area.get(BRIDGE_SESSION_KEY);
+    if (saved) return saved;
+    const id = crypto.randomUUID();
+    await area.set({ [BRIDGE_SESSION_KEY]: id });
+    return id;
+  })().catch((err) => {
+    bridgeSessionId = null;
+    throw err;
+  });
+  return bridgeSessionId;
 }
 
 async function getBridgeRun() {
@@ -106,7 +114,7 @@ async function getBridgeRun() {
 /** Called when all searches of the rotation are done (continueAutoCycle). */
 async function finishBridgeRun() {
   const run = await getBridgeRun();
-  if (!run || run.phase !== "running") return;
+  if (!run || run.phase !== "running" || (await getAutoState()).bridgeRunKey !== run.key) return;
   await storageSet({ [BRIDGE_RUN_KEY]: { ...run, phase: "finished" } });
   void bridgeCheckin();
 }
@@ -123,15 +131,15 @@ async function bridgeReport() {
     getBridgeRun(),
   ]);
   let run = saved;
-  // Ended without finishing: stopped in the popup, or by a reload.
-  if (run && run.phase === "running" && !autoState.running && !autoState.paused) {
+  if (
+    run?.phase === "running" &&
+    (autoState.bridgeRunKey !== run.key || (!autoState.running && !autoState.paused))
+  ) {
     run = { ...run, phase: "stopped" };
-    await storageSet({ [BRIDGE_RUN_KEY]: run });
   }
   // The worker was stopped by the browser halfway through starting.
   if (run && run.phase === "starting" && Date.now() - run.startedAt > BRIDGE_START_MS) {
     run = { ...run, phase: "error", error: "The run did not start in time." };
-    await storageSet({ [BRIDGE_RUN_KEY]: run });
   }
   const label = cleanTextValue(autoState.currentSourceLabel || "");
   const total = getCycleSegments(config).length;
@@ -150,7 +158,11 @@ async function bridgeReport() {
       key: run.key,
       phase: run.phase,
       error: run.error || "",
-      progress: autoState.paused ? "Paused in JellyJar" : label ? `${step} · ${label}` : "",
+      progress: autoState.paused
+        ? "Paused in JellyJar"
+        : label
+          ? `${step} · ${label}${autoState.error ? ` (${autoState.error})` : ""}`
+          : "",
       posts: Number(stats.sessionCaptured || 0),
       scanned: Number((stats.scanDiagnostics && stats.scanDiagnostics.scanned) || 0),
     },
@@ -158,35 +170,43 @@ async function bridgeReport() {
 }
 
 /** Runs the search rotation once, as this CRM profile. */
-async function startBridgeRun(key, profile) {
+function startBridgeRun(key, profile) {
+  if (!key || bridgeStarting) return bridgeStarting;
+  bridgeStarting = beginBridgeRun(key, profile).finally(() => {
+    bridgeStarting = null;
+  });
+  return bridgeStarting;
+}
+
+async function beginBridgeRun(key, profile) {
   const old = await getBridgeRun();
-  if (!key || (old && old.key === key)) return;
+  if (old && old.key === key) return;
   const run = { key, phase: "starting", startedAt: Date.now() };
   await storageSet({ [BRIDGE_RUN_KEY]: run });
   try {
     await bridgeInstalling; // an update first stops all runs
-    const config = await getConfig();
-    await storageSet({
-      [CONFIG_KEY]: {
-        ...config,
+    await withRunControl(async () => {
+      if (await limitedSeconds()) throw new Error("nextdoor_limit");
+      const savedConfig = await getConfig();
+      const config = {
+        ...savedConfig,
         incogAccountName: cleanTextValue(profile.name),
-        accountArea: cleanTextValue(profile.area) || config.accountArea || "",
+        accountArea: cleanTextValue(profile.area) || savedConfig.accountArea || "",
         // Only a search rotation has an end.
         sourceMode: "search",
         searchPlanMode: "rotation",
-      },
+      };
+      if (!hasActiveFilters(config)) throw new Error("no_filters_enabled");
+      await stopAllRunsNow();
+      await storageSet({ [CONFIG_KEY]: config });
+      if (!(await queryNextdoorTabs()).length) {
+        const tab = await chrome.tabs.create({ url: getCycleSegments(config)[0].searchUrl });
+        await waitForTabComplete(tab.id);
+      }
+      const result = await startAutoCycle(true, key);
+      if (result?.ok === false) throw new Error(result.error || "not_started");
+      await storageSet({ [BRIDGE_RUN_KEY]: { ...run, phase: "running" } });
     });
-    if (!(await queryNextdoorTabs()).length) {
-      const tab = await chrome.tabs.create({ url: "https://nextdoor.com/news_feed/" });
-      await waitForTabComplete(tab.id);
-    }
-    const result = await withRunControl(async () => {
-      await clearRunAlarms();
-      await stopAllTabs();
-      return startAutoCycle(true);
-    });
-    if (result && result.ok === false) throw new Error(result.error || "not_started");
-    await storageSet({ [BRIDGE_RUN_KEY]: { ...run, phase: "running" } });
   } catch (err) {
     const error = String((err && err.message) || err).slice(0, 200);
     await storageSet({ [BRIDGE_RUN_KEY]: { ...run, phase: "error", error } });

@@ -7,7 +7,7 @@
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { jellyJarVersion } = require("./jellyjar");
+const { jellyJarVersion, readFolders, saveFolders } = require("./jellyjar");
 
 const PREFERENCES = new Set(["Secure Preferences", "Preferences"]);
 const SKIP = new Set(["node_modules", ".git", "Cache", "Code Cache", "GPUCache", "Service Worker"]);
@@ -47,15 +47,18 @@ const unique = (folders) => [
   ...new Map(folders.map((f) => [path.resolve(f).toLowerCase(), path.resolve(f)])).values(),
 ];
 
-function discoverJellyJar({ env = process.env, home = os.homedir() } = {}) {
-  const roots = [
-    env.APPDATA && path.join(env.APPDATA, "Incogniton"),
-    env.LOCALAPPDATA && path.join(env.LOCALAPPDATA, "Incogniton"),
-    path.join(home, "Incogniton"),
-    path.join(home, ".incogniton"),
-  ].filter((p) => p && fs.existsSync(p));
+function discoverJellyJar({ env = process.env, home = os.homedir(), allowGuess = true } = {}) {
+  const roots = env.INCOGNITON_CONFIG
+    ? [env.INCOGNITON_CONFIG]
+    : [
+        env.APPDATA && path.join(env.APPDATA, "Incogniton"),
+        env.LOCALAPPDATA && path.join(env.LOCALAPPDATA, "Incogniton"),
+        path.join(home, "Incogniton"),
+        path.join(home, ".incogniton"),
+      ];
   const used = [];
   for (const root of roots) {
+    if (!root) continue;
     for (const { folder, entries } of walk(root, 6)) {
       for (const e of entries) {
         if (e.isFile() && PREFERENCES.has(e.name)) {
@@ -66,6 +69,7 @@ function discoverJellyJar({ env = process.env, home = os.homedir() } = {}) {
   }
   const found = unique(used).filter((f) => jellyJarVersion(f));
   if (found.length) return { folders: found, certain: true };
+  if (!allowGuess) return { folders: [], certain: false };
 
   const places = [
     `${env.SystemDrive || "C:"}\\JellyJar`,
@@ -79,4 +83,17 @@ function discoverJellyJar({ env = process.env, home = os.homedir() } = {}) {
   return { folders: folders.length === 1 ? folders : [], certain: false, copies: folders };
 }
 
-module.exports = { discoverJellyJar };
+function addJellyJarFolders(folders, dataDir) {
+  const known = readFolders(dataDir);
+  const keys = new Set(known.map((folder) => path.resolve(folder).toLowerCase()));
+  const added = unique(folders).filter((folder) => !keys.has(folder.toLowerCase()));
+  if (added.length) saveFolders([...known, ...added], dataDir);
+  return added;
+}
+
+function registerProfileFolders({ dataDir, ...options } = {}) {
+  const { folders } = discoverJellyJar({ ...options, allowGuess: false });
+  return addJellyJarFolders(folders, dataDir);
+}
+
+module.exports = { addJellyJarFolders, discoverJellyJar, registerProfileFolders };

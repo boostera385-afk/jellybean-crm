@@ -80,7 +80,7 @@ function replaceFile(target, body) {
   }
 }
 
-function updateFolder(folder, decoded, backupDir) {
+function updateFolder(folder, decoded, backupDir, preserveConfig) {
   const from = jellyJarVersion(folder);
   if (!from) throw new Error("JellyJar is not in this folder any more.");
 
@@ -93,6 +93,7 @@ function updateFolder(folder, decoded, backupDir) {
   try {
     for (const name of names) {
       const target = path.join(folder, name);
+      if (preserveConfig && name === "crm-config.js" && fs.existsSync(target)) continue;
       if (fs.existsSync(target) && fs.readFileSync(target).equals(decoded.get(name))) continue;
       written.push(name);
       replaceFile(target, decoded.get(name));
@@ -123,39 +124,84 @@ function listFolders(dataDir = DATA_DIR) {
 }
 
 /** Updates every chosen folder. One failing folder doesn't stop the others. */
-function updateAll(files, dataDir = DATA_DIR) {
+function updateAll(
+  files,
+  dataDir = DATA_DIR,
+  { eligible = () => true, preserveConfig = false, preferNewerLocal = false } = {},
+) {
   const { decoded, version } = decodeFiles(files);
-  return readFolders(dataDir).map((folder, index) => {
+  if (preferNewerLocal) {
+    const local = newestLocalJellyJar(dataDir, null, readConfig(dataDir).badJellyJar);
+    if (local && compareVersions(local.version, version) > 0) {
+      return upgradeFromLocalJellyJar(local, dataDir);
+    }
+  }
+  return readFolders(dataDir).flatMap((folder, index) => {
+    if (!eligible(folder, jellyJarVersion(folder))) return [];
     try {
       const backupDir = path.join(dataDir, "backup", String(index + 1));
-      return { folder, ok: true, version, ...updateFolder(folder, decoded, backupDir) };
+      return [
+        { folder, ok: true, version, ...updateFolder(folder, decoded, backupDir, preserveConfig) },
+      ];
     } catch (err) {
-      return { folder, ok: false, error: err.message };
+      return [{ folder, ok: false, error: err.message }];
     }
   });
 }
 
 /** Puts back the files the last update replaced, in every folder that has a copy. */
-function rollbackAll(dataDir = DATA_DIR) {
-  return readFolders(dataDir).map((folder, index) => {
+function rollbackAll(dataDir = DATA_DIR, eligible = () => true) {
+  return readFolders(dataDir).flatMap((folder, index) => {
+    if (!eligible(folder, jellyJarVersion(folder))) return [];
     const backupDir = path.join(dataDir, "backup", String(index + 1));
     try {
       const version = jellyJarVersion(backupDir);
       if (!version) throw new Error("There is no older copy.");
       fs.cpSync(backupDir, folder, { recursive: true, force: true });
-      return { folder, ok: true, version };
+      return [{ folder, ok: true, version }];
     } catch (err) {
-      return { folder, ok: false, error: err.message };
+      return [{ folder, ok: false, error: err.message }];
     }
   });
 }
 
+const compareVersions = (a, b) => a.localeCompare(b, undefined, { numeric: true });
+
+function newestLocalJellyJar(dataDir = DATA_DIR, bundledFolder, excludedVersion) {
+  const copies = listFolders(dataDir);
+  if (bundledFolder)
+    copies.unshift({ folder: bundledFolder, version: jellyJarVersion(bundledFolder) });
+  return copies
+    .filter(
+      ({ folder, version }) =>
+        version && version !== excludedVersion && fs.existsSync(path.join(folder, "background.js")),
+    )
+    .sort((a, b) => compareVersions(b.version, a.version))[0];
+}
+
+function upgradeFromLocalJellyJar(source, dataDir = DATA_DIR) {
+  const eligible = (_, version) => !!version && compareVersions(source.version, version) > 0;
+  if (!listFolders(dataDir).some(({ folder, version }) => eligible(folder, version))) return [];
+  const files = {};
+  for (const entry of fs.readdirSync(source.folder, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile() || !ALLOWED_TYPES.has(path.extname(entry.name).toLowerCase())) continue;
+    const file = path.join(entry.parentPath, entry.name);
+    files[path.relative(source.folder, file).split(path.sep).join("/")] = fs
+      .readFileSync(file)
+      .toString("base64");
+  }
+  return updateAll(files, dataDir, { eligible, preserveConfig: true });
+}
+
 module.exports = {
+  compareVersions,
   findJellyJarFolder,
   jellyJarVersion,
   listFolders,
+  newestLocalJellyJar,
   readFolders,
   rollbackAll,
   saveFolders,
   updateAll,
+  upgradeFromLocalJellyJar,
 };

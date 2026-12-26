@@ -2083,6 +2083,9 @@
     applyConfig(config);
     ensurePageHookInstalled();
     const sourceMode = resolveSourceMode(config);
+    if (sourceMode === "search" && config.startFromTop) {
+      window.scrollTo({ top: 0, behavior: "instant" });
+    }
     runGeneration += 1;
     const runId = runGeneration;
     currentScanSessionId = `scan_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
