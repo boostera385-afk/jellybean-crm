@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "JellyJar",
-  "version": "7.8.0",
+  "version": "7.9.0",
   "description": "JellyBean's focused Nextdoor lead capture companion.",
   "permissions": [
     "storage",

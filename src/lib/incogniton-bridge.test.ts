@@ -83,7 +83,10 @@ beforeEach(() => {
 describe("Bridge JellyJar updates", () => {
   it("lists the chosen folders and their versions", async () => {
     const { json } = await call("GET", { origin: CRM });
-    expect(json).toEqual({ bridge: "2.2.0", folders: [{ folder: jar, version: "7.6.0" }] });
+    const { version } = JSON.parse(
+      readFileSync("integrations/incogniton-bridge/package.json", "utf8"),
+    );
+    expect(json).toEqual({ bridge: version, folders: [{ folder: jar, version: "7.6.0" }] });
   });
 
   it("replaces the files and keeps the old ones", async () => {

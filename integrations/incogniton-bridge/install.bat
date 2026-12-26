@@ -52,7 +52,8 @@ if errorlevel 1 (
 copy /y "%SOURCE%\package.json" "%ROOT%\app\" >nul
 copy /y "%SOURCE%\supervisor.js" "%ROOT%\supervisor.js" >nul
 
-"%NODE_EXE%" "%ROOT%\app\setup.js"
+"%NODE_EXE%" "%ROOT%\app\setup.js" "%~1"
+if errorlevel 1 echo WARNING: Some JellyJar folders could not be updated. See the setup output above.
 echo.
 
 REM - Start with Windows, without a window

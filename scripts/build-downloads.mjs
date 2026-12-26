@@ -82,6 +82,24 @@ for (const [name, set] of Object.entries(SETS)) {
 const releaseJson = Buffer.from(JSON.stringify(release, null, 2));
 writeFileSync(join(out, "release.json"), releaseJson);
 
+if (process.argv.includes("--pc-update")) {
+  const bundle = new JSZip();
+  for (const bytes of Object.values(built)) {
+    const download = await JSZip.loadAsync(bytes);
+    for (const entry of Object.values(download.files)) {
+      if (!entry.dir) bundle.file(entry.name, await entry.async("nodebuffer"), { date: DATE });
+    }
+  }
+  bundle.file(
+    "Update Auto Run.bat",
+    '@echo off\r\ncall "%~dp0incogniton-bridge\\install.bat" "%~dp0JellyJar"\r\n',
+    { date: DATE },
+  );
+  const bytes = await bundle.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });
+  writeFileSync(join(out, "Auto-Run-PC-Update.zip"), bytes);
+  console.log("Auto-Run-PC-Update.zip");
+}
+
 if (process.argv.includes("--upload")) {
   // A kept copy per version first, then the ones in use. In between, a zip and
   // release.json don't match and the CRM simply hands out nothing.

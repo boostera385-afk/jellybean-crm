@@ -879,7 +879,7 @@ const BUILT_IN_SEARCH_COUNT = 11;
 function describeSearchRotation() {
   const crmSearches = Array.isArray(JELLYJAR_CRM_SEARCHES) ? JELLYJAR_CRM_SEARCHES : [];
   if (!crmSearches.length) {
-    return `Runs the built-in ${BUILT_IN_SEARCH_COUNT}-search schedule once, then stops.`;
+    return `Starts with ${FIRST_ROTATION_SEARCH} and runs the built-in ${BUILT_IN_SEARCH_COUNT}-search schedule once.`;
   }
   const totalSeconds = crmSearches.reduce((sum, entry) => sum + entry.durationSeconds, 0);
   const minutes = Math.max(1, Math.round(totalSeconds / 60));

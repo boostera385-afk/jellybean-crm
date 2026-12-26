@@ -52,7 +52,19 @@ export const RUN_LABELS: Record<string, string> = {
 const PROBLEMS: Record<string, { title: string; fix: string }> = {
   launch_failed: {
     title: "Did not open",
-    fix: "Tried 3 times. Try opening it in Incogniton to see why, close it again, then press Try again.",
+    fix: "Check the run log for the Incogniton response. If you can open the profile manually, close it again and press Try again.",
+  },
+  not_found: {
+    title: "Not in this Incogniton account",
+    fix: "Sign in to Incogniton on that PC with the team's account, or correct the profile ID in Browser Profiles, then press Try again.",
+  },
+  open_elsewhere: {
+    title: "Open on another PC",
+    fix: "Close this profile on the other PC to include it next time.",
+  },
+  proxy_failed: {
+    title: "The proxy does not work",
+    fix: "Check or replace this profile's proxy in Incogniton, then press Try again.",
   },
   logged_out: {
     title: "Logged out of Nextdoor",
@@ -68,7 +80,7 @@ const PROBLEMS: Record<string, { title: string; fix: string }> = {
   },
   no_jellyjar: {
     title: "JellyJar did not answer",
-    fix: "Check that JellyJar is on in this profile at chrome://extensions, then press Try again.",
+    fix: "Check that JellyJar is enabled in this profile at chrome://extensions and that Incogniton allows browser remote control, then press Try again.",
   },
   no_posts: {
     title: "No posts seen",
@@ -121,10 +133,22 @@ export function isOnline(pc: Pick<BridgePc, "last_seen_at">, now: number): boole
   return !!pc.last_seen_at && now - Date.parse(pc.last_seen_at) < OFFLINE_AFTER_MS;
 }
 
+export function talhaPc<T extends Pick<BridgePc, "name" | "last_seen_at">>(pcs: T[], now: number) {
+  const matches = pcs.filter(
+    (pc) =>
+      pc.name
+        .trim()
+        .toLowerCase()
+        .replace(/[\s_-]+/g, "") === "talhapc",
+  );
+  return matches.find((pc) => isOnline(pc, now)) ?? matches[0];
+}
+
 export type PcStatus = {
   bridge?: string;
   jellyjar?: (string | null)[];
   incogniton?: boolean;
+  incogniton_version?: string | null;
   open?: number;
   capacity?: number | null;
   memory?: number;

@@ -44,6 +44,7 @@ import {
   planSteps,
   planToday,
   profilesStep,
+  talhaPc,
   WEEKDAYS,
   type AutoCycle,
   type BridgePc,
@@ -98,6 +99,7 @@ export function AutoRunPlan({
           <PlanForm
             key={cycle.id}
             pcs={[pc]}
+            now={now}
             from={cycle}
             isLive
             profiles={profiles}
@@ -118,6 +120,7 @@ export function AutoRunPlan({
       {editing === "new" && free.length > 0 && (
         <PlanForm
           pcs={free}
+          now={now}
           from={last}
           isLive={false}
           profiles={profiles}
@@ -229,6 +232,7 @@ function PlanCard({
 
 function PlanForm({
   pcs,
+  now,
   from,
   isLive,
   profiles,
@@ -236,6 +240,7 @@ function PlanForm({
   onClose,
 }: {
   pcs: BridgePc[];
+  now: number;
   from: AutoCycle | undefined;
   isLive: boolean;
   profiles: PlanProfile[];
@@ -244,10 +249,12 @@ function PlanForm({
 }) {
   const qc = useQueryClient();
   const { user, profile } = useAuth();
-  // With several PCs a person picks one: a plan on the wrong PC opens real profiles there.
-  const [pcId, setPcId] = useState(
-    pcs.length === 1 ? pcs[0].id : (pcs.find((pc) => pc.id === from?.pc_id)?.id ?? ""),
-  );
+  const [selectedPcId, setPcId] = useState(isLive ? from?.pc_id : undefined);
+  const pcId =
+    pcs.find((pc) => pc.id === selectedPcId)?.id ??
+    talhaPc(pcs, now)?.id ??
+    pcs.find((pc) => pc.id === from?.pc_id)?.id ??
+    (pcs.length === 1 ? pcs[0].id : "");
   const [steps, setSteps] = useState<PlanStep[]>(from ? planSteps(from) : []);
   const [repeat, setRepeat] = useState(from?.repeat ?? true);
   const [start, setStart] = useState(from?.start_time.slice(0, 5) ?? PLAN_DEFAULTS.start);

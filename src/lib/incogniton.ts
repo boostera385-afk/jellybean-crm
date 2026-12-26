@@ -36,6 +36,8 @@ async function bridgeGet(path: string): Promise<Response> {
 const LAUNCH_PROBLEMS: Record<string, string> = {
   already_open: "This profile is already open.",
   incogniton_down: "Incogniton is not running on this PC. Open it, then try again.",
+  open_elsewhere: "This profile is open on another PC. Close it there first.",
+  not_found: "This profile is not in the Incogniton account that is signed in on this PC.",
   launch_failed: "Incogniton did not open this profile after 3 tries.",
 };
 

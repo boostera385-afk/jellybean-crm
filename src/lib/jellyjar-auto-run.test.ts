@@ -11,13 +11,6 @@ import { buildCrmConfigJs } from "./extension-settings";
 const DIR = "integrations/chrome-extension/JellyJar/";
 const read = (name: string) => readFileSync(DIR + name, "utf8").replace(/^\uFEFF/, "");
 const search = (query: string) => ({ label: query, query, durationSeconds: 60, enabled: true });
-const CONFIG = buildCrmConfigJs({
-  searches: [search("doors"), search("paint")],
-  includeKeywords: ["door"],
-  excludeKeywords: [],
-  revision: 3,
-  updatedAt: null,
-});
 
 type Tab = { id: number; url: string; title: string; status: string; active: boolean };
 type Report = {
@@ -30,7 +23,20 @@ type Report = {
   run: null | { key: string; phase: string; progress: string; posts: number };
 };
 
-function worker({ tabs = [] as Tab[], bridgeUp = true } = {}) {
+function worker({
+  tabs = [] as Tab[],
+  bridgeUp = true,
+  searches = [search("doors"), search("paint")] as ReturnType<typeof search>[] | null,
+} = {}) {
+  const crmConfig = searches
+    ? buildCrmConfigJs({
+        searches,
+        includeKeywords: ["door"],
+        excludeKeywords: [],
+        revision: 3,
+        updatedAt: null,
+      })
+    : read("crm-config.js");
   const store: Record<string, unknown> = {};
   const session: Record<string, unknown> = {};
   const listeners: Record<string, (...args: never[]) => unknown> = {};
@@ -38,7 +44,9 @@ function worker({ tabs = [] as Tab[], bridgeUp = true } = {}) {
     addListener: (fn: (...args: never[]) => unknown) => (listeners[name] = fn),
   });
   const reports: Report[] = [];
+  const scans: Record<string, unknown>[] = [];
   const page = { text: "" };
+  const site = { broken: "", opened: [] as string[] };
   const bridge = { reply: { command: "none" } as Record<string, unknown> };
   const area = (data: Record<string, unknown>) => ({
     get: (ask: string | Record<string, unknown>, cb?: (v: unknown) => void) => {
@@ -73,9 +81,19 @@ function worker({ tabs = [] as Tab[], bridgeUp = true } = {}) {
         tabs.push(tab);
         return tab;
       },
-      update: async (id: number, patch: Partial<Tab>) =>
-        Object.assign(tabs.find((t) => t.id === id)!, patch),
-      sendMessage: (_id: number, _m: unknown, a?: unknown, b?: unknown) => {
+      update: async (id: number, patch: Partial<Tab>) => {
+        const query = patch.url && new URL(patch.url).searchParams.get("query");
+        if (query) site.opened.push(query);
+        if (query && query === site.broken) throw new Error("net::ERR_PROXY_CONNECTION_FAILED");
+        return Object.assign(tabs.find((t) => t.id === id)!, patch);
+      },
+      sendMessage: (
+        _id: number,
+        message: { type: string; config: Record<string, unknown> },
+        a?: unknown,
+        b?: unknown,
+      ) => {
+        if (message.type === "START_ACTIVITY") scans.push(message.config);
         const cb = [a, b].find((x) => typeof x === "function") as
           | ((v: unknown) => void)
           | undefined;
@@ -109,7 +127,7 @@ function worker({ tabs = [] as Tab[], bridgeUp = true } = {}) {
     },
   });
   ctx.importScripts = (...names: string[]) => {
-    for (const n of names) vm.runInContext(n === "crm-config.js" ? CONFIG : read(n), ctx);
+    for (const n of names) vm.runInContext(n === "crm-config.js" ? crmConfig : read(n), ctx);
   };
   vm.runInContext(read("background.js"), ctx);
   const wait = () => new Promise((r) => setTimeout(r, 60));
@@ -122,7 +140,9 @@ function worker({ tabs = [] as Tab[], bridgeUp = true } = {}) {
     tabs,
     bridge,
     page,
+    site,
     reports,
+    scans,
     alarm,
     auto: () => store.nd_auto_cycle as Record<string, unknown>,
     listeners,
@@ -142,12 +162,15 @@ const START = {
 const config = (w: ReturnType<typeof worker>) => w.store.ndConfig as Record<string, unknown>;
 
 describe("JellyJar in Auto Run", () => {
-  it("starts as the profile the Bridge names, runs the searches once and says so", async () => {
-    const w = worker();
+  it("starts with Garage Door, runs the remaining searches in order and stops", async () => {
+    const w = worker({ searches: [search("doors"), search(" gARage  dOOr "), search("paint")] });
     expect((await w.report()).run).toBeNull();
     w.bridge.reply = START;
     await w.report();
     expect(w.tabs).toHaveLength(1);
+    expect(new URL(w.tabs[0].url).searchParams.get("query")).toBe("Garage Door");
+    expect(w.scans).toHaveLength(1);
+    expect(w.scans[0].startFromTop).toBe(true);
     expect(config(w)).toMatchObject({
       incogAccountName: "Jane Doe",
       accountArea: "Austin, TX",
@@ -156,21 +179,65 @@ describe("JellyJar in Auto Run", () => {
     expect(await w.report()).toMatchObject({
       profile: "Jane Doe",
       page: "ok",
-      run: { key: "item:1", phase: "running", progress: "1 of 2 · Search: doors" },
+      run: { key: "item:1", phase: "running", progress: "1 of 3 · Search: Garage Door" },
     });
     await w.alarm("nd_auto_cycle_alarm");
     // A pause first, then the next search.
     expect(w.auto()).toMatchObject({ phase: "gap" });
-    expect((await w.report()).run).toMatchObject({ progress: "1 of 2 · Search: doors" });
+    expect((await w.report()).run).toMatchObject({ progress: "1 of 3 · Search: Garage Door" });
     await w.alarm("nd_auto_cycle_alarm");
     expect((await w.report()).run).toMatchObject({
       phase: "running",
-      progress: "2 of 2 · Search: paint",
+      progress: "2 of 3 · Search: doors",
     });
+    await w.alarm("nd_auto_cycle_alarm");
+    await w.alarm("nd_auto_cycle_alarm");
+    expect((await w.report()).run).toMatchObject({ progress: "3 of 3 · Search: paint" });
+    expect(
+      w.scans.map((config) => new URL(String(config.searchUrl)).searchParams.get("query")),
+    ).toEqual(["Garage Door", "doors", "paint"]);
     await w.alarm("nd_auto_cycle_alarm");
     expect((await w.report()).run).toMatchObject({ phase: "finished" });
     // The same key again starts nothing.
     expect((await w.report()).run).toMatchObject({ phase: "finished" });
+  });
+
+  it("tries a search that does not load twice, names it and goes on in order", async () => {
+    const w = worker({ searches: [search("garage door"), search("paint"), search("doors")] });
+    w.bridge.reply = START;
+    await w.report();
+    w.site.broken = "paint";
+    for (let i = 0; i < 2; i += 1) await w.alarm("nd_auto_cycle_alarm");
+    expect(w.site.opened.filter((q) => q === "paint")).toHaveLength(2);
+    expect((await w.report()).run).toMatchObject({ phase: "running", missed: ["paint"] });
+    for (let i = 0; i < 2; i += 1) await w.alarm("nd_auto_cycle_alarm");
+    expect((await w.report()).run).toMatchObject({ progress: "3 of 3 · Search: doors" });
+    w.bridge.reply = { ...START, key: "item:2" };
+    w.site.broken = "";
+    await w.report();
+    expect((await w.report()).run).toMatchObject({
+      progress: "1 of 3 · Search: Garage Door",
+      missed: [],
+    });
+  });
+
+  it("trims old data at the start, never the sent list or unsent posts", async () => {
+    const w = worker();
+    const many = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `p${i}` }));
+    const seen = many(9_000).map((p) => p.id);
+    Object.assign(w.store, {
+      nd_posts: many(9_000),
+      nd_scan_logs: many(9_000),
+      nd_seen_ids: seen,
+      nd_sheets_queue: [{ id: "unsent" }],
+    });
+    w.bridge.reply = START;
+    await w.report();
+    expect(w.store.nd_posts).toHaveLength(2_000);
+    expect((w.store.nd_posts as { id: string }[])[0].id).toBe("p0");
+    expect(w.store.nd_scan_logs).toHaveLength(3_000);
+    expect(w.store.nd_seen_ids).toEqual(seen);
+    expect(w.store.nd_sheets_queue).toEqual([{ id: "unsent" }]);
   });
 
   it("stops at Nextdoor's limit and does not search again before the wait is over", async () => {
@@ -204,6 +271,73 @@ describe("JellyJar in Auto Run", () => {
     w.bridge.reply = START;
     await w.report();
     expect(config(w)).toMatchObject({ incogAccountName: "Jane Doe", sourceMode: "search" });
+  });
+
+  it("starts a new command at keyword one and resets the previous session counters", async () => {
+    const w = worker();
+    w.bridge.reply = START;
+    await w.report();
+    await w.alarm("nd_auto_cycle_alarm");
+    await w.alarm("nd_auto_cycle_alarm");
+    expect((await w.report()).run?.progress).toBe("2 of 3 · Search: doors");
+    w.store.nd_stats = { sessionCaptured: 18, totalCaptured: 40 };
+    w.store.nd_sheets_queue = [{ id: "unsent" }];
+    w.store.nd_seen_ids = ["seen-before"];
+    w.bridge.reply = { ...START, key: "item:2" };
+    await w.report();
+    expect((await w.report()).run).toMatchObject({
+      key: "item:2",
+      phase: "running",
+      progress: "1 of 3 · Search: Garage Door",
+      posts: 0,
+    });
+    expect(w.store.nd_stats).toMatchObject({ sessionCaptured: 0, totalCaptured: 40 });
+    expect(w.store.nd_sheets_queue).toEqual([{ id: "unsent" }]);
+    expect(w.store.nd_seen_ids).toEqual(["seen-before"]);
+    expect(w.tabs).toHaveLength(1);
+  });
+
+  it.each([
+    { searches: null, progress: "1 of 11 · Search: Garage Door" },
+    {
+      searches: [search("paint"), search("garage door repair")],
+      progress: "1 of 2 · Search: Garage Door",
+    },
+  ])(
+    "starts Garage Door with the built-in rotation or the old saved keyword: $progress",
+    async ({ searches, progress }) => {
+      const w = worker({ searches });
+      w.store.ndConfig = { accountArea: "Austin, TX" };
+      w.bridge.reply = { ...START, profile: { name: "Jane Doe", area: "" } };
+      await w.report();
+      expect((await w.report()).run).toMatchObject({ phase: "running", progress });
+      expect(config(w).accountArea).toBe("Austin, TX");
+    },
+  );
+
+  it("starts the popup's search rotation at Garage Door on an existing tab", async () => {
+    const w = worker({
+      tabs: [
+        {
+          id: 1,
+          url: "https://nextdoor.com/search/posts/?query=paint",
+          title: "Search",
+          status: "complete",
+          active: true,
+        },
+      ],
+    });
+    w.store.nd_stats = { sessionCaptured: 12 };
+    const reply = await new Promise((done) =>
+      w.listeners.message({ type: "START_AUTO_CYCLE" } as never, {} as never, done as never),
+    );
+    expect(reply).toMatchObject({ ok: true });
+    expect(new URL(w.tabs[0].url).searchParams.get("query")).toBe("Garage Door");
+    expect(w.auto()).toMatchObject({
+      currentSegmentIndex: 0,
+      currentSourceLabel: "Search: Garage Door",
+    });
+    expect(w.store.nd_stats).toMatchObject({ sessionCaptured: 0 });
   });
 
   it("says when the run was stopped before its end", async () => {

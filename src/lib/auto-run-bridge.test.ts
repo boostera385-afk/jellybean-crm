@@ -1,6 +1,6 @@
 // Auto Run in the Bridge: the real runner on a virtual clock, with a stand-in
 // Incogniton and JellyJar that can be slow, fail, freeze or lose their login.
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,6 +12,9 @@ const { Runner } = require(`${BRIDGE}runner.js`);
 const { Capacity } = require(`${BRIDGE}capacity.js`);
 const { openProfile, closeProfile, createIncogniton } = require(`${BRIDGE}incogniton.js`);
 const { discoverJellyJar } = require(`${BRIDGE}discover.js`);
+const { readConfig, saveConfig } = require(`${BRIDGE}config.js`);
+const { createUpdates } = require(`${BRIDGE}updates.js`);
+const { updateAll } = require(`${BRIDGE}jellyjar.js`);
 
 const MINUTE = 60_000;
 
@@ -415,6 +418,22 @@ describe("problems for a person", () => {
     expect(w.run.status).toBe("paused");
     expect(w.alert).toMatch(/3 profiles in a row/);
     expect(w.sim("D").launches).toBe(0);
+    for (const name of names) w.behaviour[name].failLaunches = 0;
+    w.run.status = "running";
+    await w.pass(15 * MINUTE);
+    expect(w.items.map((item) => item.state)).toEqual(["done", "done", "done", "done"]);
+  });
+
+  it("reports a JellyJar connection pause separately from a launch failure", async () => {
+    const w = world(["A", "B", "C", "D"], {
+      A: { noJellyJar: true },
+      B: { noJellyJar: true },
+      C: { noJellyJar: true },
+    });
+    await w.pass(13 * MINUTE);
+    expect(w.run.status).toBe("paused");
+    expect(w.alert).toContain("opened but JellyJar did not connect");
+    expect(w.sim("D").launches).toBe(0);
   });
 
   it("pauses when Incogniton can't be started, and resumes", async () => {
@@ -551,6 +570,27 @@ describe("Incogniton's answers", () => {
     await w.clock.advance(20_000);
     expect(closed).toMatchObject({ ok: true, forced: false });
   });
+
+  it("gets the profile's debugging port from the automation launch response", async () => {
+    const seen: string[] = [];
+    const inc = createIncogniton("http://127.0.0.1:35000", async (url: string) => {
+      const path = new URL(url).pathname;
+      seen.push(path);
+      return Response.json(
+        path.startsWith("/automation/")
+          ? { status: "ok", puppeteerUrl: "http://127.0.0.1:51849" }
+          : { status: seen.length === 1 ? "Ready" : "Launched" },
+      );
+    });
+    await expect(
+      openProfile(inc, "profile-1", { clock: virtualClock(), automation: true }),
+    ).resolves.toMatchObject({ ok: true, port: 51849 });
+    expect(seen).toEqual([
+      "/profile/status/profile-1",
+      "/automation/launch/puppeteer/profile-1/cloud",
+      "/profile/status/profile-1",
+    ]);
+  });
 });
 
 describe("a plan", () => {
@@ -601,5 +641,60 @@ describe("finding JellyJar", () => {
       JSON.stringify({ extensions: { settings: { a: { path: used }, b: { path: "x/1.0" } } } }),
     );
     expect(discoverJellyJar({ env, home })).toEqual({ folders: [used], certain: true });
+  });
+
+  it("finds another profile's newer JellyJar, upgrades older copies and keeps their CRM settings", async () => {
+    const dataDir = join(home, "bridge-settings");
+    const roots = join(home, "active-profiles");
+    const older = jar(join(home, "older-copy"));
+    const newer = jar(join(home, "newer-copy"));
+    writeFileSync(join(older, "background.js"), "old worker");
+    writeFileSync(join(older, "crm-config.js"), "older profile's CRM settings");
+    writeFileSync(join(newer, "manifest.json"), '{"name":"JellyJar","version":"7.8.10"}');
+    writeFileSync(join(newer, "background.js"), "new worker");
+    writeFileSync(join(newer, "crm-config.js"), "newer profile's CRM settings");
+    const profile = join(roots, "test-profile", "Default");
+    mkdirSync(profile, { recursive: true });
+    writeFileSync(
+      join(profile, "Preferences"),
+      JSON.stringify({ extensions: { settings: { ext: { path: newer } } } }),
+    );
+    saveConfig({ key: "test-pc", jellyjarFolders: [older] }, dataDir);
+    const requested: string[] = [];
+    const updater = createUpdates({
+      cloud: {
+        request: async ({ action }: { action: string }) => {
+          requested.push(action);
+          if (action !== "release") throw new Error("An older release must not be downloaded");
+          return { jellyjar: { version: "7.8.2" }, bridge: { version: "2.2.0" } };
+        },
+      },
+      config: {
+        read: () => readConfig(dataDir),
+        save: (patch: object) => saveConfig(patch, dataDir),
+      },
+      runner: { idle: true, event: () => {} },
+      clock: virtualClock(),
+      log: () => {},
+      version: "2.2.2",
+      restart: () => {
+        throw new Error("The older Bridge must not be installed");
+      },
+      dataDir,
+      env: { INCOGNITON_CONFIG: roots },
+    });
+    await updater.check();
+    expect(requested).toEqual(["release"]);
+    expect(readConfig(dataDir).jellyjarFolders).toEqual([older, newer]);
+    expect(readFileSync(join(older, "background.js"), "utf8")).toBe("new worker");
+    expect(readFileSync(join(older, "crm-config.js"), "utf8")).toBe("older profile's CRM settings");
+    expect(readFileSync(join(newer, "crm-config.js"), "utf8")).toBe("newer profile's CRM settings");
+    expect(readFileSync(join(dataDir, "backup", "1", "background.js"), "utf8")).toBe("old worker");
+    const oldRelease = {
+      "manifest.json": btoa('{"name":"JellyJar","version":"7.8.2"}'),
+      "background.js": btoa("older CRM worker"),
+    };
+    expect(updateAll(oldRelease, dataDir, { preferNewerLocal: true })).toEqual([]);
+    expect(readFileSync(join(older, "background.js"), "utf8")).toBe("new worker");
   });
 });

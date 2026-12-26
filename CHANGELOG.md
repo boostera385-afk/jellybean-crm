@@ -13,6 +13,20 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Auto Run on Incogniton 4.x** (Bridge 2.3.0, JellyJar 7.9.0): profiles opened but
+  JellyJar never started. 4.x gives the debugging port only in the launch answer,
+  which older Bridges didn't ask for. The Bridge now asks for it, finds it in the
+  running browser when the answer is late, and loads its own JellyJar copy
+  (`C:\ProgramData\JellyBean\JellyJar`) into every profile. It knows all 4.x statuses,
+  leaves out profiles open on another PC, starts two at a time, reports a missing
+  JellyJar in about 25 seconds and names a broken proxy. JellyJar tries a search
+  that didn't load once more and trims old data by itself. The CRM shows each PC's
+  Incogniton version. _Risk:_ the Bridge's copy has its own sent-posts memory, so
+  each profile's first run sends some known posts again; the CRM skips them.
+  _Verify:_ run one real profile on a 4.x PC, then a group of three.
+
 ### Added
 
 - **Auto Run plans** (migration `20261226080000_auto_cycles.sql`, Bridge 2.2.0):

@@ -42,9 +42,10 @@ import {
   Check,
   Settings2,
 } from "lucide-react";
-import { useNextdoorStates, useProfilePcs } from "@/hooks/use-auto-run";
+import { useBridgeDownload, useNextdoorStates, useProfilePcs } from "@/hooks/use-auto-run";
 import { nextdoorNotice } from "@/lib/auto-run";
 import { AutoRunPanel } from "@/components/auto-run-panel";
+import { BridgeDownloadDialog } from "@/components/bridge-download-dialog";
 import { ExtensionSettingsDialog } from "@/components/extension-settings-dialog";
 import { ExtensionDownloadDialog } from "@/components/extension-download-dialog";
 import { UpdateProfilesDialog } from "@/components/update-profiles-dialog";
@@ -484,29 +485,11 @@ function Inner() {
     qc.invalidateQueries({ queryKey: ["incog_profiles"] });
   }
 
-  const [downloadingBridge, setDownloadingBridge] = useState(false);
+  const [bridgeDownloadOpen, setBridgeDownloadOpen] = useState(false);
   const [extensionDownloadOpen, setExtensionDownloadOpen] = useState(false);
   const [updateProfilesOpen, setUpdateProfilesOpen] = useState(false);
   const [extensionSettingsOpen, setExtensionSettingsOpen] = useState(false);
-
-  const handleDownloadBridge = async () => {
-    setDownloadingBridge(true);
-    try {
-      const { data, error } = await supabase.storage
-        .from("crm-downloads")
-        .createSignedUrl("incogniton-bridge.zip", 60 * 10);
-
-      if (error || !data?.signedUrl) {
-        toast.error("Failed to generate download link for Bridge.");
-        return;
-      }
-      window.open(data.signedUrl, "_blank");
-    } catch (e) {
-      toast.error("An unexpected error occurred.");
-    } finally {
-      setDownloadingBridge(false);
-    }
-  };
+  const bridgeVersion = useBridgeDownload().data?.version;
 
   async function removeSelected() {
     const ids = [...selectedProfileIds];
@@ -668,13 +651,9 @@ function Inner() {
               </Button>
             </>
           )}
-          <Button variant="outline" onClick={handleDownloadBridge} disabled={downloadingBridge}>
-            {downloadingBridge ? (
-              <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
-            ) : (
-              <Download className="h-3.5 w-3.5 mr-1.5" />
-            )}{" "}
-            Bridge
+          <Button variant="outline" onClick={() => setBridgeDownloadOpen(true)}>
+            <Download className="h-3.5 w-3.5 mr-1.5" /> Bridge
+            {bridgeVersion && ` v${bridgeVersion}`}
           </Button>
           <Button variant="outline" onClick={() => setExtensionDownloadOpen(true)}>
             <Download className="h-3.5 w-3.5 mr-1.5" /> Extension v{LATEST_JELLYJAR_VERSION}
@@ -795,7 +774,8 @@ function Inner() {
           profiles={profiles.data ?? []}
           selectedIds={selectedProfileIds}
           onClearSelected={() => setSelectedProfileIds(new Set())}
-          onDownloadBridge={() => void handleDownloadBridge()}
+          bridgeVersion={bridgeVersion}
+          onDownloadBridge={() => setBridgeDownloadOpen(true)}
         />
       ) : profileView === "groups" ? (
         <GroupsManager
@@ -1224,8 +1204,14 @@ function Inner() {
       <UpdateProfilesDialog
         open={updateProfilesOpen}
         onOpenChange={setUpdateProfilesOpen}
-        onDownloadBridge={() => void handleDownloadBridge()}
+        bridgeVersion={bridgeVersion}
+        onDownloadBridge={() => {
+          setUpdateProfilesOpen(false);
+          setBridgeDownloadOpen(true);
+        }}
       />
+
+      <BridgeDownloadDialog open={bridgeDownloadOpen} onOpenChange={setBridgeDownloadOpen} />
 
       <ExtensionDownloadDialog
         open={extensionDownloadOpen}

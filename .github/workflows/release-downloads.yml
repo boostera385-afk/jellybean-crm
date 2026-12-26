@@ -30,7 +30,7 @@ jobs:
           bun-version: latest
       - run: bun install --frozen-lockfile --ignore-scripts
       - name: Bridge and JellyJar tests
-        run: bunx vitest run src/lib/auto-run-bridge.test.ts src/lib/auto-run-files.test.ts src/lib/incogniton-bridge.test.ts src/lib/jellyjar-auto-run.test.ts src/lib/jellyjar-profile.test.ts
+        run: bunx vitest run src/lib/auto-run-bridge.test.ts src/lib/auto-run-incogniton-4x.test.ts src/lib/auto-run-files.test.ts src/lib/incogniton-bridge.test.ts src/lib/jellyjar-auto-run.test.ts src/lib/jellyjar-profile.test.ts
       - name: Build and upload
         env:
           SUPABASE_URL: https://fjscqsatzsmfivpczaud.supabase.co

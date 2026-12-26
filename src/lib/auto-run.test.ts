@@ -9,6 +9,7 @@ import {
   runAllOrder,
   runProgress,
   STATE_LABELS,
+  talhaPc,
   limitedUntil,
   nextdoorNotice,
 } from "./auto-run";
@@ -29,6 +30,13 @@ const profile = (id: string, over = {}) => ({
   last_launched_at: null as string | null,
   is_active: true,
   ...over,
+});
+
+it("prefers Talha PC even when the testing PC is the only online one", () => {
+  const testPc = { name: "Kashif PC", last_seen_at: at(0) };
+  const dailyPc = { name: "Talha-PC", last_seen_at: null };
+  expect(talhaPc([testPc, dailyPc], T)).toBe(dailyPc);
+  expect(talhaPc([testPc], T)).toBeUndefined();
 });
 
 describe("progress", () => {

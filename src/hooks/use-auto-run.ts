@@ -3,12 +3,32 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { AUTO_RUN_QUERY_KEY, isActiveRun, pcStatus } from "@/lib/auto-run";
+import { BRIDGE_OBJECT, readBridgeArchive } from "@/lib/bridge-archive";
+import { EXTENSION_BUCKET } from "@/lib/extension-settings";
 import {
   accountKey,
   NOT_REPORTING_AFTER_DAYS,
   type LastRunPc,
   type PcFiles,
 } from "@/lib/extension-heartbeat";
+
+export function useBridgeDownload(enabled = true) {
+  return useQuery({
+    queryKey: ["bridge_download"],
+    queryFn: async () => {
+      const { data: blob, error } = await supabase.storage
+        .from(EXTENSION_BUCKET)
+        .download(BRIDGE_OBJECT);
+      if (error || !blob) throw new Error("The Bridge download could not be loaded.");
+      const { version } = await readBridgeArchive(await blob.arrayBuffer());
+      return { blob, version };
+    },
+    enabled,
+    staleTime: 60_000,
+    refetchInterval: 60_000,
+    retry: 1,
+  });
+}
 
 /** The time now, renewed so "online" and "time left" stay true on screen. */
 export function useNow(everyMs = 15_000): number {

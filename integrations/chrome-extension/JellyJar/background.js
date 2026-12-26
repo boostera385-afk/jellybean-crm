@@ -1,7 +1,5 @@
 // JellyJar — Background Service Worker
 
-const DEFAULT_SEARCH_URL =
-  "https://nextdoor.com/search/posts/?ccid=48929a0f-a231-49bc-ad47-6932dec901b8&navigationScreen=FEED&ssid=b71b3118-bde1-4804-a7ac-fdcc4769ca5e&query=garage+door+repair&postDistance=50&postDistanceUnit=MILES&postDateFilter=TODAY";
 const SINGLE_SEARCH_TEMPLATE_URL =
   "https://nextdoor.com/search/posts/?ccid=48929a0f-a231-49bc-ad47-6932dec901b8&navigationScreen=FEED&ssid=b71b3118-bde1-4804-a7ac-fdcc4769ca5e&query=handyman&postDistance=50&postDistanceUnit=MILES&postDateFilter=TODAY";
 importScripts(
@@ -13,12 +11,13 @@ importScripts(
   "self-reload.js",
   "bridge-link.js",
 );
+const DEFAULT_SEARCH_URL = buildSingleKeywordSearchUrl(FIRST_ROTATION_SEARCH);
 
 const DEFAULT_WEBHOOK_URL = "https://jellybean-crm.lovable.app/api/public/nextdoor-leads";
 const SEARCH_DURATION_VARIATION_SECONDS = 5;
 // Built-in rotation, used when the download has no CRM searches (crm-config.js).
 const BUILT_IN_SEARCH_SEQUENCE = [
-  { label: "Search: garage door repair", durationSeconds: 60, url: DEFAULT_SEARCH_URL },
+  { label: `Search: ${FIRST_ROTATION_SEARCH}`, durationSeconds: 60, url: DEFAULT_SEARCH_URL },
   {
     label: "Search: appliance repair",
     durationSeconds: 60,
@@ -83,6 +82,10 @@ const AUTO_STATE_KEY = "nd_auto_cycle";
 const MAX_POSTS = 10000;
 const MAX_SEEN = 50000;
 const MAX_SCAN_LOGS = 25000;
+// What an Auto Run keeps from earlier runs, newest first.
+const KEEP_POSTS = 2000;
+const KEEP_SCAN_LOGS = 3000;
+const SEARCH_RETRY_MS = 3000;
 const WEBHOOK_SCHEMA_VERSION = "2026-04-08.nd.v1";
 const SHEETS_SYNC_BATCH_SIZE = 15;
 const SHEETS_SYNC_BATCH_DELAY_MS = 3000;
@@ -137,7 +140,8 @@ function normalizeUrlForCompare(url) {
   try {
     const u = new URL(String(url || ""));
     u.hash = "";
-    return `${u.origin}${u.pathname}${u.search}`;
+    u.searchParams.sort();
+    return u.href;
   } catch {
     return cleanTextValue(url);
   }
@@ -634,6 +638,19 @@ async function setStats(patch) {
   await storageSet({ [STATS_KEY]: next });
   emitMessage({ type: "STATS_UPDATED", stats: next });
   return next;
+}
+
+/**
+ * Keeps old, already handled data small, so nobody has to press Clear Data: a full
+ * storage would stop the sent-posts list from growing. That list and the posts
+ * still waiting to be sent are never touched.
+ */
+async function trimOldData() {
+  const [posts, logs] = await Promise.all([getPosts(), getScanLogs()]);
+  if (posts.length > KEEP_POSTS) await storageSet({ [STORAGE_KEY]: posts.slice(0, KEEP_POSTS) });
+  if (logs.length > KEEP_SCAN_LOGS) {
+    await storageSet({ [SCAN_LOGS_KEY]: logs.slice(0, KEEP_SCAN_LOGS) });
+  }
 }
 
 async function resetSessionStats() {
@@ -1710,9 +1727,6 @@ async function startScanOnTab(tabId, config, assignedSourceMode, scrollDurationM
   const tab = await chrome.tabs.get(tabId).catch(() => null);
   if (!tab) return { ok: false, error: "tab_missing" };
 
-  const okScript = await ensureContentScript(tabId);
-  if (!okScript) return { ok: false, error: "content_script_failed" };
-
   let atSource = null;
   try {
     atSource = await ensureTabAtSource(tab, config, assignedSourceMode);
@@ -1782,22 +1796,40 @@ async function runCycleSegment(segment, config, segmentIndex = 0) {
     error: "",
   });
 
+  const runConfig = segment.searchUrl
+    ? { ...config, searchUrl: segment.searchUrl, startFromTop: segment.startFromTop === true }
+    : config;
   let startError = "";
-  for (let i = 0; i < tabs.length; i++) {
-    const tab = tabs[i];
-    if (!tab.id) continue;
-    const runConfig = segment.searchUrl ? { ...config, searchUrl: segment.searchUrl } : config;
-    const result = await startScanOnTab(tab.id, runConfig, segment.sourceMode, segment.durationMs);
-    if (!result || result.ok !== true) {
-      startError = cleanTextValue(result && result.error) || "segment_start_failed";
-      break;
+  // A search that doesn't load gets one more try. Then the next one has its turn.
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    startError = "";
+    for (const tab of tabs) {
+      if (!tab.id) continue;
+      const result = await startScanOnTab(
+        tab.id,
+        runConfig,
+        segment.sourceMode,
+        segment.durationMs,
+      );
+      if (!result || result.ok !== true) {
+        startError = cleanTextValue(result && result.error) || "segment_start_failed";
+        break;
+      }
     }
+    if (!startError || attempt === 2) break;
+    if (await stopWhenLimited()) return { ok: false, error: "nextdoor_limit" };
+    await new Promise((resolve) => setTimeout(resolve, SEARCH_RETRY_MS));
+    if (!(await getAutoState()).running) return { ok: false, error: "stopped" };
   }
 
   if (startError) {
     const advanceDelayMs = 3000;
     await stopAllTabs();
     await setAutoState({
+      missedSearches: [
+        ...((await getAutoState()).missedSearches || []),
+        String(segment.label || "").replace(/^Search: /, ""),
+      ],
       running: true,
       paused: false,
       mode: "auto",
@@ -2097,8 +2129,8 @@ async function continueAutoCycle() {
     return { ok: false, error: "not_running" };
   const runDeadlineAt = Number(autoState.runDeadlineAt || 0);
   if (runDeadlineAt && runDeadlineAt <= Date.now()) {
-    await stopAutoCycle();
     await finishBridgeRun();
+    await stopAutoCycle();
     return;
   }
   const segments = getCycleSegments(config);
@@ -2128,8 +2160,8 @@ async function continueAutoCycle() {
     ["search", "both"].includes(String(config.sourceMode || "").toLowerCase()) &&
     String(config.searchPlanMode || "rotation").toLowerCase() === "rotation";
   if (isSearchRotation) {
-    await stopAutoCycle();
     await finishBridgeRun();
+    await stopAutoCycle();
     return { ok: true, completed: true };
   }
 
@@ -2161,7 +2193,7 @@ async function continueAutoCycle() {
   await startAutoCycle(false);
 }
 
-async function startAutoCycle(resetSession = false) {
+async function startAutoCycle(resetSession = false, bridgeRunKey = null) {
   if (await limitedSeconds()) return { ok: false, error: "nextdoor_limit" };
   const config = await getConfig();
   if (!hasActiveFilters(config)) {
@@ -2176,7 +2208,14 @@ async function startAutoCycle(resetSession = false) {
   }
   const previousState = await getAutoState();
   const runDeadlineAt = getRunDeadlineAt(config, previousState.runDeadlineAt, resetSession);
-  await setAutoState({ runDeadlineAt, mode: "auto", paused: false, error: "" });
+  await setAutoState({
+    runDeadlineAt,
+    mode: "auto",
+    paused: false,
+    error: "",
+    bridgeRunKey,
+    missedSearches: [],
+  });
   const segments = getCycleSegments(config);
   const first = segments[0];
 
@@ -2186,7 +2225,11 @@ async function startAutoCycle(resetSession = false) {
   await storageSet({ [STATS_KEY]: stats });
   emitMessage({ type: "STATS_UPDATED", stats });
 
-  const result = await runCycleSegment(first, config, 0);
+  const result = await runCycleSegment({ ...first, startFromTop: resetSession }, config, 0);
+  if (bridgeRunKey && result?.skipped) {
+    await stopAutoCycle();
+    return { ok: false, error: result.error };
+  }
   return result && result.ok === false ? result : { ok: true };
 }
 
@@ -2312,6 +2355,7 @@ async function stopAllRunsNow() {
     pausedRemainingMs: 0,
     pausedRunDeadlineRemainingMs: 0,
     managedTabId: 0,
+    bridgeRunKey: null,
     error: "",
   });
 
@@ -2603,13 +2647,18 @@ async function prepareAfterInstall() {
 
 chrome.runtime.onStartup.addListener(async () => {
   watchExtensionFiles();
-  watchBridge();
-  const queue = await getSheetsQueue();
-  if (queue.length) createAlarm(ALARM_SHEETS_FLUSH, FLUSH_INTERVAL_MS);
-  await clearAlarm(ALARM_RESUME_JOBS);
-  const autoState = await getAutoState();
-  if (autoState && autoState.running) {
-    await withRunControl(() => resumeSavedRun());
+  try {
+    const queue = await getSheetsQueue();
+    if (queue.length) createAlarm(ALARM_SHEETS_FLUSH, FLUSH_INTERVAL_MS);
+    await clearAlarm(ALARM_RESUME_JOBS);
+    await withRunControl(async () => {
+      const state = await getAutoState();
+      if (!state.running) return;
+      if (state.bridgeRunKey) await stopAllRunsNow();
+      else await resumeSavedRun();
+    });
+  } finally {
+    watchBridge();
   }
 });
 

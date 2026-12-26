@@ -12,6 +12,7 @@
 var JELLYJAR_CRM_SEARCHES = null;
 var JELLYJAR_CRM_REVISION = 0;
 var JELLYJAR_CRM_PROFILES = [];
+const FIRST_ROTATION_SEARCH = "Garage Door";
 
 (function applyJellyJarCrmConfig() {
   var MIN_SEARCH_SECONDS = 10;
@@ -59,7 +60,21 @@ var JELLYJAR_CRM_PROFILES = [];
         };
       })
       .filter(Boolean);
-    if (searches.length) JELLYJAR_CRM_SEARCHES = searches;
+    if (searches.length) {
+      const firstQuery = FIRST_ROTATION_SEARCH.toLowerCase();
+      const exact = searches.find((entry) => entry.query.toLowerCase() === firstQuery);
+      // Older CRM lists called the starting search “Garage door repair”.
+      const first =
+        exact || searches.find((entry) => entry.query.toLowerCase() === "garage door repair");
+      JELLYJAR_CRM_SEARCHES = [
+        {
+          label: FIRST_ROTATION_SEARCH,
+          query: FIRST_ROTATION_SEARCH,
+          durationSeconds: first?.durationSeconds ?? 60,
+        },
+        ...searches.filter((entry) => entry !== first && entry.query.toLowerCase() !== firstQuery),
+      ];
+    }
   }
 
   if (Array.isArray(cfg.profiles)) {

@@ -51,7 +51,10 @@ function csvCell(value: unknown): string {
 export function downloadCsv(filename: string, headers: string[], rows: unknown[][]) {
   // Prepend UTF-8 BOM so Excel opens non-ASCII characters correctly.
   const csv = "\ufeff" + [headers, ...rows].map((row) => row.map(csvCell).join(",")).join("\n");
-  const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+  downloadBlob(filename, new Blob([csv], { type: "text/csv;charset=utf-8" }));
+}
+
+export function downloadBlob(filename: string, blob: Blob) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;

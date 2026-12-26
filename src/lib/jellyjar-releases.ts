@@ -4,6 +4,17 @@
 import { compareVersions, LATEST_JELLYJAR_VERSION } from "@/lib/extension-heartbeat";
 
 export const JELLYJAR_RELEASE_NOTES: Record<string, string[]> = {
+  "7.9.0": [
+    "Tries a search that did not load once more, then goes on with the next one. The run log names it.",
+    "Trims old saved data by itself at the start of an Auto Run. Nobody has to press Clear Data or Reset.",
+    "Reports how many posts were new, already in the CRM or seen before.",
+  ],
+  "7.8.2": [
+    "Starts each search rotation with Garage Door, then runs the remaining keywords in order.",
+  ],
+  "7.8.1": [
+    "Auto Run starts at the first keyword with fresh session counters and keeps any posts still waiting to sync.",
+  ],
   "7.8.0": [
     'Stops at once when Nextdoor says "Throttled, wait", and does not search again before the wait is over.',
     "Pauses 1 minute between two searches, so a full round takes about 25 minutes.",
