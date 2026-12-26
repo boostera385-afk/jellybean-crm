@@ -166,7 +166,7 @@ describe("the managed JellyJar", () => {
 
   it("has the ID the browser gives that folder", () => {
     // Seen in a real profile on Windows.
-    expect(extensionId("C:\\Users\\Kashif\\Downloads\\JellyJar-7.8.0\\JellyJar")).toMatch(
+    expect(extensionId("C:\\Users\\Kashif\\Downloads\\JellyJar-7.8.0\\JellyJar", "win32")).toMatch(
       /^ahjaoanh[a-p]{24}$/,
     );
   });
