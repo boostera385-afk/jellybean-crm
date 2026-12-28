@@ -33,6 +33,9 @@ type Item = { id: string; name: string; state: string; command: string | null; p
 type Sync = {
   pc: { start_capacity: number };
   run: { id: string; status: string; items: Item[] } | null;
+  runs?: { id: string; status: string; items: Item[] }[];
+  awake?: boolean;
+  notice?: { title: string; text: string } | null;
 } | null;
 
 const as = (user: string) =>
@@ -70,6 +73,8 @@ beforeAll(async () => {
   await db.exec(BASE);
   await db.exec(readFileSync("supabase/migrations/20261225120000_auto_run.sql", "utf8"));
   await db.exec(readFileSync("supabase/migrations/20261225150000_nextdoor_state.sql", "utf8"));
+  await db.exec(readFileSync("supabase/migrations/20261226080000_auto_cycles.sql", "utf8"));
+  await db.exec(readFileSync("supabase/migrations/20261228140000_auto_run_by_itself.sql", "utf8"));
 }, 30_000);
 afterAll(() => db?.close());
 beforeEach(async () => {
@@ -314,5 +319,191 @@ describe("runs", () => {
     await expect(
       db.query(`SELECT public.start_auto_run($1, $2, 'x')`, [pc.id, [profile(1)]]),
     ).rejects.toThrow(/can't start/);
+  });
+});
+
+/** A Bridge from 2.4.0 on. */
+const syncMany = (report: object = {}) => sync({ ...report, status: { many_runs: true } });
+
+describe("two runs side by side", () => {
+  const ids = (reply: Sync) => reply!.runs!.map((r) => r.id);
+
+  it("starts the next one when no profile of the first waits any more", async () => {
+    const pc = await pair();
+    const first = await start(pc.id, [profile(1), profile(2)]);
+    const second = await start(pc.id, [profile(3)]);
+    const [a, b] = (await syncMany())!.run!.items;
+    expect(ids(await syncMany({ items: [{ id: a.id, state: "running" }] }))).toEqual([
+      first.run_id,
+    ]);
+    const both = await syncMany({ items: [{ id: b.id, state: "running" }] });
+    expect(ids(both)).toEqual([first.run_id, second.run_id]);
+    expect(both!.runs!.map((r) => r.status)).toEqual(["running", "running"]);
+    // Pause is only for its own run.
+    await control(second.run_id!, "pause");
+    expect((await syncMany())!.runs!.map((r) => r.status)).toEqual(["running", "paused"]);
+  });
+
+  it("does not wait for a profile someone has open, but for a paused run", async () => {
+    const pc = await pair();
+    const first = await start(pc.id, [profile(1)]);
+    const second = await start(pc.id, [profile(3)]);
+    const [a] = (await syncMany())!.run!.items;
+    await control(first.run_id!, "pause");
+    await syncMany({ items: [{ id: a.id, state: "waiting", problem: "already_open" }] });
+    expect(ids(await syncMany())).toEqual([first.run_id]);
+    await control(first.run_id!, "resume");
+    await syncMany();
+    expect(ids(await syncMany())).toEqual([first.run_id, second.run_id]);
+  });
+
+  it("gives an older Bridge one run at a time", async () => {
+    const pc = await pair();
+    const first = await start(pc.id, [profile(1)]);
+    await start(pc.id, [profile(3)]);
+    const [a] = (await sync())!.run!.items;
+    const reply = await sync({ items: [{ id: a.id, state: "running" }] });
+    expect(reply!.run!.id).toBe(first.run_id);
+    expect(reply!.runs).toBeUndefined();
+  });
+});
+
+describe("a pause that ends by itself", () => {
+  const over = async () => {
+    await owner();
+    await db.exec(`UPDATE public.auto_runs SET resume_at = now() - interval '1 second'
+      WHERE resume_at IS NOT NULL`);
+  };
+  const row = async () => {
+    await owner();
+    return (
+      await db.query<{ status: string; wait: number | null; alert: string | null }>(
+        `SELECT status, alert, round(extract(epoch FROM resume_at - now()) / 60)::int AS wait
+           FROM public.auto_runs`,
+      )
+    ).rows[0];
+  };
+
+  it("goes on 3 times, then asks a person, whose Resume gives 3 more", async () => {
+    const pc = await pair();
+    const { run_id } = await start(pc.id, [profile(1)]);
+    await syncMany();
+    const pause = { run_id, reason: "Incogniton is closed.", retry_minutes: 15 };
+    for (let i = 0; i < 3; i += 1) {
+      const reply = await syncMany({ pause });
+      expect(reply).toMatchObject({ awake: true, run: { status: "paused" } });
+      expect(reply!.notice ?? null).toBeNull();
+      expect(await row()).toMatchObject({ status: "paused", wait: 15 });
+      await over();
+      expect((await syncMany())!.run!.status).toBe("running");
+      expect((await row()).alert).toBeNull();
+    }
+    const last = await syncMany({ pause });
+    expect(last!.notice!.title).toBe("Auto Run is paused");
+    expect(last!.awake).toBe(false);
+    expect((await row()).wait).toBeNull();
+    expect((await syncMany())!.run!.status).toBe("paused");
+    await control(run_id!, "resume");
+    await syncMany({ pause });
+    expect((await row()).wait).toBe(15);
+  });
+
+  it("starts counting again when a profile worked", async () => {
+    const pc = await pair();
+    const { run_id } = await start(pc.id, [profile(1), profile(2)]);
+    const [a] = (await syncMany())!.run!.items;
+    await syncMany({ pause: { run_id, reason: "x", retry_minutes: 15 } });
+    await over();
+    await syncMany();
+    await syncMany({ items: [{ id: a.id, state: "done" }] });
+    await owner();
+    expect(await one(`SELECT auto_retries FROM public.auto_runs`)).toBe(0);
+  });
+
+  it("stays when a person pauses, also during the wait", async () => {
+    const pc = await pair();
+    const { run_id } = await start(pc.id, [profile(1)]);
+    await syncMany();
+    await syncMany({ pause: { run_id, reason: "x", retry_minutes: 15 } });
+    await control(run_id!, "pause");
+    await over();
+    expect((await syncMany())!.run!.status).toBe("paused");
+  });
+});
+
+describe("work by hand", () => {
+  const byHand = async (n: number, ago: string, who = "Talha") => {
+    await owner();
+    await db.query(
+      `UPDATE public.incogniton_profiles SET last_launched_at = now() - $2::interval,
+         launched_by_name = $3 WHERE id = $1`,
+      [profile(n), ago, who],
+    );
+  };
+
+  it("starts the 4 hour rest, but opening for a login does not", async () => {
+    const pc = await pair();
+    await byHand(1, "1 hour");
+    await byHand(2, "5 hours");
+    await byHand(3, "1 hour", "Auto Run");
+    expect(await start(pc.id, [profile(1), profile(2), profile(3)])).toMatchObject({
+      added: 2,
+      resting: 1,
+    });
+    await owner();
+    await db.query(
+      `INSERT INTO public.nextdoor_state(profile_id, page) VALUES ($1, 'logged_out')`,
+      [profile(1)],
+    );
+    expect(await start(pc.id, [profile(1)])).toMatchObject({ added: 1 });
+  });
+
+  it("leaves out a waiting profile someone launched in the meantime", async () => {
+    const pc = await pair();
+    await start(pc.id, [profile(1), profile(2)]);
+    await syncMany();
+    await byHand(2, "-1 second");
+    expect((await syncMany())!.run!.items.map((i) => i.name)).toEqual(["P1"]);
+    await owner();
+    expect(await one(`SELECT problem FROM public.auto_run_items WHERE state = 'skipped'`)).toBe(
+      "by_hand",
+    );
+  });
+});
+
+describe("times and days", () => {
+  it("measures only the last try, and sums up the day for profile roles", async () => {
+    const pc = await pair();
+    await start(pc.id, [profile(1), profile(2)]);
+    const [a, b] = (await syncMany())!.run!.items;
+    const age = `UPDATE public.auto_run_items SET started_at = started_at - interval '20 minutes'`;
+    await syncMany({ items: [{ id: a.id, state: "running" }] });
+    await owner();
+    await db.exec(age);
+    await syncMany({ items: [{ id: a.id, state: "waiting" }] });
+    await syncMany({ items: [{ id: a.id, state: "running" }] });
+    await owner();
+    await db.exec(age);
+    await syncMany({
+      items: [
+        { id: a.id, state: "done", posts: 9, added: 4 },
+        { id: b.id, state: "failed", problem: "logged_out" },
+      ],
+    });
+    const days = `SELECT pc_name, done, failed, posts, added, average_minutes, logins FROM public.auto_run_days(7)`;
+    await as(SCRAPER);
+    expect((await db.query(days)).rows).toEqual([
+      {
+        pc_name: "Office PC",
+        done: 1,
+        failed: 1,
+        posts: 9,
+        added: 4,
+        average_minutes: 20,
+        logins: 1,
+      },
+    ]);
+    await as(CS_USER);
+    expect((await db.query(days)).rows).toEqual([]);
   });
 });

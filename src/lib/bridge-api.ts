@@ -13,7 +13,13 @@ const Body = z.discriminatedUnion("action", [
     action: z.literal("sync"),
     items: z.array(z.record(z.unknown())).max(500).default([]),
     events: z.array(z.record(z.unknown())).max(500).default([]),
-    pause: z.object({ run_id: z.string().uuid(), reason: z.string() }).nullish(),
+    pause: z
+      .object({
+        run_id: z.string().uuid(),
+        reason: z.string(),
+        retry_minutes: z.number().int().positive().optional(),
+      })
+      .nullish(),
     status: z.record(z.unknown()).default({}),
   }),
   z.object({ action: z.literal("release") }),
