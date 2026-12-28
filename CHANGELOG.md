@@ -15,6 +15,14 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **AI mature reserves a lead at once**: a quick click could claim a new Yes lead in
+  the 20 seconds before the bot reserved it. It is now reserved in the same step as
+  the AI's yes. Leads a person already claimed are left alone. So the team keeps work,
+  a lead the bot can't use goes back at once, slow lookups go back after 10 minutes
+  when fewer than 5 Yes leads are free, and none is held longer than 20 minutes.
+  _Risk:_ the reservation runs while a lead is saved; an error there is only logged.
+  _Verify:_ new Yes leads waiting for a lookup belong to the bot user.
+
 - **Auto Run on Incogniton 4.x** (Bridge 2.3.0, JellyJar 7.9.0): profiles opened but
   JellyJar never started. 4.x gives the debugging port only in the launch answer,
   which older Bridges didn't ask for. The Bridge now asks for it, finds it in the

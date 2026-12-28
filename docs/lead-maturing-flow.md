@@ -449,11 +449,14 @@ forwards leads by itself so its CS results can be compared with the team's.
   them with the same checks. They have `source = 'backlog'`, do not count toward
   the limit, and have their own column in the report. To cancel queued ones,
   delete their rows from `public.ai_mature_backlog`.
-- **Reserved fresh leads:** until the day's limit is reached, fresh Yes leads waiting for their
-  lookup are assigned to it every 20 seconds, so other maturing users don't see
+- **Reserved fresh leads:** until the day's limit is reached, a fresh Yes lead is assigned to it the moment
+  its lookup is queued (a job every 20 seconds catches any it missed), so other maturing users don't see
   them. A lead goes back to the team when the bot leaves it for them, when its
-  lookup can't finish, after 45 minutes, or when the bot reaches the
+  lookup can't finish, after 20 minutes, or when the bot reaches the
   day's limit or is turned off. Leads a person claimed are never touched.
+  So the team never runs out of work: with fewer than 5 free Yes leads, the bot
+  gives back its oldest leads that have waited 10 minutes for their lookup. It can
+  still send one of those while nobody has claimed it.
 - **The whole record:** every lead the bot looked at has one row in
   `public.ai_mature_decisions` (forwarded or left for the team, and why).
 - **Active numbers:** while the automatic active-line check is off, a Strong

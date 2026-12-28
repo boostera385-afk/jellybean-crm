@@ -49,6 +49,7 @@ const BASE = `
     raw_lead_cache_id uuid PRIMARY KEY, status text NOT NULL DEFAULT 'completed',
     enriched_at timestamptz DEFAULT now(), best_match text, best_phone text, line_check jsonb,
     people_found integer, candidates jsonb NOT NULL DEFAULT '[]', retry_count integer NOT NULL DEFAULT 0,
+    smart_checked_at timestamptz,
     created_at timestamptz NOT NULL DEFAULT now());
   CREATE TABLE public.qualified_leads(
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(), customer_name text NOT NULL,
@@ -536,5 +537,179 @@ describe("ai_mature_daily_limit", () => {
     await expect(daily()).rejects.toThrow(/Not authorized/);
     await exec(`DELETE FROM public.test_user`);
     expect((await one<{ r: unknown }>(`SELECT public.ai_mature_bot_user() AS r`)).r).toBeNull();
+  });
+});
+
+describe("ai_mature_reserve_at_once", () => {
+  const owner = async (n: number) =>
+    (
+      await one<{ o: string | null }>(
+        `SELECT assigned_to AS o FROM public.raw_lead_cache WHERE id = '${raw(n)}'`,
+      )
+    ).o;
+  const reserve = async () =>
+    (await one<{ r: Record<string, unknown> }>(`SELECT public.ai_mature_reserve() AS r`)).r;
+  const reservations = async () =>
+    (await one<{ n: number }>(`SELECT count(*)::int AS n FROM public.ai_mature_reservations`)).n;
+
+  beforeEach(async () => {
+    await exec(migration("ai_mature_daily_limit"));
+    await exec(migration("ai_mature_reserve_at_once"));
+    // As live: the AI's yes queues the lookup in the same step.
+    const queueSql = migration("lead_enrichment_queue");
+    await exec(sqlFunction(queueSql, "private.tg_raw_lead_cache_queue_enrichment"));
+    await exec(`ALTER TABLE public.lead_enrichments ALTER COLUMN status SET DEFAULT 'pending';
+      CREATE TRIGGER raw_lead_cache_queue_enrichment AFTER INSERT OR UPDATE OF lead
+        ON public.raw_lead_cache FOR EACH ROW WHEN (NEW.lead = 'yes' AND NEW.category IS NULL)
+        EXECUTE FUNCTION private.tg_raw_lead_cache_queue_enrichment()`);
+  });
+  const capture = (n: number, assigned: string | null = null) =>
+    exec(`INSERT INTO public.raw_lead_cache(id, row_key, assigned_to, assigned_myself_at)
+      VALUES ('${raw(n)}', 'rk${n}', ${text(assigned ?? undefined)}, ${assigned ? "now()" : "NULL"})`);
+  const sayYes = (n: number) =>
+    exec(`UPDATE public.raw_lead_cache SET lead = 'yes' WHERE id = '${raw(n)}'`);
+
+  it("reserves the lead in the same step as the AI's yes", async () => {
+    await capture(1);
+    expect(await owner(1)).toBeNull();
+    await sayYes(1);
+    expect(await owner(1)).toBe(BOT);
+    expect(await reservations()).toBe(1);
+    expect(await reserve()).toEqual({ on: true, released: 0, reserved: 0 });
+  });
+
+  it("leaves a lead a person already claimed", async () => {
+    await capture(1, ADMIN);
+    await sayYes(1);
+    expect(await owner(1)).toBe(ADMIN);
+    expect(await reservations()).toBe(0);
+  });
+
+  it("reserves nothing while the bot or the lookup is off, or the day is full", async () => {
+    await exec(`SELECT public.set_ai_mature_bot(false, NULL)`);
+    await capture(1);
+    await sayYes(1);
+    expect(await owner(1)).toBeNull();
+
+    await exec(`SELECT public.set_ai_mature_bot(true, 1);
+      UPDATE public.shared_state SET value = '{"autoEnabled": false}' WHERE key = 'lead_enrichment_settings'`);
+    await capture(2);
+    await sayYes(2);
+    expect(await owner(2)).toBeNull();
+
+    await exec(`UPDATE public.shared_state SET value = '{"autoEnabled": true}' WHERE key = 'lead_enrichment_settings';
+      INSERT INTO public.ai_mature_decisions(raw_lead_cache_id, decision, reason)
+        VALUES ('${raw(2)}', 'forwarded', 'strong_match')`);
+    await capture(3);
+    await sayYes(3);
+    expect(await owner(3)).toBeNull();
+  });
+
+  it("still saves the lead when reserving fails, and the job reserves it later", async () => {
+    await exec(`ALTER TABLE public.ai_mature_reservations RENAME TO hidden`);
+    await capture(1);
+    await sayYes(1);
+    await exec(`ALTER TABLE public.hidden RENAME TO ai_mature_reservations`);
+    const lead = await one<{ lead: string }>(
+      `SELECT lead FROM public.raw_lead_cache WHERE id = '${raw(1)}'`,
+    );
+    expect(lead.lead).toBe("yes");
+    expect(await owner(1)).toBeNull();
+    expect(await reserve()).toMatchObject({ reserved: 1 });
+    expect(await owner(1)).toBe(BOT);
+  });
+
+  /** Leads 1..n reserved this many minutes ago, their lookups still running. */
+  const reserved = async (n: number, minutes: number) => {
+    for (let i = 1; i <= n; i++) {
+      await capture(i);
+      await sayYes(i);
+    }
+    await exec(
+      `UPDATE public.ai_mature_reservations SET reserved_at = now() - interval '${minutes} minutes'`,
+    );
+  };
+  const free = async () =>
+    (
+      await one<{ n: number }>(
+        `SELECT count(*)::int AS n FROM public.raw_lead_cache WHERE assigned_to IS NULL`,
+      )
+    ).n;
+  const finish = (n: number, set: string) =>
+    exec(`UPDATE public.lead_enrichments SET ${set} WHERE raw_lead_cache_id = '${raw(n)}'`);
+
+  it("gives slow lookups back only until the team has 5 free leads", async () => {
+    await reserved(7, 9);
+    expect(await reserve()).toMatchObject({ released: 0 });
+    await exec(
+      `UPDATE public.ai_mature_reservations SET reserved_at = now() - interval '11 minutes'`,
+    );
+    expect(await reserve()).toMatchObject({ released: 5, reserved: 0 });
+    expect(await free()).toBe(5);
+    expect(await reserve()).toMatchObject({ released: 0 });
+  });
+
+  it("does not give back a finished Strong lead that waits for the bot's run", async () => {
+    await reserved(1, 11);
+    await finish(
+      1,
+      `status = 'completed', best_match = 'Strong', best_phone = '5124420101',
+      line_check = '{"status":"unknown","kind":"Wireless"}', smart_checked_at = now()`,
+    );
+    expect(await reserve()).toMatchObject({ released: 0 });
+    expect(await owner(1)).toBe(BOT);
+  });
+
+  it("holds no lead longer than 20 minutes", async () => {
+    await reserved(7, 21);
+    expect(await reserve()).toMatchObject({ released: 7, reserved: 0 });
+  });
+
+  it("gives a lead the bot can't use back at once, once the result is final", async () => {
+    await reserved(4, 1);
+    await finish(1, `status = 'completed', enriched_at = now()`);
+    expect(await owner(1)).toBe(BOT);
+    await finish(1, `best_match = 'Weak', smart_checked_at = now()`);
+    await finish(2, `status = 'not_found', enriched_at = now()`);
+    await finish(3, `status = 'skipped'`);
+    await finish(
+      4,
+      `status = 'completed', best_match = 'Strong',
+      line_check = '{"status":"no_mobile"}', smart_checked_at = now()`,
+    );
+    expect(await Promise.all([1, 2, 3, 4].map(owner))).toEqual([null, null, null, null]);
+    const reasons = await db.query<{ reason: string }>(
+      `SELECT reason FROM public.ai_mature_decisions ORDER BY raw_lead_cache_id`,
+    );
+    expect(reasons.rows.map((r) => r.reason)).toEqual(["weak_match", "no_match", "no_mobile"]);
+  });
+
+  it("keeps a weaker match with a number CS confirmed for the bot", async () => {
+    await history("5124420101", "cx_interested", { replied: true });
+    await exec(`INSERT INTO public.raw_lead_cache(id, row_key, data) VALUES ('${raw(1)}', 'rk1',
+      '{"Account Name":"Jane Doe","Account Area":"Austin, TX"}')`);
+    await sayYes(1);
+    await finish(
+      1,
+      `status = 'completed', best_match = 'Weak', smart_checked_at = now(),
+      candidates = '[{"name":"Jane Doe","phones":[{"digits":"5124420101"}]}]'`,
+    );
+    expect(await trusted(1)).toBe("5124420101");
+    expect(await owner(1)).toBe(BOT);
+  });
+
+  it("lets the team take a lead given back, and the bot send it while it is free", async () => {
+    await reserved(2, 11);
+    await reserve();
+    expect(await free()).toBe(2);
+    await finish(
+      1,
+      `status = 'completed', enriched_at = now(), best_match = 'Strong',
+      best_phone = '5124420101', smart_checked_at = now()`,
+    );
+    expect((await candidates()).map((c) => c.id)).toContain(raw(1));
+    const taken = await one<{ n: number }>(`SELECT public.assign_raw_leads_to_me(10) AS n`);
+    expect(taken.n).toBe(2);
+    expect(await candidates()).toEqual([]);
   });
 });
