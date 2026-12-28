@@ -19,6 +19,10 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { useAuth } from "@/hooks/use-auth";
 import { PageHeader, PageBody, RoleGate } from "@/components/page";
 import { LeadLookupReportSection } from "@/components/lead-lookup-report";
+import { pktDayKey } from "@/lib/timezone";
+import { AutoTransferBadge } from "@/components/auto-transfer-badge";
+import { useAiMatureBot } from "@/hooks/use-ai-mature-bot";
+import { withBotUser } from "@/lib/ai-mature-ui";
 import { AiMatureReportSection } from "@/components/ai-mature-report";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -1136,9 +1140,10 @@ function ForwardedByUserSection({
     staleTime: 10 * 60_000,
   });
 
+  const bot = useAiMatureBot();
   const rawUsers = useMemo(() => {
     const csIds = csIdsQuery.data;
-    const rows = byUserQuery.data ?? [];
+    const rows = byUserQuery.data ? withBotUser(byUserQuery.data, bot) : [];
     // Until the role list loads, exclude only clearly CS-named accounts so we
     // never leak CS rows; once it loads, filter authoritatively by role.
     return rows.filter((u) =>
@@ -1146,7 +1151,7 @@ function ForwardedByUserSection({
         ? !(u.user_id && csIds.has(u.user_id))
         : !isCsUser({ user_id: u.user_id, full_name: u.user_name, email: u.user_email }),
     );
-  }, [byUserQuery.data, csIdsQuery.data]);
+  }, [byUserQuery.data, csIdsQuery.data, bot]);
   const totalForwardedAll = useMemo(
     () => rawUsers.reduce((sum, u) => sum + u.forwarded_count, 0),
     [rawUsers],
@@ -1431,6 +1436,7 @@ function ForwardedByUserSection({
                   <UserForwardedRow
                     key={rowId}
                     user={u}
+                    range={range}
                     isExpanded={isExpanded}
                     onToggleExpand={() => toggleExpand(rowId)}
                     selectedStatus={selectedStatus}
@@ -1448,12 +1454,14 @@ function ForwardedByUserSection({
 
 function UserForwardedRow({
   user,
+  range,
   isExpanded,
   onToggleExpand,
   selectedStatus,
   totalForwardedAll,
 }: {
   user: ForwardedUserRow;
+  range: { from: string | null; to: string | null };
   isExpanded: boolean;
   onToggleExpand: () => void;
   selectedStatus: CsStatus | "__all__";
@@ -1513,13 +1521,34 @@ function UserForwardedRow({
             <div className="min-w-0">
               <div className="font-semibold text-sm text-foreground truncate flex items-center gap-1.5">
                 <span>{user.user_name}</span>
+                <AutoTransferBadge createdBy={user.user_id} />
                 {selectedCount !== null && selectedCount > 0 && (
                   <span className="px-1.5 py-0.2 rounded text-[10px] font-medium bg-primary/15 text-primary">
                     {selectedCount} {CS_LABELS[selectedStatus] ?? selectedStatus}
                   </span>
                 )}
               </div>
-              <div className="text-xs text-muted-foreground truncate">{user.user_email ?? "—"}</div>
+              <div className="text-xs text-muted-foreground truncate">
+                {user.user_email ?? "—"}
+                {user.user_id && user.forwarded_count > 0 && (
+                  <>
+                    {" · "}
+                    <Link
+                      to="/app/forwarded-leads"
+                      search={{
+                        by: user.user_id,
+                        from: range.from ? pktDayKey(range.from) : undefined,
+                        // The range ends just before "to".
+                        to: range.to ? pktDayKey(new Date(Date.parse(range.to) - 1)) : undefined,
+                      }}
+                      onClick={(e) => e.stopPropagation()}
+                      className="text-primary hover:underline"
+                    >
+                      View leads
+                    </Link>
+                  </>
+                )}
+              </div>
             </div>
           </div>
         </td>

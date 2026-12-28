@@ -448,3 +448,93 @@ describe("ai_mature_reserve", () => {
     expect(await forward(1, "5124420101")).toMatchObject({ ok: false });
   });
 });
+
+describe("ai_mature_daily_limit", () => {
+  const reserve = async () =>
+    (await one<{ r: Record<string, unknown> }>(`SELECT public.ai_mature_reserve() AS r`)).r;
+  const status = async () =>
+    (await one<{ r: Record<string, unknown> }>(`SELECT public.ai_mature_bot_status() AS r`)).r;
+  const daily = async () =>
+    (
+      await one<{ r: Record<string, unknown>[] }>(
+        `SELECT public.report_ai_mature_daily(NULL, NULL) AS r`,
+      )
+    ).r;
+  /** Just before today began in Pakistan. */
+  const yesterday = `date_trunc('day', now() AT TIME ZONE 'Asia/Karachi') AT TIME ZONE 'Asia/Karachi' - interval '1 minute'`;
+
+  it("sets 60 a day, drops the hidden target and leaves the switch alone", async () => {
+    await exec(
+      `UPDATE public.shared_state SET value = value || '{"target": 1, "enabled": false}' WHERE key = 'ai_mature_bot'`,
+    );
+    await exec(migration("ai_mature_daily_limit"));
+    const { value } = await one<{ value: Record<string, unknown> }>(
+      `SELECT value FROM public.shared_state WHERE key = 'ai_mature_bot'`,
+    );
+    expect(value).toMatchObject({ limit: 60, enabled: false, userId: BOT });
+    expect(value).not.toHaveProperty("target");
+  });
+
+  it("stops at today's limit and starts again the next Pakistan day", async () => {
+    await exec(migration("ai_mature_daily_limit"));
+    await exec(`SELECT public.set_ai_mature_bot(true, 1)`);
+    await addLead(1, { match: "Strong", best: "5124420101" });
+    await addLead(2, { match: "Strong", best: "5124420102" });
+    await addLead(3, { status: "pending" });
+    expect(await forward(1, "5124420101")).toMatchObject({ ok: true, forwarded: 1, limit: 1 });
+    expect(await forward(2, "5124420102")).toEqual({ ok: false, reason: "limit_reached" });
+    expect(await candidates()).toEqual([]);
+    expect(await reserve()).toMatchObject({ on: false, reserved: 0 });
+    expect(await status()).toMatchObject({ forwarded: 1, forwardedToday: 1, limit: 1 });
+
+    await exec(`UPDATE public.ai_mature_decisions SET decided_at = ${yesterday}`);
+    expect(await status()).toMatchObject({ forwarded: 1, forwardedToday: 0 });
+    expect(await reserve()).toMatchObject({ on: true, reserved: 1 });
+    expect((await candidates()).map((c) => c.id)).toEqual([raw(2)]);
+    expect(await forward(2, "5124420102")).toMatchObject({ ok: true, forwarded: 1 });
+  });
+
+  it("does not count queued old leads toward the day", async () => {
+    await exec(migration("ai_mature_daily_limit"));
+    await exec(`SELECT public.set_ai_mature_bot(true, 1)`);
+    await addLead(1, { category: "not_found", match: "Strong", best: "5124420101" });
+    await queue("strong", 10, false);
+    expect(await forward(1, "5124420101")).toMatchObject({ ok: true });
+    await addLead(2, { status: "pending" });
+    expect(await status()).toMatchObject({ forwardedToday: 0, backlogForwarded: 1 });
+    expect(await reserve()).toMatchObject({ on: true, reserved: 1 });
+  });
+
+  it("holds a reserved lead for 45 minutes", async () => {
+    await exec(migration("ai_mature_daily_limit"));
+    await addLead(1, { status: "pending" });
+    await reserve();
+    const age = (m: number) =>
+      exec(
+        `UPDATE public.ai_mature_reservations SET reserved_at = now() - interval '${m} minutes'`,
+      );
+    await age(44);
+    expect(await reserve()).toMatchObject({ released: 0 });
+    await age(46);
+    expect(await reserve()).toMatchObject({ released: 1 });
+  });
+
+  it("credits the bot user and reports it day by day, for admins only", async () => {
+    await exec(migration("ai_mature_daily_limit"));
+    await addLead(1, { match: "Strong", best: "5124420101" });
+    await addLead(2, { match: "Weak", best: "5124420102" });
+    await forward(1, "5124420101");
+    await exec(`SELECT public.ai_mature_record('${raw(2)}', 'weak_match', '{}');
+      UPDATE public.qualified_leads SET cs_status = 'undeliver'`);
+    const lead = await one<{ created_by: string }>(`SELECT created_by FROM public.qualified_leads`);
+    expect(lead.created_by).toBe(BOT);
+    const bot = await one<{ r: unknown }>(`SELECT public.ai_mature_bot_user() AS r`);
+    expect(bot.r).toEqual({ userId: BOT, name: "Bot" });
+    expect(await daily()).toMatchObject([{ strong: 1, sent: 1, leftForTeam: 1, badNumber: 1 }]);
+
+    await exec(`UPDATE public.test_user SET id = '${BOT}'`);
+    await expect(daily()).rejects.toThrow(/Not authorized/);
+    await exec(`DELETE FROM public.test_user`);
+    expect((await one<{ r: unknown }>(`SELECT public.ai_mature_bot_user() AS r`)).r).toBeNull();
+  });
+});

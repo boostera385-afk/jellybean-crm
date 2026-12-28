@@ -5,6 +5,8 @@ import { isCsUser } from "@/lib/cs-filter";
 import { RouteSkeleton } from "@/components/route-skeleton";
 import { useMemo, useState, useEffect } from "react";
 import { AutoLookupChip } from "@/components/lead-enrichment-panel";
+import { AutoTransferBadge } from "@/components/auto-transfer-badge";
+import { useAiMatureBot } from "@/hooks/use-ai-mature-bot";
 import type { NumberSourceFilter } from "@/lib/lead-enrichment-ui";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -54,6 +56,19 @@ import { LeadReminderDialog, type ReminderLeadInfo } from "@/components/lead-rem
 import { normalizeSearchQuery } from "@/lib/search-query";
 
 export const Route = createFileRoute("/app/forwarded-leads")({
+  // Links from Reports open the list of one user, for the same days.
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { by?: string; from?: string; to?: string } => {
+    const day = (v: unknown) =>
+      typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined;
+    return {
+      by:
+        typeof search.by === "string" && /^[0-9a-f-]{36}$/i.test(search.by) ? search.by : undefined,
+      from: day(search.from),
+      to: day(search.to),
+    };
+  },
   head: () => ({
     meta: [
       { title: "Forwarded Leads \u00b7 JellyBean" },
@@ -139,16 +154,18 @@ function Page() {
 function Inner() {
   const auth = useAuth();
   const qc = useQueryClient();
+  const linked = Route.useSearch();
+  const bot = useAiMatureBot();
   const isAdmin = auth.primaryRole === "admin" || auth.primaryRole === "sub_admin";
   // fb_admin sees its own leads plus every FB submitter's lead (enforced by RLS),
   // so it is not restricted to created_by like the individual submitter roles.
   const isFbAdmin = auth.primaryRole === "fb_admin";
   const [query, setQuery] = useState("");
   const [outcomeFilter, setOutcomeFilter] = useState<"all" | "pending" | ForwardedStatus>("all");
-  const [forwardedByFilter, setForwardedByFilter] = useState("all");
+  const [forwardedByFilter, setForwardedByFilter] = useState(linked.by ?? "all");
   const [numberSourceFilter, setNumberSourceFilter] = useState<NumberSourceFilter>("all");
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
+  const [dateFrom, setDateFrom] = useState(linked.from ?? "");
+  const [dateTo, setDateTo] = useState(linked.to ?? "");
   const [editing, setEditing] = useState<Row | null>(null);
   const [reminderLead, setReminderLead] = useState<ReminderLeadInfo | null>(null);
   const [isDirty, setIsDirty] = useState(false);
@@ -475,9 +492,10 @@ function Inner() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All forwarders</SelectItem>
+                {bot && <SelectItem value={bot.userId}>Auto transferred ({bot.name})</SelectItem>}
                 {(allProfiles.data ?? [])
                   .slice()
-                  .filter((profile) => !isCsUser(profile, csUserIds))
+                  .filter((p) => p.user_id !== bot?.userId && !isCsUser(p, csUserIds))
                   .sort((a, b) => (a.full_name || a.email).localeCompare(b.full_name || b.email))
                   .map((profile) => (
                     <SelectItem key={profile.user_id} value={profile.user_id}>
@@ -726,6 +744,7 @@ function ForwardedTable({
               <td className="px-3 py-2 font-semibold text-foreground">
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <span>{r.customer_name}</span>
+                  <AutoTransferBadge createdBy={r.created_by} />
                   {r.out_of_base && (
                     <span className="inline-flex items-center rounded-full bg-[#fde8d5] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#b4530a] ring-1 ring-[#f4c79a]">
                       Out of Base

@@ -6,9 +6,11 @@ import { useQuery } from "@tanstack/react-query";
 import { Sparkles } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import {
+  type AiMatureDay,
   type AiMatureOutcomes,
   LEFT_REASON_LABEL,
   parseAiMatureComparison,
+  parseAiMatureDaily,
   rateText,
   sortedCounts,
   TEAM_RESULT_LABEL,
@@ -21,6 +23,15 @@ const ROWS: { key: keyof Omit<AiMatureOutcomes, "byStatus" | "forwarded">; label
   { key: "interested", label: "Interested / converted" },
   { key: "badNumber", label: "Wrong number / undeliverable / wrong person" },
   { key: "wrongLead", label: "Wrong lead / service provider" },
+];
+
+const DAY_COLUMNS: { key: keyof Omit<AiMatureDay, "day">; label: string }[] = [
+  { key: "strong", label: "Strong found" },
+  { key: "sent", label: "Sent by the bot" },
+  { key: "leftForTeam", label: "Left for team" },
+  { key: "reached", label: "Reached" },
+  { key: "interested", label: "Interested" },
+  { key: "badNumber", label: "Bad number" },
 ];
 
 export function AiMatureReportSection({
@@ -39,6 +50,19 @@ export function AiMatureReportSection({
       );
       if (error) throw error;
       return parseAiMatureComparison(data);
+    },
+  });
+  const daily = useQuery({
+    queryKey: ["report-ai-mature-daily", range.from, range.to],
+    staleTime: 60_000,
+    retry: false,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc(
+        "report_ai_mature_daily" as never,
+        { p_from: range.from, p_to: range.to } as never,
+      );
+      if (error) throw error;
+      return parseAiMatureDaily(data);
     },
   });
   const r = query.data;
@@ -114,6 +138,40 @@ export function AiMatureReportSection({
               </tbody>
             </table>
           </div>
+
+          {daily.error && (
+            <div className="text-xs text-muted-foreground">
+              Could not load the day by day table.
+            </div>
+          )}
+          {(daily.data?.length ?? 0) > 0 && (
+            <div className="crm-surface-card overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead className="bg-muted/20 text-muted-foreground">
+                  <tr>
+                    <th className="px-3 py-2 text-left font-medium">Day (Pakistan time)</th>
+                    {DAY_COLUMNS.map((c) => (
+                      <th key={c.key} className="px-3 py-2 text-right font-medium">
+                        {c.label}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {daily.data?.map((d) => (
+                    <tr key={d.day} className="border-t border-border">
+                      <td className="px-3 py-1.5">{d.day}</td>
+                      {DAY_COLUMNS.map((c) => (
+                        <td key={c.key} className="px-3 py-1.5 text-right tabular-nums">
+                          {d[c.key].toLocaleString()}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
 
           <div className="grid gap-4 md:grid-cols-2">
             <div className="crm-surface-card overflow-x-auto">
