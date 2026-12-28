@@ -41,6 +41,24 @@ const VERSION = `
 Get-ItemProperty HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*, HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*, HKLM:\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\* -ErrorAction SilentlyContinue |
   Where-Object { $_.DisplayName -like 'Incogniton*' } | Select-Object -First 1 | ForEach-Object { $_.DisplayVersion }
 exit 0`;
+// Windows keeps "switched off in Startup apps" as an odd first byte.
+const AUTOSTART = `
+$link = Join-Path ([Environment]::GetFolderPath('Startup')) 'IncognitonBridge.lnk'
+$state = (Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\StartupFolder' -ErrorAction SilentlyContinue).'IncognitonBridge.lnk'
+if (-not (Test-Path $link) -or ($state -and ($state[0] -band 1))) { 'off' } else { 'on' }
+exit 0`;
+// A browser and its own processes; only the first names the profile.
+const PROFILE_MEMORY = `
+$all = Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, PrivatePageCount, CommandLine
+$ids = $env:BRIDGE_PROFILES -split ','
+$roots = $all | Where-Object { $line = $_.CommandLine; $line -and $line -match '--remote-debugging-port=' -and $line -notmatch '--type=' -and ($ids | Where-Object { $line.Contains($_) }) }
+foreach ($root in $roots) {
+  $sum = ($all | Where-Object { $_.ProcessId -eq $root.ProcessId -or $_.ParentProcessId -eq $root.ProcessId } | Measure-Object PrivatePageCount -Sum).Sum
+  [int]($sum / 1MB)
+}
+exit 0`;
+const HOUR = 3_600_000;
+const MEASURE_MS = 5 * 60_000;
 
 /** What a script prints, or "" when it fails or takes too long. */
 function ask(script, env = {}) {
@@ -53,6 +71,15 @@ function ask(script, env = {}) {
       (_, out) => done(String(out || "").trim()),
     );
   });
+}
+
+/** The average of the measured profiles in GB, or null. One number (MB) per line. */
+function averageGb(text) {
+  const sizes = text
+    .split(/\s+/)
+    .map(Number)
+    .filter((mb) => mb > 100);
+  return sizes.length ? sizes.reduce((sum, mb) => sum + mb, 0) / sizes.length / 1024 : null;
 }
 
 /** Did Incogniton log a failed proxy for this profile after `since`? */
@@ -98,7 +125,10 @@ function createSystem({ inc, clock, log }) {
   let cpu = 0;
   let notifiedAt = 0;
   let version = "";
-  let versionAt = 0;
+  let autostart = null;
+  let lookedAt = 0;
+  let profileGb = null;
+  let measuredAt = 0;
 
   /** The busy share of the processor since the last look, at most every 5 seconds. */
   function cpuShare() {
@@ -118,7 +148,20 @@ function createSystem({ inc, clock, log }) {
   }
 
   return {
-    load: () => ({ memory: os.freemem() / os.totalmem(), cpu: cpuShare() }),
+    load: () => ({
+      memory: os.freemem() / os.totalmem(),
+      cpu: cpuShare(),
+      totalGb: os.totalmem() / 2 ** 30,
+      profileGb,
+    }),
+    /** Measures these working profiles, at most every 5 minutes, beside the caller. */
+    measure(profileIds) {
+      if (!profileIds.length || clock.now() - measuredAt < MEASURE_MS) return;
+      measuredAt = clock.now();
+      void ask(PROFILE_MEMORY, { BRIDGE_PROFILES: profileIds.join(",") }).then(
+        (found) => (profileGb = averageGb(found) ?? profileGb),
+      );
+    },
     /** The debugging port of the running browser of this profile, or null. */
     findPort: async (profileId) =>
       Number(await ask(FIND_PORT, { BRIDGE_PROFILE: profileId })) || null,
@@ -129,13 +172,17 @@ function createSystem({ inc, clock, log }) {
       );
       return logs.some((log) => readProxyFailure(log, profileId, since));
     },
-    /** The installed Incogniton. Looked up again every hour, beside the caller. */
-    incognitonVersion() {
-      if (!versionAt || clock.now() - versionAt > 3_600_000) {
-        versionAt = clock.now();
+    /**
+     * The installed Incogniton, and whether the Bridge starts with Windows (null
+     * when not known). Looked up again every hour, beside the caller.
+     */
+    installed() {
+      if (!lookedAt || clock.now() - lookedAt > HOUR) {
+        lookedAt = clock.now();
         void ask(VERSION).then((found) => (version = found.slice(0, 20) || version));
+        void ask(AUTOSTART).then((found) => (autostart = { on: true, off: false }[found] ?? null));
       }
-      return version || null;
+      return { version: version || null, autostart };
     },
     keepAwake(on) {
       if (on && !awake) {
@@ -173,4 +220,4 @@ function createSystem({ inc, clock, log }) {
   };
 }
 
-module.exports = { createSystem, readProxyFailure };
+module.exports = { averageGb, createSystem, readProxyFailure };

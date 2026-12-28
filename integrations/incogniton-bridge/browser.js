@@ -29,6 +29,23 @@ const SEND_AND_STOP = `void (async () => {
   if (typeof flushSheetsQueue === "function") await flushSheetsQueue();
 })()`;
 
+/** How long a profile opened by hand is looked at to give its JellyJars their name. */
+const NAMING_MS = 60_000;
+const NAMING_EVERY_MS = 3_000;
+
+/** Runs inside JellyJar, every version of it: saves which CRM profile this is. */
+async function saveProfileName(name, area) {
+  /* global chrome */
+  if (chrome.runtime.getManifest().name !== "JellyJar") return "";
+  const { ndConfig = {} } = await chrome.storage.local.get("ndConfig");
+  const accountArea = area || ndConfig.accountArea || "";
+  if (ndConfig.incogAccountName === name && ndConfig.accountArea === accountArea) return "kept";
+  await chrome.storage.local.set({
+    ndConfig: { ...ndConfig, incogAccountName: name, accountArea },
+  });
+  return "saved";
+}
+
 /** The ID the browser gives an extension loaded from this folder. */
 function extensionId(folder, platform = process.platform) {
   const bytes = Buffer.from(folder, platform === "win32" ? "utf16le" : "utf8");
@@ -126,8 +143,8 @@ function openTarget(url, WebSocketClass) {
   });
 }
 
-/** Every JellyJar that is awake in the browser at `port`: [{ id, target, auto }]. */
-async function findJellyJars(port, { fetchFn, WebSocketClass }) {
+/** The awake background scripts of the browser at `port`. */
+async function listWorkers(port, fetchFn) {
   let list;
   try {
     const res = await fetchFn(`http://127.0.0.1:${port}/json/list`, {
@@ -138,16 +155,55 @@ async function findJellyJars(port, { fetchFn, WebSocketClass }) {
   } catch (err) {
     throw problem("unreachable", `The profile's browser did not answer (${err.message}).`);
   }
-  const workers = list.filter(
+  return list.filter(
     (t) =>
       t.type === "service_worker" && /^chrome-extension:\/\//.test(t.url) && t.webSocketDebuggerUrl,
   );
+}
+
+function openWorker(port, worker, WebSocketClass) {
+  const { pathname } = new URL(worker.webSocketDebuggerUrl);
+  return openTarget(`ws://127.0.0.1:${port}${pathname}`, WebSocketClass).catch(() => null);
+}
+
+/**
+ * Gives every JellyJar in a profile opened by hand its CRM name, so its posts
+ * are not sent without one. It starts and stops nothing. A new JellyJar writes
+ * its first settings while it installs, so the name is looked at twice.
+ * Returns true once it is there.
+ */
+async function nameJellyJars(
+  port,
+  { name, area = "" },
+  { clock, fetchFn = fetch, WebSocketClass = globalThis.WebSocket },
+) {
+  const code = `(${saveProfileName})(${JSON.stringify(name)}, ${JSON.stringify(area)})`;
+  const until = clock.now() + NAMING_MS;
+  let kept = 0;
+  while (clock.now() < until) {
+    await clock.sleep(NAMING_EVERY_MS);
+    const workers = await listWorkers(port, fetchFn).catch(() => []);
+    const answers = await Promise.all(
+      workers.map(async (worker) => {
+        const target = await openWorker(port, worker, WebSocketClass);
+        if (!target) return "";
+        const answer = await target.run(code).catch(() => "");
+        target.close();
+        return answer;
+      }),
+    );
+    if (answers.includes("saved")) kept = 0;
+    else if (answers.includes("kept") && (kept += 1) >= 2) return true;
+  }
+  return false;
+}
+
+/** Every JellyJar that is awake in the browser at `port`: [{ id, target, auto }]. */
+async function findJellyJars(port, { fetchFn, WebSocketClass }) {
+  const workers = await listWorkers(port, fetchFn);
   const looked = await Promise.all(
     workers.map(async (t) => {
-      const { pathname } = new URL(t.webSocketDebuggerUrl);
-      const target = await openTarget(`ws://127.0.0.1:${port}${pathname}`, WebSocketClass).catch(
-        () => null,
-      );
+      const target = await openWorker(port, t, WebSocketClass);
       if (!target) return null;
       const kind = await target
         .run('typeof bridgeReport === "function" ? "auto" : typeof stopAllRunsNow')
@@ -285,4 +341,4 @@ function createBrowserLink({
   };
 }
 
-module.exports = { configFolder, createBrowserLink, extensionId, readPort };
+module.exports = { configFolder, createBrowserLink, extensionId, nameJellyJars, readPort };

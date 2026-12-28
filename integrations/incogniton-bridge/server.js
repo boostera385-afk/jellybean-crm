@@ -10,7 +10,8 @@ const http = require("http");
 const fs = require("fs");
 const path = require("path");
 const { version: BRIDGE_VERSION } = require("./package.json");
-const { createBrowserLink } = require("./browser");
+const { createBrowserLink, nameJellyJars } = require("./browser");
+const { memoryNeeds, memoryRoom } = require("./capacity");
 const { CRM, createCloud } = require("./cloud");
 const { DATA_DIR, readConfig, readJson: readFile, saveConfig, writeJson } = require("./config");
 const { registerProfileFolders } = require("./discover");
@@ -135,14 +136,23 @@ const updates = createUpdates({
 /** This PC as the CRM shows it. */
 async function info() {
   const load = system.load();
+  const { free, reserve, each } = memoryNeeds(load);
+  const open = runner.openItems().length;
+  const { version, autostart } = system.installed();
   return {
+    many_runs: true, // the next group may start while the last one ends
     bridge: BRIDGE_VERSION,
     jellyjar: listFolders().map((f) => f.version),
     incogniton: await inc.alive(),
-    incogniton_version: system.incognitonVersion(),
-    open: runner.openItems().length,
+    incogniton_version: version,
+    autostart,
+    open,
     capacity: runner.capacity.now || null,
+    room: Math.min(runner.capacity.now || Infinity, memoryRoom(load, open)),
     memory: Math.round(load.memory * 100),
+    memory_total: Math.round(load.totalGb),
+    memory_low: free < reserve + each,
+    profile_gb: load.profileGb && Math.round(load.profileGb * 10) / 10,
     cpu: Math.round(load.cpu * 100),
   };
 }
@@ -157,6 +167,8 @@ async function autoRun() {
     if (config.read().key) {
       await updates.check();
       await runner.tick();
+      const working = runner.openItems().filter((i) => i.state === "running");
+      system.measure(working.map((i) => i.profileId));
     }
   } catch (err) {
     log(`✗ Auto Run: ${err.message}`);
@@ -233,12 +245,30 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    // GET /open/:profileId — opens the profile and answers once it is really open
+    // GET /open/:profileId?name=&area= — opens the profile and answers once it is
+    // really open. From the CRM it also gets the current JellyJar and its name.
     if (url.pathname.startsWith("/open/")) {
       const profileId = decodeURIComponent(url.pathname.replace("/open/", ""));
       const tries = [];
       const onTry = (t) => tries.push(t) && log(`${t.open ? "✓" : "✗"} ${profileId}: ${t.detail}`);
-      const result = await openProfile(inc, profileId, { clock, onTry });
+      const name = (isFromCrm(req) && url.searchParams.get("name")?.trim().slice(0, 200)) || "";
+      const area = url.searchParams.get("area")?.trim().slice(0, 200) || "";
+      const automation = !!name;
+      const result = await openProfile(inc, profileId, {
+        clock,
+        onTry,
+        automation,
+        extension: automation ? extension() : null,
+      });
+      if (automation && result.ok) {
+        const port = result.port || (await system.findPort(profileId));
+        // The profile is open: the page doesn't wait for this.
+        if (port) {
+          void nameJellyJars(port, { name, area }, { clock }).then((named) =>
+            log(`${named ? "✓ JellyJar knows" : "✗ JellyJar was not told"} its profile: ${name}`),
+          );
+        }
+      }
       res.writeHead(200);
       res.end(JSON.stringify({ ...result, tries: tries.length }));
       return;

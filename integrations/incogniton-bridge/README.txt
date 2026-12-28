@@ -28,8 +28,14 @@ FROM THEN ON THE BRIDGE
   C:\ProgramData\JellyBean\JellyJar. Do not move or delete that folder. An
   older copy in a profile sends its waiting posts and does not search
 - opens the next profile while the last one is still connecting (two at a time)
-- leaves out a profile that is open on another PC
-To use JellyJar in a profile you open by hand, load it there once yourself.
+- starts the next group when the last one has no waiting profile left
+- tries again by itself after a pause: after 15 minutes, or at least an hour when
+  Nextdoor limited profiles, up to 3 times. Then it asks a person
+- opens as many profiles as there is memory for, by what a profile really uses
+- leaves out a profile that is open on another PC. One that is open on this PC is
+  tried once more at the end of its group
+A profile you launch in the CRM gets the same JellyJar copy and its name. It does
+not start a search. If you see two JellyJar icons there, use only the newer one.
 
 TO REMOVE
 ---------
@@ -40,6 +46,8 @@ TROUBLESHOOTING
 ---------------
 - The PC shows "Offline" in the CRM: is it on and online? Then run install.bat
   again.
+- The CRM says the Bridge does not start with Windows: open Task Manager >
+  Startup apps and enable IncognitonBridge.
 - "The proxy does not work": Incogniton could not connect to that profile's
   proxy. Check or replace the proxy in Incogniton, then press Try again.
 - If Windows shows a firewall question, press "Allow".
