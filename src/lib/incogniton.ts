@@ -44,10 +44,17 @@ const LAUNCH_PROBLEMS: Record<string, string> = {
 /**
  * Opens a profile and resolves once it is really open (Bridge 2.0.0 checks it,
  * and tries up to 3 times). Bridge 1.x only passes the command on, so there
- * `confirmed` is false.
+ * `confirmed` is false. From 2.4.0 the Bridge also brings the current JellyJar
+ * and tells it the profile's name, so its posts never arrive without one.
  */
-export async function launchIncognitonProfile(profileId: string): Promise<{ confirmed: boolean }> {
-  const res = await bridgeGet(`/open/${encodeURIComponent(profileId)}`);
+export async function launchIncognitonProfile(
+  profileId: string,
+  profile?: { name: string; area?: string | null },
+): Promise<{ confirmed: boolean }> {
+  const about = profile
+    ? `?${new URLSearchParams({ name: profile.name, area: profile.area ?? "" })}`
+    : "";
+  const res = await bridgeGet(`/open/${encodeURIComponent(profileId)}${about}`);
   if (res.ok) {
     const body = (await res.json().catch(() => ({}))) as { ok?: boolean; code?: string };
     if (body.ok) return { confirmed: true };

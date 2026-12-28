@@ -449,7 +449,10 @@ function Inner() {
   async function launch(p: Profile) {
     toast.loading("Launching profile…", { id: "launch" });
     try {
-      const { confirmed } = await launchIncognitonProfile(p.incogniton_profile_id);
+      const { confirmed } = await launchIncognitonProfile(p.incogniton_profile_id, {
+        name: p.profile_name,
+        area: p.account_area,
+      });
       const user = auth.user;
       const who = user?.user_metadata?.full_name ?? user?.email?.split("@")[0] ?? "Unknown";
       const nowIso = new Date().toISOString();
@@ -2072,7 +2075,10 @@ async function recordProfileLaunch(p: Profile, who: string, email: string | null
 /** Opens one profile; null when it is open, otherwise why not. */
 async function launchProblem(p: Profile): Promise<string | null> {
   try {
-    await launchIncognitonProfile(p.incogniton_profile_id);
+    await launchIncognitonProfile(p.incogniton_profile_id, {
+      name: p.profile_name,
+      area: p.account_area,
+    });
     return null;
   } catch (e) {
     return e instanceof Error ? e.message : "The profile did not open.";

@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { AUTO_RUN_QUERY_KEY, isActiveRun, pcStatus } from "@/lib/auto-run";
+import { AUTO_RUN_QUERY_KEY, isActiveRun, pcStatus, usualTimes } from "@/lib/auto-run";
 import { BRIDGE_OBJECT, readBridgeArchive } from "@/lib/bridge-archive";
 import { EXTENSION_BUCKET } from "@/lib/extension-settings";
 import {
@@ -101,6 +101,40 @@ export function useAutoCycles() {
       return { cycles: data, runs: runs.data };
     },
     refetchInterval: 15_000,
+  });
+}
+
+/** What a round of each profile usually takes, from the finished ones. */
+export function useUsualTimes() {
+  const { data } = useQuery({
+    queryKey: [...AUTO_RUN_QUERY_KEY, "usual-times"],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("auto_run_items")
+        .select("profile_id, started_at, finished_at")
+        .eq("state", "done")
+        .not("started_at", "is", null)
+        .order("finished_at", { ascending: false })
+        .limit(1000);
+      if (error) throw error;
+      return data;
+    },
+    staleTime: 60_000,
+    refetchInterval: 5 * 60_000,
+  });
+  return useMemo(() => usualTimes(data ?? []), [data]);
+}
+
+/** What Auto Run did on each of the last 7 days. */
+export function useAutoRunDays() {
+  return useQuery({
+    queryKey: [...AUTO_RUN_QUERY_KEY, "days"],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc("auto_run_days", { p_days: 7 });
+      if (error) throw error;
+      return data;
+    },
+    refetchInterval: 60_000,
   });
 }
 

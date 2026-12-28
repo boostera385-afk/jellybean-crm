@@ -80,6 +80,8 @@ export function AutoRunAlerts({ role }: { role: AppRole | null }) {
           .select("id, alert")
           .eq("status", "paused")
           .not("alert", "is", null)
+          // The others go on by themselves.
+          .is("resume_at", null)
           .limit(5),
         supabase
           .from("auto_runs")
@@ -122,7 +124,7 @@ export function AutoRunAlerts({ role }: { role: AppRole | null }) {
         ...runs.data.map((run) => ({
           key: `${run.id}:${run.alert}`,
           title: "Auto Run is paused",
-          fix: run.alert ?? "",
+          fix: `${run.alert ?? ""} Then press Resume.`,
           item: null,
         })),
         ...items.data.map((item) => ({
