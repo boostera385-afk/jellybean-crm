@@ -179,10 +179,11 @@ export function updatedPcByAccount(
 ): Map<string, string> {
   const updated = new Map(
     pcs
-      .filter(
-        (pc) =>
-          pc.versions.length > 0 && pc.versions.every((v) => v && compareVersions(v, latest) >= 0),
-      )
+      .filter((pc) => {
+        // Null: an old place without a JellyJar in it. No profile can load that.
+        const versions = pc.versions.filter((v): v is string => !!v);
+        return versions.length > 0 && versions.every((v) => compareVersions(v, latest) >= 0);
+      })
       .map((pc) => [pc.id, pc.name]),
   );
   const old: { key: string; pcId: string; seen: number }[] = [];

@@ -33,22 +33,29 @@ import { useAuth } from "@/hooks/use-auth";
 import { useAutoCycles, useAutoRunActions } from "@/hooks/use-auto-run";
 import { supabase } from "@/integrations/supabase/client";
 import {
+  aboutTime,
   addSteps,
   AUTO_RUN_QUERY_KEY,
   groupStep,
+  hasNoGroup,
   inShift,
   moveStep,
   NEXTDOOR_REST_HOURS,
   PLAN_DEFAULTS,
   planIsOffline,
   planSteps,
+  planTimes,
   planToday,
+  profilesAtOnce,
   profilesStep,
+  REST_STEP,
+  shiftMinutes,
   talhaPc,
   WEEKDAYS,
   type AutoCycle,
   type BridgePc,
   type PlanStep,
+  type UsualTimes,
 } from "@/lib/auto-run";
 import { formatPKT } from "@/lib/timezone";
 
@@ -59,11 +66,13 @@ export function AutoRunPlan({
   now,
   profiles,
   selectedIds,
+  usual,
 }: {
   pcs: BridgePc[];
   now: number;
   profiles: PlanProfile[];
   selectedIds: Set<string>;
+  usual: UsualTimes;
 }) {
   const { data, error } = useAutoCycles();
   const [editing, setEditing] = useState<string | null>(null); // a PC's id, or "new"
@@ -102,6 +111,7 @@ export function AutoRunPlan({
             now={now}
             from={cycle}
             isLive
+            usual={usual}
             profiles={profiles}
             selectedIds={selectedIds}
             onClose={() => setEditing(null)}
@@ -112,6 +122,8 @@ export function AutoRunPlan({
             cycle={cycle}
             pc={pc}
             now={now}
+            profiles={profiles}
+            usual={usual}
             runs={(data?.runs ?? []).filter((r) => r.cycle_id === cycle.id)}
             onEdit={() => setEditing(pc.id)}
           />
@@ -123,6 +135,7 @@ export function AutoRunPlan({
           now={now}
           from={last}
           isLive={false}
+          usual={usual}
           profiles={profiles}
           selectedIds={selectedIds}
           onClose={() => setEditing(null)}
@@ -136,12 +149,16 @@ function PlanCard({
   cycle,
   pc,
   now,
+  profiles,
+  usual,
   runs,
   onEdit,
 }: {
   cycle: AutoCycle;
   pc: BridgePc;
   now: number;
+  profiles: PlanProfile[];
+  usual: UsualTimes;
   runs: Parameters<typeof planToday>[0];
   onEdit: () => void;
 }) {
@@ -149,6 +166,7 @@ function PlanCard({
   const [confirming, setConfirming] = useState(false);
   const { times, current } = planToday(runs, now);
   const steps = planSteps(cycle);
+  const plan = planTimes(steps, profiles, profilesAtOnce(pc), usual);
   const paused = cycle.status === "paused";
   const ran = steps.filter((s) => times.has(s.key)).length;
   const daysOff = cycle.days_off.map((d) => WEEKDAYS[d]).join(", ");
@@ -213,6 +231,11 @@ function PlanCard({
           {pc.name} is not answering. The plan goes on when it is back.
         </p>
       )}
+      <RoundTime
+        plan={plan}
+        atOnce={profilesAtOnce(pc)}
+        shift={shiftMinutes(cycle.start_time, cycle.end_time)}
+      />
       <ol className="flex flex-wrap gap-1.5">
         {steps.map((step, i) => {
           const n = times.get(step.key) ?? 0;
@@ -220,6 +243,7 @@ function PlanCard({
             <li key={step.key}>
               <StatusChip tone={step.key === current ? "blue" : n ? "green" : "grey"}>
                 {i + 1}. {step.name}
+                {` · ${aboutTime(plan.steps.get(step.key) ?? 0)}`}
                 {n > 0 && ` · ${n}× today`}
               </StatusChip>
             </li>
@@ -230,11 +254,39 @@ function PlanCard({
   );
 }
 
+/** How long one round of the whole plan takes, and whether a working day holds it. */
+function RoundTime({
+  plan,
+  atOnce,
+  shift,
+}: {
+  plan: ReturnType<typeof planTimes>;
+  atOnce: number;
+  shift: number;
+}) {
+  if (!plan.profiles) return null;
+  return (
+    <>
+      <p className="text-xs text-muted-foreground">
+        One round of {plan.profiles} profiles takes {aboutTime(plan.round)} with {atOnce} open at
+        once, which is what this PC has room for now.
+      </p>
+      {shift > 0 && plan.round > shift && (
+        <p className="text-xs text-amber-700 dark:text-amber-300">
+          That is more than the working hours ({aboutTime(shift).replace("about ", "")}). The last
+          groups go on the next working day.
+        </p>
+      )}
+    </>
+  );
+}
+
 function PlanForm({
   pcs,
   now,
   from,
   isLive,
+  usual,
   profiles,
   selectedIds,
   onClose,
@@ -243,6 +295,7 @@ function PlanForm({
   now: number;
   from: AutoCycle | undefined;
   isLive: boolean;
+  usual: UsualTimes;
   profiles: PlanProfile[];
   selectedIds: Set<string>;
   onClose: () => void;
@@ -268,6 +321,11 @@ function PlanForm({
   }, [profiles]);
   const unused = groups.filter((g) => !steps.some((s) => s.group === g));
   const ticked = profiles.filter((p) => p.is_active && selectedIds.has(p.id)).map((p) => p.id);
+  const noGroup = profiles.filter(hasNoGroup).length;
+  const restUnused = noGroup > 0 && !steps.some((s) => s.rest);
+  const pc = pcs.find((p) => p.id === pcId);
+  const atOnce = pc ? profilesAtOnce(pc) : 1;
+  const plan = planTimes(steps, profiles, atOnce, usual);
   const valid = !!pcId && steps.length > 0 && !!start && start < end && daysOff.length < 7;
 
   const save = async () => {
@@ -326,6 +384,15 @@ function PlanForm({
               Add all groups
             </Button>
           )}
+          {restUnused && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setSteps((old) => addSteps(old, [REST_STEP]))}
+            >
+              <Plus className="mr-1 h-3.5 w-3.5" /> {REST_STEP.name} ({noGroup})
+            </Button>
+          )}
           {ticked.length > 0 && (
             <Button
               size="sm"
@@ -350,6 +417,9 @@ function PlanForm({
             <li key={step.key} className="flex items-center gap-1 rounded-md border px-2 text-sm">
               <span className="min-w-0 flex-1 truncate">
                 {i + 1}. {step.name}
+              </span>
+              <span className="shrink-0 text-xs text-muted-foreground">
+                {aboutTime(plan.steps.get(step.key) ?? 0)}
               </span>
               <Button
                 size="icon"
@@ -384,6 +454,7 @@ function PlanForm({
           ))}
         </ol>
       )}
+      {pc && <RoundTime plan={plan} atOnce={atOnce} shift={shiftMinutes(start, end)} />}
       <div className="flex flex-wrap items-end gap-3">
         <div className="space-y-1">
           <Label htmlFor="plan-start">From (Pakistan time)</Label>
@@ -422,7 +493,8 @@ function PlanForm({
         Repeat in a cycle (off: every group once a day)
       </label>
       <p className="text-xs text-muted-foreground">
-        At the end time open profiles finish, and no more are opened.
+        At the end time working profiles finish, and no more are opened. 45 minutes later everything
+        is closed.
         {isLive && " A group that is running now finishes first."}
       </p>
       <div className="flex gap-2">

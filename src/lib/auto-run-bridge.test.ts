@@ -9,7 +9,8 @@ import { afterAll, describe, expect, it } from "vitest";
 const require = createRequire(import.meta.url);
 const BRIDGE = "../../integrations/incogniton-bridge/";
 const { Runner } = require(`${BRIDGE}runner.js`);
-const { Capacity } = require(`${BRIDGE}capacity.js`);
+const { Capacity, memoryRoom } = require(`${BRIDGE}capacity.js`);
+const { averageGb } = require(`${BRIDGE}system.js`);
 const { openProfile, closeProfile, createIncogniton } = require(`${BRIDGE}incogniton.js`);
 const { discoverJellyJar } = require(`${BRIDGE}discover.js`);
 const { readConfig, saveConfig } = require(`${BRIDGE}config.js`);
@@ -165,6 +166,7 @@ function world(names: string[], behaviour: Record<string, Behaviour> = {}, capac
     runner: make(),
     offline: false,
     alert: "",
+    retry: 0,
   };
   function sync() {
     if (self.offline) return;
@@ -179,6 +181,7 @@ function world(names: string[], behaviour: Record<string, Behaviour> = {}, capac
     events.push(...report.events);
     if (report.pause) Object.assign(run, { status: "paused" });
     if (report.pause) self.alert = report.pause.reason;
+    if (report.pause) self.retry = report.pause.retry_minutes;
     self.runner.reported(report);
     const left = items.filter((i) => !done.includes(i.state));
     self.runner.receive({
@@ -273,6 +276,7 @@ describe("Nextdoor's limit", () => {
     expect(w.run.status).toBe("paused");
     expect(w.alert).toMatch(/Nextdoor limited 2 profiles/);
     expect(w.sim("C").launches).toBe(0);
+    expect(w.retry).toBe(60);
   });
 });
 
@@ -280,7 +284,7 @@ describe("a normal run", () => {
   it("runs every profile once, within capacity, and closes them all", async () => {
     const names = ["A", "B", "C", "D", "E"];
     const w = world(names, {}, 2);
-    w.load.memory = 0.25; // enough to go on, not enough to add a third
+    w.load.memory = 0.17; // 2.7 of 16 GB: enough to go on, not enough to add a third
     await w.pass(45 * MINUTE);
     expect(w.items.map((i) => [i.state, i.posts, i.attempts])).toEqual(
       names.map(() => ["done", 5, 1]),
@@ -451,8 +455,121 @@ describe("problems for a person", () => {
     const w = world(["A"]);
     w.sim("A").openAt = 0;
     await w.pass(MINUTE);
+    expect(w.items[0]).toMatchObject({ state: "waiting", problem: "already_open" });
+    await w.pass(11 * MINUTE);
     expect(w.items[0]).toMatchObject({ state: "skipped", problem: "already_open" });
     expect(w.sim("A").openAt).toBe(0);
+  });
+});
+
+describe("without a person", () => {
+  it("opens a profile later that was open by hand the first time", async () => {
+    const w = world(["A"]);
+    w.sim("A").openAt = 0;
+    await w.pass(MINUTE);
+    w.sim("A").openAt = null;
+    await w.pass(25 * MINUTE);
+    expect(w.state("A")).toBe("done");
+  });
+
+  it("does not ask for a login when the login page only passes by", async () => {
+    const w = world(["A"]);
+    await w.pass(MINUTE);
+    w.behaviour.A = { page: "logged_out" };
+    await w.pass(10_000);
+    w.behaviour.A = {};
+    await w.pass(12 * MINUTE);
+    expect(w.state("A")).toBe("done");
+    expect(w.sim("A").runsStarted).toBe(1);
+    expect(w.notes).toEqual([]);
+  });
+
+  it("doesn't take one profile that keeps failing for a problem of the PC", async () => {
+    const w = world(["A"], { A: { noJellyJar: true } });
+    await w.pass(4 * MINUTE);
+    for (let i = 0; i < 3; i += 1) {
+      w.help("A", "retry");
+      await w.pass(5 * MINUTE);
+    }
+    expect(w.state("A")).toBe("needs_help");
+    expect(w.run.status).toBe("running");
+  });
+
+  it("pauses the whole PC for 15 minutes, and tells no person yet", async () => {
+    const names = ["A", "B", "C"];
+    const w = world(names, Object.fromEntries(names.map((n) => [n, { failLaunches: 99 }])));
+    await w.pass(25 * MINUTE);
+    expect(w.retry).toBe(15);
+    expect(w.notes).not.toContain("Auto Run is paused");
+  });
+});
+
+describe("two runs at once", () => {
+  const given = (id: string, status: string, names: string[]) => ({
+    id,
+    status,
+    items: names.map((name, position) => ({
+      id: `item-${name}`,
+      incogniton_profile_id: name,
+      name,
+      position,
+      state: "waiting",
+    })),
+  });
+  function pc() {
+    const w = world(["A", "B"]);
+    const pcOf = { start_capacity: 6, max_capacity: 10 };
+    return {
+      w,
+      receive: (...runs: ReturnType<typeof given>[]) =>
+        w.runner.receive({ pc: pcOf, run: runs[0] ?? null, runs }),
+      async tick(ms: number) {
+        for (let t = 0; t < ms; t += 5_000) {
+          await w.runner.tick();
+          await w.clock.advance(5_000);
+        }
+      },
+    };
+  }
+
+  it("opens the first run's profiles first, then the next run's", async () => {
+    const { w, receive, tick } = pc();
+    receive(given("one", "running", ["A"]), given("two", "running", ["B"]));
+    await tick(5_000);
+    expect([w.sim("A").launches, w.sim("B").launches]).toEqual([1, 0]);
+    await tick(30_000);
+    expect(w.sim("B").launches).toBe(0); // no JellyJar answered in A yet
+  });
+
+  it("opens nothing of a paused run, and closes only the stopped one", async () => {
+    const { w, receive, tick } = pc();
+    receive(given("one", "paused", ["A"]), given("two", "running", ["B"]));
+    await tick(30_000);
+    expect([w.sim("A").launches, w.sim("B").launches]).toEqual([0, 1]);
+    receive(given("one", "stopping", ["A"]), given("two", "running", ["B"]));
+    await tick(5_000);
+    expect(w.runner.items.get("item-A").state).toBe("cancelled");
+    expect(w.runner.items.get("item-B").state).toBe("opening");
+  });
+
+  it("keeps both after a restart, and reads the state of an older Bridge", async () => {
+    const { w, receive } = pc();
+    receive(given("one", "running", ["A"]), given("two", "running", ["B"]));
+    w.restart();
+    expect(w.runner.runs.map((r: { id: string }) => r.id)).toEqual(["one", "two"]);
+    const old = new Runner({
+      inc: {},
+      clock: virtualClock(),
+      system: {},
+      store: {
+        load: () => ({
+          run: { id: "r", status: "running" },
+          items: [{ id: "i", state: "waiting" }],
+        }),
+        save: () => {},
+      },
+    });
+    expect(old.runOf(old.items.get("i"))).toMatchObject({ id: "r" });
   });
 });
 
@@ -524,7 +641,7 @@ describe("capacity", () => {
   it("goes down when memory stays low, but not for a short dip", () => {
     let time = 1;
     const c = new Capacity({ now: () => time });
-    const low = { memory: 0.1, cpu: 0.3 };
+    const low = { memory: 0.04, cpu: 0.3 };
     const update = (load: typeof good) => c.update({ start: 2, max: 8, full: true, load });
     update(good);
     time += 5 * MINUTE;
@@ -536,6 +653,26 @@ describe("capacity", () => {
     expect(update(low)).toBe(1);
     time += 2 * MINUTE;
     expect(update(low)).toBe(1);
+  });
+});
+
+describe("memory", () => {
+  const load = (freeGb: number, totalGb: number, profileGb?: number) => ({
+    memory: freeGb / totalGb,
+    cpu: 0.1,
+    totalGb,
+    profileGb,
+  });
+  it("counts how many profiles really fit, on small and big PCs", () => {
+    expect(memoryRoom(load(4, 32), 0)).toBe(2); // 12% free: the old rule allowed only one
+    expect(memoryRoom(load(1.2, 8), 0)).toBe(1);
+    expect(memoryRoom(load(5, 16), 2)).toBe(6);
+    expect(memoryRoom(load(5, 16, 2), 2)).toBe(4);
+  });
+
+  it("averages the measured profiles, and ignores an empty answer", () => {
+    expect(averageGb("1024\r\n2048\r\n")).toBe(1.5);
+    expect(averageGb("")).toBeNull();
   });
 });
 

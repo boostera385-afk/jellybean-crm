@@ -101,6 +101,11 @@ function createUpdates({
 
   function reportJellyJarUpdates(results) {
     for (const r of results) {
+      // The same version with fresh settings is no news for the run log.
+      if (r.ok && r.from === r.version) {
+        if (r.changed) log(`✓ JellyJar ${r.version} settings renewed: ${r.folder}`);
+        continue;
+      }
       runner.event(
         null,
         r.ok ? `JellyJar ${r.from} → ${r.version}` : "JellyJar update failed",
@@ -161,7 +166,7 @@ function createUpdates({
         } else if (local) {
           reportJellyJarUpdates(upgradeFromLocalJellyJar(local, dataDir));
         }
-        if (release.bridge && (!runner.run || runner.run.status === "paused"))
+        if (release.bridge && (runner.runs || []).every((r) => r.status === "paused"))
           await updateBridge(release.bridge);
       } catch (err) {
         checkedAt = clock.now() - CHECK_MS + 60_000; // try again in a minute

@@ -191,7 +191,8 @@ describe("versions and status", () => {
     // Rich already had the new files when Muriel still reported the old version.
     expect(find([muriel, row("rich", "7.8.0", 2.5)])).toEqual([]);
     expect(find([muriel], ["7.8.0", "7.7.0"])).toEqual([]);
-    expect(find([muriel], ["7.8.0", null])).toEqual([]);
+    expect(find([muriel], [null, "7.8.0", null])).toEqual(["muriel", "Kashif PC"]);
+    expect(find([muriel], [null])).toEqual([]);
     expect(find([muriel], [])).toEqual([]);
     expect(find([muriel], ["7.8.0"], 1)).toEqual([]);
     expect(find([row("someone else", "7.7.0", 2), row("rich", null, 2)])).toEqual([]);

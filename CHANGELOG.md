@@ -29,6 +29,19 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Auto Run without a person** (migration `20261228140000_auto_run_by_itself.sql`,
+  Bridge 2.4.0): the next group starts when the last one has no waiting profile
+  left. A pause made by the Bridge ends by itself, up to 3 times in a row. At the
+  end of a plan's day nothing stays open, so the next day starts fresh. A launch by
+  hand starts the 4 hour rest too, and gives that profile the current JellyJar and
+  its CRM name. A login page must stay 20 seconds before a person is asked. Memory
+  is counted in GB per profile. The page shows the time per profile, group and
+  round, a plan can hold all profiles without a group, and there is a summary of
+  the last 7 days. _Risk:_ apply the migration before the merge, as the page reads
+  its new columns; older Bridges keep working. Two runs can be open side by side on
+  a PC, and a profile launched in the CRM now has a local debugging port, as in Auto
+  Run. _Verify:_ run two small groups on one PC, and see the second start while the
+  last profile of the first is still working.
 - **Auto Run plans** (migration `20261226080000_auto_cycles.sql`, Bridge 2.2.0):
   pick groups or profiles, their order and a PC, and they run one after the other
   by themselves, in a cycle or once a day. Default: 12:00 to 22:00 Pakistan time,

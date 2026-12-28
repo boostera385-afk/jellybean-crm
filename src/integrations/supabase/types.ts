@@ -1056,6 +1056,7 @@ export type Database = {
       auto_run_items: {
         Row: {
           account_area: string | null
+          added: number
           attempts: number
           command: string | null
           finished_at: string | null
@@ -1076,6 +1077,7 @@ export type Database = {
         }
         Insert: {
           account_area?: string | null
+          added?: number
           attempts?: number
           command?: string | null
           finished_at?: string | null
@@ -1096,6 +1098,7 @@ export type Database = {
         }
         Update: {
           account_area?: string | null
+          added?: number
           attempts?: number
           command?: string | null
           finished_at?: string | null
@@ -1119,6 +1122,7 @@ export type Database = {
       auto_runs: {
         Row: {
           alert: string | null
+          auto_retries: number
           created_at: string
           created_by: string | null
           created_by_name: string | null
@@ -1127,6 +1131,8 @@ export type Database = {
           id: string
           label: string | null
           pc_id: string
+          resume_at: string | null
+          reviewed: boolean
           source: string
           started_at: string | null
           status: string
@@ -1134,6 +1140,7 @@ export type Database = {
         }
         Insert: {
           alert?: string | null
+          auto_retries?: number
           created_at?: string
           created_by?: string | null
           created_by_name?: string | null
@@ -1142,6 +1149,8 @@ export type Database = {
           id?: string
           label?: string | null
           pc_id: string
+          resume_at?: string | null
+          reviewed?: boolean
           source?: string
           started_at?: string | null
           status?: string
@@ -1149,6 +1158,7 @@ export type Database = {
         }
         Update: {
           alert?: string | null
+          auto_retries?: number
           created_at?: string
           created_by?: string | null
           created_by_name?: string | null
@@ -1157,6 +1167,8 @@ export type Database = {
           id?: string
           label?: string | null
           pc_id?: string
+          resume_at?: string | null
+          reviewed?: boolean
           source?: string
           started_at?: string | null
           status?: string
@@ -2432,6 +2444,20 @@ export type Database = {
       }
     }
     Functions: {
+      auto_run_days: {
+        Args: { p_days?: number }
+        Returns: {
+          added: number
+          average_minutes: number
+          day: string
+          done: number
+          failed: number
+          logins: number
+          pc_name: string
+          posts: number
+          skipped: number
+        }[]
+      }
       set_lead_enrichment_auto: {
         Args: { p_enabled: boolean }
         Returns: Json

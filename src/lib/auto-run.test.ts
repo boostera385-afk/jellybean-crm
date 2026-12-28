@@ -12,6 +12,16 @@ import {
   talhaPc,
   limitedUntil,
   nextdoorNotice,
+  itemTime,
+  minutesFor,
+  newestJellyJar,
+  pauseNote,
+  planTimes,
+  profilesAtOnce,
+  REST_STEP,
+  runSummary,
+  shiftMinutes,
+  usualTimes,
 } from "./auto-run";
 
 const T = Date.parse("2026-12-25T10:00:00Z");
@@ -145,5 +155,101 @@ describe("what a profile needs on Nextdoor", () => {
       "2026-12-25T13:00:00.000Z",
     );
     expect(limitedUntil({ ...item, problem: null, problem_detail: null })).toBeNull();
+  });
+});
+
+describe("time per profile", () => {
+  const round = (profile_id: string, minutes: number) => ({
+    profile_id,
+    started_at: at(0),
+    finished_at: at(minutes),
+  });
+  // Newest first: the 6th round of "a" is too old to count.
+  const usual = usualTimes([
+    ...[24, 25, 26, 25, 60].map((m) => round("a", m)),
+    round("a", 5),
+    round("b", 21),
+  ]);
+
+  it("takes the middle of the last 5 rounds, and that of all for a new profile", () => {
+    expect(usual.of("a")).toBe(25);
+    expect(usual.of("b")).toBe(21);
+    expect(usual.of("new")).toBe(25);
+    expect(usualTimes([]).of("a")).toBe(26);
+  });
+
+  it("says how long it has been, what is left, and what it took", () => {
+    const row = (state: string, over = {}) => ({
+      profile_id: "a",
+      state,
+      progress: null as string | null,
+      started_at: at(0) as string | null,
+      finished_at: null as string | null,
+      ...over,
+    });
+    const time = (item: ReturnType<typeof row>) => itemTime(item, T + 9 * 60_000, usual);
+    expect(time(row("running", { progress: "5 of 12 · Search: Painting" }))).toMatch(
+      /^9 min so far · about \d+ min left$/,
+    );
+    expect(time(row("done", { finished_at: at(23) }))).toBe("took 23 min · usually 25 min");
+    expect(time(row("waiting", { started_at: null }))).toBe("usually 25 min");
+    expect(time(row("waiting", { started_at: null, profile_id: "new" }))).toBe("about 25 min");
+    expect(time(row("needs_help"))).toBe("9 min so far");
+    expect(time(row("skipped", { started_at: null }))).toBe("");
+  });
+
+  it("gives every profile the first free place", () => {
+    expect(minutesFor([], 3)).toBe(0);
+    expect(minutesFor([30, 10, 10, 10], 2)).toBe(30);
+    expect(estimateMinutes([{ id: "a" }, { id: "b" }], 1, usual)).toBe(46);
+  });
+
+  it("adds up a plan, counting a profile in two steps once", () => {
+    const profiles = [
+      profile("a", { group_name: "A" }),
+      profile("b"),
+      profile("off", { is_active: false }),
+    ];
+    const steps = [{ key: "g:A", name: "A", group: "A" }, REST_STEP];
+    const both = [...steps, { key: "p:x", name: "Picked", profiles: ["a"] }];
+    const plan = planTimes(both, profiles, 1, usual);
+    expect([...plan.steps]).toEqual([
+      ["g:A", 25],
+      ["rest", 21],
+      ["p:x", 25],
+    ]);
+    expect(plan).toMatchObject({ round: 46, profiles: 2 });
+    expect(shiftMinutes("12:00", "22:00:00")).toBe(600);
+  });
+});
+
+describe("what a PC really has", () => {
+  const pc = (status: object) => ({ start_capacity: 6, status: status as never });
+  it("estimates with the profiles there is room for", () => {
+    expect(profilesAtOnce(pc({ capacity: 6, room: 3, memory: 40 }))).toBe(3);
+    expect(profilesAtOnce(pc({ capacity: 6, open: 1, memory: 4 }))).toBe(1); // an older Bridge
+    expect(profilesAtOnce(pc({ open: 1, memory: 40 }))).toBe(6);
+  });
+  it("finds JellyJar also when old places are empty", () => {
+    expect(newestJellyJar({ jellyjar: [null, "7.9.0", null, "7.10.0"] })).toBe("7.10.0");
+    expect(newestJellyJar({ jellyjar: [null] })).toBeNull();
+  });
+});
+
+describe("how a run ended", () => {
+  it("doesn't call stopped profiles finished or skipped", () => {
+    const p = runProgress([item("done", 10), item("cancelled"), item("cancelled")], 1);
+    expect(runSummary(p, false, false)).toBe("1 of 3 done · 2 stopped · 6 posts");
+  });
+  it("says when a paused run goes on, and when a person has to press Resume", () => {
+    const run = {
+      status: "paused",
+      alert: "x",
+      resume_at: at(0) as string | null,
+      auto_retries: 2,
+    };
+    expect(pauseNote(run, () => "3:15 PM")).toBe("It goes on by itself at 3:15 PM (try 2 of 3).");
+    expect(pauseNote({ ...run, resume_at: null }, () => "")).toBe("Fix this, then press Resume.");
+    expect(pauseNote({ ...run, alert: null }, () => "")).toBeNull();
   });
 });

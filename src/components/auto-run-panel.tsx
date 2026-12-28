@@ -59,6 +59,8 @@ import {
   useAutoRunActions,
   useAutoRuns,
   useNow,
+  useAutoRunDays,
+  useUsualTimes,
   type AutoRunWithItems,
 } from "@/hooks/use-auto-run";
 import { supabase } from "@/integrations/supabase/client";
@@ -69,19 +71,26 @@ import {
   estimateMinutes,
   isActiveRun,
   isFinished,
+  isMemoryLow,
   isOnline,
   itemShare,
+  itemTime,
   limitedUntil,
+  newestJellyJar,
   NEXTDOOR_REST_HOURS,
+  pauseNote,
   pcStatus,
   pickedOrder,
   problemOf,
+  profilesAtOnce,
   runAllOrder,
   RUN_LABELS,
   runProgress,
+  runSummary,
   STATE_LABELS,
   talhaPc,
   type BridgePc,
+  type UsualTimes,
 } from "@/lib/auto-run";
 import { connectBridgePc, getBridgePc } from "@/lib/incogniton";
 import { RUN_LOOKS, STATE_LOOKS, TONE_CLASSES, UNKNOWN_LOOK, type Tone } from "@/lib/status-tones";
@@ -116,6 +125,7 @@ export function AutoRunPanel({
 }) {
   const now = useNow();
   const overview = useAutoRuns();
+  const usual = useUsualTimes();
   const pcs = overview.data?.pcs ?? [];
   const runs = overview.data?.runs ?? [];
   const active = runs.filter(isActiveRun);
@@ -140,7 +150,13 @@ export function AutoRunPanel({
         onDownloadBridge={onDownloadBridge}
       />
       {pcs.length > 0 && (
-        <AutoRunPlan pcs={pcs} now={now} profiles={profiles} selectedIds={selectedIds} />
+        <AutoRunPlan
+          pcs={pcs}
+          now={now}
+          profiles={profiles}
+          selectedIds={selectedIds}
+          usual={usual}
+        />
       )}
       {pcs.length > 0 && (
         <StartRun
@@ -148,26 +164,37 @@ export function AutoRunPanel({
           now={now}
           profiles={profiles}
           selectedIds={selectedIds}
+          usual={usual}
           onStarted={onClearSelected}
         />
       )}
       {active.map((run) => (
-        <RunCard key={run.id} run={run} pc={pcs.find((p) => p.id === run.pc_id)} now={now} />
+        <RunCard
+          key={run.id}
+          run={run}
+          pc={pcs.find((p) => p.id === run.pc_id)}
+          now={now}
+          usual={usual}
+        />
       ))}
+      {pcs.length > 0 && <Days />}
       {past.length > 0 && (
         <section className="space-y-2">
           <h3 className="text-sm font-semibold">Last runs</h3>
           {past.map((run) => (
-            <RunCard key={run.id} run={run} pc={pcs.find((p) => p.id === run.pc_id)} now={now} />
+            <RunCard
+              key={run.id}
+              run={run}
+              pc={pcs.find((p) => p.id === run.pc_id)}
+              now={now}
+              usual={usual}
+            />
           ))}
         </section>
       )}
     </div>
   );
 }
-
-/** Percent free. Below this the Bridge opens no further profile (runner.js). */
-const LOW_MEMORY = 15;
 
 // ─── PCs ─────────────────────────────────────────────────────────────────────
 
@@ -200,7 +227,8 @@ function PcList({
         const online = isOnline(pc, now);
         const open = online ? (status.open ?? 0) : 0;
         const room = status.capacity ?? pc.start_capacity;
-        const lowMemory = online && status.memory !== undefined && status.memory < LOW_MEMORY;
+        const lowMemory = online && isMemoryLow(status);
+        const jellyJar = newestJellyJar(status);
         const bridgeNeedsUpdate =
           status.bridge && bridgeVersion && compareVersions(status.bridge, bridgeVersion) < 0;
         return (
@@ -223,7 +251,7 @@ function PcList({
                   status.incogniton === false && "Incogniton is closed (starts by itself)",
                   pc.daily_start && `every day at ${pc.daily_start.slice(0, 5)}`,
                   status.incogniton_version && `Incogniton ${status.incogniton_version}`,
-                  status.jellyjar?.[0] ? `JellyJar v${status.jellyjar[0]}` : "JellyJar not found",
+                  jellyJar ? `JellyJar v${jellyJar}` : "JellyJar not found",
                   status.bridge &&
                     `${online ? "Bridge" : "Last reported Bridge"} v${status.bridge}`,
                 ]
@@ -252,9 +280,18 @@ function PcList({
               />
               <span className="tabular-nums">
                 {open} open · {pc.start_capacity} at once, up to {pc.max_capacity}
-                {online && status.memory !== undefined && ` · ${status.memory}% memory free`}
+                {online &&
+                  status.memory !== undefined &&
+                  ` · ${status.memory}%${status.memory_total ? ` of ${status.memory_total} GB` : ""} memory free`}
+                {online && !!status.profile_gb && ` · ${status.profile_gb} GB per profile`}
               </span>
             </div>
+            {status.autostart === false && (
+              <p className="text-xs text-amber-700 dark:text-amber-300">
+                The Bridge does not start with Windows on this PC. Switch IncognitonBridge on in
+                Task Manager → Startup apps, or run install.bat again.
+              </p>
+            )}
             {lowMemory && (
               <p className="text-xs text-amber-700 dark:text-amber-300">
                 Memory is low. New profiles wait until there is room. Close other programs, or set a
@@ -507,12 +544,14 @@ function StartRun({
   now,
   profiles,
   selectedIds,
+  usual,
   onStarted,
 }: {
   pcs: BridgePc[];
   now: number;
   profiles: AutoRunProfile[];
   selectedIds: Set<string>;
+  usual: UsualTimes;
   onStarted: () => void;
 }) {
   const qc = useQueryClient();
@@ -546,7 +585,8 @@ function StartRun({
   );
   const singles = everyone.filter((p) => selectedIds.has(p.id)).length;
   const [confirmingAll, setConfirmingAll] = useState(false);
-  const takes = (count: number) => aboutTime(estimateMinutes(count, pc.start_capacity));
+  const atOnce = profilesAtOnce(pc);
+  const takes = (list: AutoRunProfile[]) => aboutTime(estimateMinutes(list, atOnce, usual));
 
   const start = async (list: AutoRunProfile[]) => {
     setBusy(true);
@@ -560,7 +600,7 @@ function StartRun({
       const { added, resting, next_at } = data as StartReply;
       const left = list.length - added - (resting ?? 0);
       const rest = resting
-        ? ` ${plural(resting, "profile")} left out: limited by Nextdoor, or less than ${NEXTDOOR_REST_HOURS} hours after the last round.` +
+        ? ` ${plural(resting, "profile")} left out: limited by Nextdoor, or less than ${NEXTDOOR_REST_HOURS} hours after the last round or launch by hand.` +
           (next_at ? ` The first is ready at ${formatPKT(next_at)}.` : "")
         : "";
       if (!added) {
@@ -588,8 +628,8 @@ function StartRun({
       <div>
         <h3 className="text-sm font-semibold">Start a run</h3>
         <p className="text-xs text-muted-foreground">
-          Pick groups here, or tick profiles in the other tabs. The next group starts by itself as
-          soon as there is room.
+          Pick groups here, or tick profiles in the other tabs. The next run starts by itself when
+          the last one has no waiting profile left.
         </p>
       </div>
       {sections.map(({ priority, title, icon: Icon, iconClass, picked: pickedClass, groups }) => {
@@ -672,7 +712,7 @@ function StartRun({
         </Button>
         {picked.length > 0 && (
           <span className="text-xs text-muted-foreground">
-            {plural(picked.length, "picked profile")}: {takes(picked.length)}
+            {plural(picked.length, "picked profile")}: {takes(picked)} with {atOnce} open
           </span>
         )}
         {singles > 0 && (
@@ -689,8 +729,8 @@ function StartRun({
           <AlertDialogHeader>
             <AlertDialogTitle>Run all {everyone.length} profiles?</AlertDialogTitle>
             <AlertDialogDescription>
-              They run on {pc.name}, {pc.start_capacity} at once, 1st priority first. This takes{" "}
-              {takes(everyone.length)}. You can pause or stop it at any time.
+              They run on {pc.name}, 1st priority first. It has room for {atOnce} at once now, so
+              this takes {takes(everyone)}. You can pause or stop it at any time.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -736,30 +776,25 @@ function RunCard({
   run,
   pc,
   now,
+  usual,
 }: {
   run: AutoRunWithItems;
   pc: BridgePc | undefined;
   now: number;
+  usual: UsualTimes;
 }) {
   const { busy, control } = useAutoRunActions();
   const live = isActiveRun(run);
   const [open, setOpen] = useState(live);
   const [showLog, setShowLog] = useState(false);
   const [confirming, setConfirming] = useState(false);
-  const atOnce = (pc && (pcStatus(pc).capacity ?? pc.start_capacity)) || 1;
-  const p = runProgress(run.items, atOnce);
+  const p = runProgress(run.items, pc ? profilesAtOnce(pc) : 1, usual);
+  const note = pauseNote(run, formatPKT);
   const offline = live && !!pc && !isOnline(pc, now);
   const items = [...run.items].sort(
     (a, b) => viewRank(a.state) - viewRank(b.state) || a.position - b.position,
   );
-  const summary = [
-    // The tiles of an active run already say the rest.
-    live ? `${p.percent}%` : `${p.finished} of ${p.total} finished`,
-    p.failed && `${p.failed} failed`,
-    p.skipped && `${p.skipped} skipped`,
-    !live && plural(p.posts, "post"),
-    live && run.status === "running" && p.minutesLeft > 0 && `${aboutTime(p.minutesLeft)} left`,
-  ].filter(Boolean);
+  const summary = runSummary(p, live, run.status === "running");
   const look = RUN_LOOKS[run.status] ?? UNKNOWN_LOOK;
 
   return (
@@ -780,7 +815,7 @@ function RunCard({
             <StatusChip tone={look.tone} icon={look.icon} spin={look.spin}>
               {RUN_LABELS[run.status] ?? run.status}
             </StatusChip>
-            {!live && <span className="shrink-0 text-xs font-medium">{summary.join(" · ")}</span>}
+            {!live && <span className="shrink-0 text-xs font-medium">{summary}</span>}
             <span className="truncate text-xs text-muted-foreground">
               {[
                 run.label,
@@ -856,12 +891,12 @@ function RunCard({
               tone={look.tone === "grey" ? "blue" : look.tone}
               label="Progress of this run"
             />
-            <p className="text-xs text-muted-foreground">{summary.join(" · ")}</p>
+            <p className="text-xs text-muted-foreground">{summary}</p>
           </>
         )}
         {run.alert && (
           <p role="alert" className="text-sm text-warning">
-            {run.alert}
+            {run.alert} {note}
           </p>
         )}
         {offline && (
@@ -877,13 +912,14 @@ function RunCard({
       </div>
       {open && (
         <div className="max-h-[28rem] overflow-auto border-t">
-          <table className="crm-table min-w-[720px]">
+          <table className="crm-table min-w-[860px]">
             <thead>
               <tr>
                 <th>Profile</th>
                 <th>Group</th>
                 <th>Status</th>
                 <th>Posts</th>
+                <th>Time</th>
                 <th>Details</th>
               </tr>
             </thead>
@@ -909,6 +945,9 @@ function RunCard({
                       )}
                     </td>
                     <td className="tabular-nums">{item.posts}</td>
+                    <td className="whitespace-nowrap text-xs tabular-nums">
+                      {itemTime(item, now, usual) || "—"}
+                    </td>
                     <td className="space-y-1 text-xs">
                       {problem ? (
                         <p>
@@ -942,6 +981,49 @@ function RunCard({
         </div>
       )}
       {showLog && <RunLog run={run} />}
+    </section>
+  );
+}
+
+/** What Auto Run did on each of the last days. */
+function Days() {
+  const days = useAutoRunDays();
+  if (!days.data?.length) return null;
+  return (
+    <section className="space-y-2">
+      <h3 className="text-sm font-semibold">Last 7 days</h3>
+      <div className="overflow-x-auto rounded-lg border bg-card">
+        <table className="crm-table min-w-[720px]">
+          <thead>
+            <tr>
+              <th>Day</th>
+              <th>PC</th>
+              <th>Done</th>
+              <th>Failed</th>
+              <th>Skipped</th>
+              <th>Posts found</th>
+              <th>New in the CRM</th>
+              <th>Time per profile</th>
+              <th>Logins needed</th>
+            </tr>
+          </thead>
+          <tbody>
+            {days.data.map((day) => (
+              <tr key={`${day.day}:${day.pc_name}`} className="tabular-nums">
+                <td className="whitespace-nowrap font-medium">{day.day}</td>
+                <td>{day.pc_name}</td>
+                <td>{day.done}</td>
+                <td>{day.failed}</td>
+                <td>{day.skipped}</td>
+                <td>{day.posts}</td>
+                <td>{day.added}</td>
+                <td>{day.average_minutes ? `${day.average_minutes} min` : "—"}</td>
+                <td>{day.logins}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </section>
   );
 }

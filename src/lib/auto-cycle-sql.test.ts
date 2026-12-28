@@ -80,6 +80,7 @@ beforeAll(async () => {
     "20261225120000_auto_run",
     "20261225150000_nextdoor_state",
     "20261226080000_auto_cycles",
+    "20261228140000_auto_run_by_itself",
   ]) {
     await db.exec(readFileSync(`supabase/migrations/${file}.sql`, "utf8"));
   }
@@ -255,6 +256,88 @@ describe("problems", () => {
     const reply = await sync({ items: run.items.map((i) => ({ id: i.id, state: "cancelled" })) });
     expect(reply.run).toBeNull();
     expect((await cycle()).alert).toMatch(/^A was stopped/);
+  });
+});
+
+describe("a day without a person", () => {
+  type Many = Reply & { runs: NonNullable<Reply["run"]>[] };
+  const syncMany = (report: object = {}) =>
+    sync({ ...report, status: { many_runs: true } }) as Promise<Many>;
+  const states = async () => {
+    await owner();
+    const { rows } = await db.query<{ profile_name: string; state: string }>(
+      `SELECT profile_name, state FROM public.auto_run_items ORDER BY profile_name`,
+    );
+    return Object.fromEntries(rows.map((r) => [r.profile_name, r.state]));
+  };
+
+  it("starts the next group while the last one ends, and looks at both results", async () => {
+    await save([A, B]);
+    const [p1, p2] = (await syncMany()).run!.items;
+    await syncMany({ items: [p1, p2].map(({ id }) => ({ id, state: "running" })) });
+    const both = await syncMany();
+    expect(both.runs.map((r) => r.items.map((i) => i.name))).toEqual([["P1", "P2"], ["P3"]]);
+    const b = both.runs[1].items[0];
+    // The later group ends first, and nothing of either result is lost.
+    expect((await syncMany({ items: [{ id: b.id, state: "done" }] })).notice!.text).toBe("1 done");
+    const last = await syncMany({ items: [p1, p2].map(({ id }) => ({ id, state: "failed" })) });
+    expect(last.notice!.title).toBe("The Auto Run plan is paused");
+    expect((await cycle()).alert).toMatch(/^No profile of A worked/);
+  });
+
+  it("pauses and stops every open group of the plan", async () => {
+    const plan = await save([A, B]);
+    const items = (await syncMany()).run!.items;
+    await syncMany({ items: items.map(({ id }) => ({ id, state: "running" })) });
+    await control(plan, "pause");
+    expect((await syncMany()).runs.map((r) => r.status)).toEqual(["paused", "paused"]);
+    await control(plan, "stop");
+    expect((await syncMany()).runs.map((r) => r.status)).toEqual(["stopping", "stopping"]);
+  });
+
+  it("closes profiles nobody helps at the end, and lets working ones finish", async () => {
+    await save([A]);
+    const run = (await syncMany()).run!;
+    const [p1, p2] = run.items;
+    await syncMany({
+      items: [
+        { id: p1.id, state: "running" },
+        { id: p2.id, state: "needs_help", problem: "verify" },
+      ],
+      pause: { run_id: run.id, reason: "x" },
+    });
+    await owner(`UPDATE public.auto_cycles SET days_off = '${await today()}'`);
+    await syncMany();
+    expect(await states()).toEqual({ P1: "running", P2: "cancelled" });
+  });
+
+  it("closes what is left from another day, and starts fresh", async () => {
+    await save([A, B]);
+    const run = (await syncMany()).run!;
+    await syncMany({ items: [{ id: run.items[0].id, state: "needs_help" }] });
+    await owner(`UPDATE public.auto_runs SET created_at = created_at - interval '2 days'`);
+    await syncMany();
+    const next = await syncMany();
+    expect(names(next)).toEqual(["P3"]);
+    expect((await cycle()).status).toBe("active");
+  });
+
+  it("can run the profiles without a group", async () => {
+    await owner(`UPDATE public.incogniton_profiles SET group_name = '' WHERE id = '${id(3)}'`);
+    await save([{ rest: true }, { rest: true }]);
+    const reply = await sync();
+    expect(names(reply)).toEqual(["P3", "P4"]);
+    await owner();
+    expect(await one(`SELECT label FROM public.auto_runs`)).toBe("Profiles without a group");
+  });
+
+  it("waits for profiles launched by hand", async () => {
+    await save([A]);
+    await owner(`UPDATE public.incogniton_profiles SET launched_by_name = 'Talha',
+      last_launched_at = now() - interval '1 hour' WHERE group_name = 'A'`);
+    expect(names(await sync())).toBeNull();
+    const wait = (await cycle()).next_at!.getTime() - Date.now();
+    expect(wait).toBeGreaterThan(0);
   });
 });
 

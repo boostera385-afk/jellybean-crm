@@ -10,7 +10,7 @@ import { afterAll, describe, expect, it } from "vitest";
 const require = createRequire(import.meta.url);
 const BRIDGE = "../../integrations/incogniton-bridge/";
 const { createIncogniton, openProfile, readStatus } = require(`${BRIDGE}incogniton.js`);
-const { createBrowserLink, extensionId } = require(`${BRIDGE}browser.js`);
+const { createBrowserLink, extensionId, nameJellyJars } = require(`${BRIDGE}browser.js`);
 const { ensureManagedJellyJar, managedFolder, readFolders, saveFolders } = require(
   `${BRIDGE}jellyjar.js`,
 );
@@ -290,6 +290,42 @@ describe("reaching JellyJar", () => {
     const l = link(browser([MANAGED], [52000]), item({ debugPort: null }), async () => 52000);
     await l.round();
     expect(l.reports).toEqual([MANAGED]);
+  });
+
+  it("gives every JellyJar of a profile opened by hand its name, and starts nothing", async () => {
+    const b = browser([OLD, MANAGED]);
+    const saved = new Map<string, Record<string, unknown>>([[OLD, { incogAccountName: "Wrong" }]]);
+    // The real code, run in a stand-in for each extension.
+    class Extension extends b.Socket {
+      constructor(private address: string) {
+        super(address);
+      }
+      send(text: string) {
+        const { id, params } = JSON.parse(text);
+        const who = this.address.split("/").at(-1)!;
+        const chrome = {
+          runtime: { getManifest: () => ({ name: "JellyJar" }) },
+          storage: {
+            local: {
+              get: async () => ({ ndConfig: saved.get(who) }),
+              set: async (v: { ndConfig: Record<string, unknown> }) => saved.set(who, v.ndConfig),
+            },
+          },
+        };
+        expect(params.expression).not.toMatch(/startBridgeRun|stopAllRunsNow/);
+        void new Function("chrome", `return ${params.expression}`)(chrome).then((value: string) =>
+          this.onmessage?.({ data: JSON.stringify({ id, result: { result: { value } } }) }),
+        );
+      }
+    }
+    const named = await nameJellyJars(
+      51000,
+      { name: `Jane "J" O'Neil`, area: "Reston" },
+      { clock: fastClock(), fetchFn: b.fetchFn, WebSocketClass: Extension },
+    );
+    expect(named).toBe(true);
+    const wanted = { incogAccountName: `Jane "J" O'Neil`, accountArea: "Reston" };
+    expect([...saved.values()]).toEqual([wanted, wanted]);
   });
 
   it("says whether the browser or only JellyJar is out of reach", async () => {
