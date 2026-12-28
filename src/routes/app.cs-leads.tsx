@@ -1,4 +1,5 @@
 import { AutoLookupChip } from "@/components/lead-enrichment-panel";
+import { AutoTransferBadge } from "@/components/auto-transfer-badge";
 import { numberSourceText } from "@/lib/lead-enrichment-ui";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { RouteSkeleton } from "@/components/route-skeleton";
@@ -2713,6 +2714,7 @@ function LeadCard({
           <span className="crm-muted-text">Reference:</span>{" "}
           <span className="font-semibold text-foreground">{lead.reference || "-"}</span>
         </div>
+        <AutoTransferBadge createdBy={lead.created_by} />
       </div>
 
       {lead.context && (
@@ -3971,6 +3973,7 @@ function LeadDrawer({
             </div>
             <div className="flex items-center gap-2 mt-1 flex-wrap">
               <h2 className="text-[22px] font-semibold tracking-tight">{lead.customer_name}</h2>
+              <AutoTransferBadge createdBy={lead.created_by} />
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-3">
               <PhoneCopyLink phone={lead.customer_number} />

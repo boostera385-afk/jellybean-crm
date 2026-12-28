@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  parseAiMatureBotUser,
   parseAiMatureComparison,
+  parseAiMatureDaily,
   parseAiMatureStatus,
   rateText,
   sortedCounts,
+  withBotUser,
 } from "./ai-mature-ui";
 
 describe("parseAiMatureComparison", () => {
@@ -34,6 +37,44 @@ describe("parseAiMatureStatus", () => {
       limit: 50,
       botFound: true,
     });
+  });
+});
+
+describe("bot user and day by day", () => {
+  const bot = { userId: "b", name: "AI" };
+  const row = {
+    user_id: "u",
+    user_name: "Ann",
+    user_email: null,
+    forwarded_count: 3,
+    status_counts: {},
+  };
+
+  it("reads the bot user, or null", () => {
+    expect(parseAiMatureBotUser({ userId: "b", name: "AI" })).toEqual(bot);
+    expect(parseAiMatureBotUser(null)).toBeNull();
+  });
+
+  it("always lists the bot, once", () => {
+    expect(withBotUser([row], bot)[1]).toMatchObject({ user_id: "b", forwarded_count: 0 });
+    const own = [{ ...row, user_id: "b" }];
+    expect(withBotUser(own, bot)).toBe(own);
+    expect(withBotUser([row], null)).toHaveLength(1);
+  });
+
+  it("drops rows without a day and keeps counts safe", () => {
+    expect(parseAiMatureDaily([{ day: "2026-12-28", strong: 5, sent: "x" }, {}])).toEqual([
+      {
+        day: "2026-12-28",
+        strong: 5,
+        sent: 0,
+        leftForTeam: 0,
+        reached: 0,
+        interested: 0,
+        badNumber: 0,
+      },
+    ]);
+    expect(parseAiMatureDaily(null)).toEqual([]);
   });
 });
 

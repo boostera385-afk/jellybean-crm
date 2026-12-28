@@ -1,4 +1,4 @@
-// Settings: the admin switch and lead limit for the AI mature bot trial. The
+// Settings: the admin switch and daily lead limit for the AI mature bot. The
 // bot forwards Strong lookup matches to CS by itself and leaves the rest for
 // the team. Results are compared on the Reports page.
 import { useEffect, useState } from "react";
@@ -54,7 +54,7 @@ export function AiMatureSettingsCard() {
   const parsedLimit = Number(limit);
   const limitValid = Number.isInteger(parsedLimit) && parsedLimit >= 1 && parsedLimit <= 1000;
   const on = s?.enabled ?? false;
-  const reached = s ? s.forwarded >= s.limit : false;
+  const reached = s ? s.forwardedToday >= s.limit : false;
 
   return (
     <div className="crm-section-panel">
@@ -62,19 +62,19 @@ export function AiMatureSettingsCard() {
         <div className="flex items-start justify-between gap-4">
           <div>
             <h3 className="text-sm font-semibold mb-1 flex items-center gap-1.5">
-              <Sparkles className="h-4 w-4" /> AI mature (trial)
+              <Sparkles className="h-4 w-4" /> AI mature
             </h3>
             <p className="text-xs text-muted-foreground">
               A bot maturing user. Every 2 minutes it forwards Yes leads whose automatic lookup
               found a <strong>Strong</strong> match with a picked number straight to CS, as{" "}
               {s?.botName ?? "the AI mature user"}. Weak and Possible matches stay in the queue for
-              the team. It stops by itself at the limit. Compare the results under Reports, AI
-              mature vs team.
+              the team. It stops at the daily limit and starts again at midnight, Pakistan time.
+              Compare the results under Reports, AI mature vs team.
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
             <Label htmlFor="ai-mature-on" className="text-xs">
-              {on ? (reached ? "Limit reached" : "On") : "Off"}
+              {on ? (reached ? "Limit reached today" : "On") : "Off"}
             </Label>
             <Switch
               id="ai-mature-on"
@@ -87,7 +87,7 @@ export function AiMatureSettingsCard() {
         <div className="flex flex-wrap items-end gap-2">
           <div className="grid gap-1">
             <Label htmlFor="ai-mature-limit" className="text-xs">
-              Leads to forward
+              Leads per day
             </Label>
             <Input
               id="ai-mature-limit"
@@ -115,9 +115,20 @@ export function AiMatureSettingsCard() {
           )}
           {s && (
             <span>
-              Forwarded {s.forwarded.toLocaleString()} of {s.limit.toLocaleString()} · left for the
-              team {s.leftForTeam.toLocaleString()}
+              Today: sent {s.forwardedToday.toLocaleString()} of {s.limit.toLocaleString()} · left
+              for the team {s.leftToday.toLocaleString()}
               {s.lastDecisionAt ? ` · last lead ${formatPKT(s.lastDecisionAt)}` : ""}
+            </span>
+          )}
+          {s && on && reached && (
+            <span className="font-medium text-amber-600 dark:text-amber-300">
+              Stopped for today: the daily limit is reached. New leads go to the team.
+            </span>
+          )}
+          {s && (
+            <span>
+              Since the start: sent {s.forwarded.toLocaleString()} · left for the team{" "}
+              {s.leftForTeam.toLocaleString()}
             </span>
           )}
           {s && s.backlogForwarded + s.backlogWaiting > 0 && (
@@ -126,7 +137,7 @@ export function AiMatureSettingsCard() {
               {s.backlogWaiting.toLocaleString()} waiting
             </span>
           )}
-          {s?.startedAt && <span>Trial started {formatPKT(s.startedAt)}</span>}
+          {s?.startedAt && <span>Started {formatPKT(s.startedAt)}</span>}
         </div>
       </div>
     </div>

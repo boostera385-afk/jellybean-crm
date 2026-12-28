@@ -29,6 +29,13 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **AI mature every day, and marked as automatic**: the bot stopped for good after
+  100 leads. Its limit is now per Pakistan day (60), reserving follows the same
+  limit, and reserved leads are held 45 minutes. Leads it sends carry an
+  **Auto · AI Mature** mark, and Reports show the bot user always and day by day.
+  _Risk:_ applying the migration starts the bot again if its switch is on.
+  _Verify:_ Settings > AI mature counts today's leads; the marks show in CS Pipeline.
+
 - **Auto Run without a person** (migration `20261228140000_auto_run_by_itself.sql`,
   Bridge 2.4.0): the next group starts when the last one has no waiting profile
   left. A pause made by the Bridge ends by itself, up to 3 times in a row. At the

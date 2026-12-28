@@ -414,14 +414,15 @@ While it is off:
 To turn it back on, set `AUTO_ACTIVE_CHECK = true`, deploy `apify-webhook` and
 `batch-enricher`, and add the warning back in `lookupHealthWarnings`.
 
-## AI mature bot (trial)
+## AI mature bot
 
 A bot maturing user, **ND Ai mature 21 Dec** (`aimature@gmail.com`), that
 forwards leads by itself so its CS results can be compared with the team's.
 
-- **Switch and limit:** Settings > General > **AI mature (trial)** (admin;
-  sub_admin sees it on their Settings page). Off by default. It stops by itself
-  after the limit (default 100 forwarded leads). The trial starts the first
+- **Switch and limit:** Settings > General > **AI mature** (admin;
+  sub_admin sees it on their Settings page). Off by default. The limit is
+  per Pakistan day (60 since 28 December 2026): the bot stops when it is reached
+  and starts again at midnight. The count starts the first
   time it is turned on; only leads looked up after that are used.
 - **Every 2 minutes** (pg_cron job `ai-mature-bot`, only while on) it looks at
   up to 10 unworked, unclaimed Yes leads whose automatic lookup finished:
@@ -448,22 +449,28 @@ forwards leads by itself so its CS results can be compared with the team's.
   them with the same checks. They have `source = 'backlog'`, do not count toward
   the limit, and have their own column in the report. To cancel queued ones,
   delete their rows from `public.ai_mature_backlog`.
-- **Reserved fresh leads:** until the bot has forwarded 100 in total (live and old,
-  `target` in `shared_state` `ai_mature_bot`), fresh Yes leads waiting for their
+- **Reserved fresh leads:** until the day's limit is reached, fresh Yes leads waiting for their
   lookup are assigned to it every 20 seconds, so other maturing users don't see
   them. A lead goes back to the team when the bot leaves it for them, when its
-  lookup can't finish, after 2 hours, or when the bot reaches its target or
-  limit or is turned off. Leads a person claimed are never touched.
+  lookup can't finish, after 45 minutes, or when the bot reaches the
+  day's limit or is turned off. Leads a person claimed are never touched.
 - **The whole record:** every lead the bot looked at has one row in
   `public.ai_mature_decisions` (forwarded or left for the team, and why).
-- **Comparison:** Reports > **AI mature vs team**. It shows CS results
+- **Active numbers:** while the automatic active-line check is off, a Strong
+  match with a wireless number counts as active and is sent.
+- **Who sent it:** the lead is created by the bot user. Forwarded Leads, the CS
+  Pipeline and "Leads forwarded per user" mark it **Auto · AI Mature**.
+  Admins can filter Forwarded Leads by **Auto transferred**.
+- **Comparison:** Reports > **AI mature vs team**, with a day by day table
+  (Strong found, sent, left for the team, CS results). It shows CS results
   (reached, interested, bad number, wrong lead, each status) for the bot's
   forwards, the team's forwards of Strong looked-up numbers (the fair match),
   all of the team's forwards, and the leads the bot left for the team, with what
   the team did with them.
 - Code: `supabase/functions/ai-mature-bot`, `supabase/functions/_shared/ai-mature-bot.ts`,
   `supabase/migrations/20261222130000_ai_mature_bot.sql`,
-  `supabase/migrations/20261222150000_ai_mature_trusted_numbers.sql`. The cron job reuses
+  `supabase/migrations/20261222150000_ai_mature_trusted_numbers.sql`,
+  `supabase/migrations/20261228160000_ai_mature_daily_limit.sql`. The cron job reuses
   the lookup's Vault secrets (`lead_enrichment_url` with `/batch-enricher`
   replaced by `/ai-mature-bot`, and `lead_enrichment_key`).
 

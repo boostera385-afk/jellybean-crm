@@ -34,6 +34,9 @@ export type AiMatureStatus = {
   botName: string | null;
   forwarded: number;
   leftForTeam: number;
+  /** This Pakistan day; the limit counts forwardedToday. */
+  forwardedToday: number;
+  leftToday: number;
   /** Old leads: sent, and queued but not looked at yet. */
   backlogForwarded: number;
   backlogWaiting: number;
@@ -94,11 +97,76 @@ export function parseAiMatureStatus(data: unknown): AiMatureStatus {
     botName: str(o.botName),
     forwarded: num(o.forwarded),
     leftForTeam: num(o.leftForTeam),
+    forwardedToday: num(o.forwardedToday),
+    leftToday: num(o.leftToday),
     backlogForwarded: num(o.backlogForwarded),
     backlogWaiting: num(o.backlogWaiting),
     lastDecisionAt: str(o.lastDecisionAt),
     updatedAt: str(o.updatedAt),
   };
+}
+
+export type AiMatureBotUser = { userId: string; name: string };
+
+/** The ai_mature_bot_user JSON; null when there is no bot user. */
+export function parseAiMatureBotUser(data: unknown): AiMatureBotUser | null {
+  const o = obj(data);
+  const userId = str(o.userId);
+  return userId ? { userId, name: str(o.name) ?? "AI Mature" } : null;
+}
+
+export type AiMatureDay = {
+  day: string;
+  strong: number;
+  sent: number;
+  leftForTeam: number;
+  reached: number;
+  interested: number;
+  badNumber: number;
+};
+
+/** The report_ai_mature_daily JSON, newest day first. */
+export function parseAiMatureDaily(data: unknown): AiMatureDay[] {
+  if (!Array.isArray(data)) return [];
+  return data.flatMap((row) => {
+    const o = obj(row);
+    const day = str(o.day);
+    if (!day) return [];
+    return [
+      {
+        day,
+        strong: num(o.strong),
+        sent: num(o.sent),
+        leftForTeam: num(o.leftForTeam),
+        reached: num(o.reached),
+        interested: num(o.interested),
+        badNumber: num(o.badNumber),
+      },
+    ];
+  });
+}
+
+type ReportUser = {
+  user_id: string | null;
+  user_name: string;
+  user_email: string | null;
+  forwarded_count: number;
+  status_counts: Record<string, number>;
+};
+
+/** The report's users with the bot always among them, at 0 when it sent nothing. */
+export function withBotUser(rows: ReportUser[], bot: AiMatureBotUser | null): ReportUser[] {
+  if (!bot || rows.some((r) => r.user_id === bot.userId)) return rows;
+  return [
+    ...rows,
+    {
+      user_id: bot.userId,
+      user_name: bot.name,
+      user_email: null,
+      forwarded_count: 0,
+      status_counts: {},
+    },
+  ];
 }
 
 /** "12 of 40 (30%)", or "—" when there is nothing to divide by. */
