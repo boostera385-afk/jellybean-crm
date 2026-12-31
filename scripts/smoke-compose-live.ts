@@ -66,7 +66,11 @@ for (const [index, entry] of cases.entries()) {
       const result = await composeAnswerAware(entry.input, {
         apiKey,
         fitQuestions: true,
-        review: { holdOut: holdOutFor(entry) },
+        review: {
+          holdOut: holdOutFor(entry),
+          // COMPOSE_REVIEW_EFFORT=low compares the cheaper review with today's.
+          effort: process.env.COMPOSE_REVIEW_EFFORT === "low" ? "low" : "medium",
+        },
       });
       output = {
         rephrased: renderComposePlan(entry.input, result.plan, "Alex"),

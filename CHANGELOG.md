@@ -15,6 +15,19 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **Clear message when OpenAI credits run out**: Raw Leads showed the provider's raw
+  error again about every second, and drafts only said they failed. Both now say the
+  credits have run out. An open Raw Leads page rests 15 minutes after that error (one
+  minute after any other), and drafts are not asked for twice. Sorting starts again by
+  itself after a top-up. _Risk:_ low. _Verify:_ unit tests; credits must be empty to
+  see it live.
+
+- **Fewer, fuller AI sorting calls**: each call carries the whole prompt, and calls held
+  about 6 posts on average. The scheduled check now sends full groups of 10, and a
+  smaller group only when a post has waited 5 minutes. _Risk:_ in quiet hours a post can
+  get its Yes/No up to about 5 minutes later. _Verify:_ `ai_usage_daily` shows fewer
+  `raw_leads` calls per sorted post.
+
 - **AI mature reserves a lead at once**: a quick click could claim a new Yes lead in
   the 20 seconds before the bot reserved it. It is now reserved in the same step as
   the AI's yes. Leads a person already claimed are left alone. So the team keeps work,
@@ -36,6 +49,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   _Verify:_ run one real profile on a 4.x PC, then a group of three.
 
 ### Added
+
+- **AI usage log**: every OpenAI call saves its feature, model, tokens and result in
+  `ai_usage_log` (no customer text; kept 90 days), with daily totals in
+  `ai_usage_daily`. Migration `20261231120000`. _Risk:_ none to the AI features: a
+  failed save is ignored. _Verify:_ `select * from ai_usage_daily`.
 
 - **AI mature every day, and marked as automatic**: the bot stopped for good after
   100 leads. Its limit is now per Pakistan day (60), reserving follows the same

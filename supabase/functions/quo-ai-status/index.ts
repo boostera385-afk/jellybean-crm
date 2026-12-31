@@ -9,6 +9,7 @@ import {
 import { processQuoJob, type QuoWorkerDb } from "../_shared/quo-worker.ts";
 import { inboxKeys } from "../_shared/quo-number-names.ts";
 import { ensureQuoCallWebhook } from "../_shared/quo-webhooks.ts";
+import { meteredFetch, usageRecorder } from "../_shared/openai-usage.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -20,6 +21,10 @@ const json = (body: unknown, status = 200) =>
     status,
     headers: { ...cors, "Content-Type": "application/json", "Cache-Control": "no-store" },
   });
+const aiFetch = meteredFetch(
+  "quo_status",
+  usageRecorder(Deno.env.get("SUPABASE_URL"), Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")),
+);
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export async function handleAiStatus(req: Request): Promise<Response> {
@@ -144,14 +149,14 @@ export async function handleAiStatus(req: Request): Promise<Response> {
     // passed, which ends the call before the next minute's one starts.
     const started = Date.now();
     try {
-      let last = await processQuoJob(db as unknown as QuoWorkerDb, quoKey, modelKey);
+      let last = await processQuoJob(db as unknown as QuoWorkerDb, quoKey, modelKey, { aiFetch });
       let processed = last.processed;
       const results = [...last.results];
       while (
         (last.processed > 0 || ("advanced" in last && last.advanced)) &&
         Date.now() - started < 40_000
       ) {
-        last = await processQuoJob(db as unknown as QuoWorkerDb, quoKey, modelKey);
+        last = await processQuoJob(db as unknown as QuoWorkerDb, quoKey, modelKey, { aiFetch });
         processed += last.processed;
         results.push(...last.results);
       }

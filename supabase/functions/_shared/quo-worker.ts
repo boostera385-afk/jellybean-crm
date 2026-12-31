@@ -54,7 +54,7 @@ export async function processQuoJob(
   db: QuoWorkerDb,
   quoKey: string,
   modelKey: string,
-  options: { wait?: () => Promise<void> } = {},
+  options: { wait?: () => Promise<void>; aiFetch?: typeof fetch } = {},
 ) {
   const { data: claimed, error: claimError } = await db.rpc("claim_quo_ai_job");
   if (claimError) throw new Error("Could not claim queued analysis");
@@ -234,6 +234,7 @@ export async function processQuoJob(
           service: job.service,
           apiKey: modelKey,
           previous: cached,
+          fetcher: options.aiFetch,
           signal: deadline,
         });
         // Nothing at all for this number on the lead's own inbox: the lead's

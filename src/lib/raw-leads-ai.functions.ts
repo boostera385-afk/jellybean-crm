@@ -3,6 +3,12 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { logActivity } from "@/lib/activity-log";
+import { AI_BATCH_SIZE, fullBatches, NO_CREDITS, pickSweepRows } from "@/lib/raw-lead-ai-batch";
+import {
+  meteredFetch,
+  openAiErrorKind,
+  usageRecorder,
+} from "../../supabase/functions/_shared/openai-usage";
 
 // FROZEN PROMPT — batch-aware default used when no saved CRM prompt is available.
 // Mirrors the prompt saved in shared_state.lead_ai_prompt (the one the Raw
@@ -86,6 +92,8 @@ const analyzeInputSchema = z.object({
   // Accepted for backward-compat; if omitted the frozen default is used.
   prompt: z.string().optional(),
   rowKeys: z.array(z.string().min(1)).min(1).max(50),
+  /** The page's own automatic check: short leftovers are left to the sweep. */
+  auto: z.boolean().optional(),
 });
 
 type LeadDecision = "yes" | "no";
@@ -96,7 +104,7 @@ type RawLeadAiResult = {
 };
 
 // Nano models handle small batches more reliably. 10 keeps id-mapping tight.
-const OPENAI_BATCH_SIZE = 10;
+const OPENAI_BATCH_SIZE = AI_BATCH_SIZE;
 const MAX_POST_TEXT_CHARS = 1500;
 const PRIMARY_MODEL = "gpt-5.4-nano-2026-03-17";
 
@@ -241,7 +249,11 @@ async function classifyWithOpenAi({
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) throw new Error("Missing OPENAI_API_KEY secret");
 
-  const response = await fetch("https://api.openai.com/v1/chat/completions", {
+  const aiFetch = meteredFetch(
+    "raw_leads",
+    usageRecorder(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY),
+  );
+  const response = await aiFetch("https://api.openai.com/v1/chat/completions", {
     method: "POST",
     headers: {
       Authorization: `Bearer ${apiKey}`,
@@ -298,6 +310,7 @@ async function classifyWithOpenAi({
   });
 
   if (!response.ok) {
+    if (openAiErrorKind(response.status, body) === "no_credits") throw new Error(NO_CREDITS);
     throw new Error(body.error?.message ?? `OpenAI request failed (${response.status})`);
   }
 
@@ -340,9 +353,11 @@ const NO_ELIGIBLE_LEADS = "No selected raw leads have post text to analyze";
 export async function classifyAndSaveRawLeads({
   rowKeys,
   prompt,
+  fullBatchesOnly = false,
 }: {
   rowKeys: string[];
   prompt?: string | null;
+  fullBatchesOnly?: boolean;
 }) {
   const orderedKeys = [...new Set(rowKeys)].slice(0, 50);
 
@@ -392,10 +407,11 @@ export async function classifyAndSaveRawLeads({
   const undecided = eligible.filter((lead) => !lead.decided);
 
   // Claim the rest so two open Raw Leads pages can't classify the same post.
+  const wanted = fullBatchesOnly ? fullBatches(undecided) : undecided;
   let claimedKeys = new Set<string>();
-  if (undecided.length) {
+  if (wanted.length) {
     const { data: claimed, error: claimError } = await supabaseAdmin.rpc("claim_raw_leads_for_ai", {
-      p_row_keys: undecided.map((lead) => lead.rowKey),
+      p_row_keys: wanted.map((lead) => lead.rowKey),
     });
     if (claimError) throw new Error(claimError.message);
     claimedKeys = new Set(claimed ?? []);
@@ -455,7 +471,7 @@ export async function runRawLeadAiSweep() {
   const [{ data: candidates, error }, { data: promptRow }] = await Promise.all([
     supabaseAdmin
       .from("raw_lead_cache")
-      .select('row_key, post:data->>"Post Text", sheet_lead:data->>"Lead"')
+      .select('row_key, created_at, post:data->>"Post Text", sheet_lead:data->>"Lead"')
       .is("category", null)
       .is("lead", null)
       .eq("duplicate_detected", false)
@@ -466,16 +482,17 @@ export async function runRawLeadAiSweep() {
   ]);
   if (error) throw new Error(error.message);
 
-  const rowKeys = (
+  const waiting = (
     (candidates ?? []) as unknown as Array<{
       row_key: string;
+      created_at: string | null;
       post: string | null;
       sheet_lead: string | null;
     }>
   )
     .filter((row) => (row.post ?? "").trim().length >= 20 && !(row.sheet_lead ?? "").trim())
-    .map((row) => row.row_key)
-    .slice(0, 50);
+    .map((row) => ({ row_key: row.row_key, waiting_since: row.created_at }));
+  const rowKeys = pickSweepRows(waiting, Date.now());
   if (!rowKeys.length) return { analyzed: 0, yes: 0, no: 0, inProgress: 0 };
 
   const prompt = (promptRow?.value as { text?: string } | null)?.text;
@@ -505,6 +522,7 @@ export const analyzeRawLeadsWithAi = createServerFn({ method: "POST" })
     const { results, alreadyDecided, inProgress } = await classifyAndSaveRawLeads({
       rowKeys: data.rowKeys,
       prompt: data.prompt,
+      fullBatchesOnly: data.auto,
     });
 
     const yes = results.filter((result) => result.lead === "yes").length;
@@ -622,6 +640,10 @@ export const rephraseLeadTemplateWithAi = createServerFn({ method: "POST" })
       body: { leadId: data.leadId },
     });
     if (error || !result?.rephrased || !result?.runId) {
+      const failure = await (error as { context?: Response } | null)?.context
+        ?.json?.()
+        .catch(() => null);
+      if (failure?.code === "no_credits") throw new Error(NO_CREDITS);
       throw new Error(
         "Could not safely compose a reply. Your existing draft has not been changed.",
       );
