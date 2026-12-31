@@ -451,6 +451,20 @@ describe("the exact shared generation pipeline", () => {
     expect(result.plan.serviceContext).toBe("a repair service");
   });
 
+  it("does not retry when the OpenAI balance is empty, and says so", async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValue(
+        new Response(JSON.stringify({ error: { type: "insufficient_quota" } }), { status: 429 }),
+      );
+    const failed = composeAnswerAware(lead({ postText: "Need repair" }), {
+      apiKey: "test-key",
+      fetcher,
+    });
+    await expect(failed).rejects.toThrow("Composer provider failed (429;no_credits)");
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
   it("never calls a model when there is no customer context", async () => {
     const fetcher = vi.fn();
     await expect(composeAnswerAware(lead({}), { apiKey: "test-key", fetcher })).rejects.toThrow(

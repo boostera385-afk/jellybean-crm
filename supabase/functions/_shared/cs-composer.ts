@@ -21,6 +21,7 @@ import {
   type ReviewContext,
 } from "./cs-compose-review.ts";
 import { shortOpening } from "./cs-opening.ts";
+import { openAiErrorKind } from "./openai-usage.ts";
 import {
   customerBacksService,
   distinctiveServiceWords,
@@ -351,7 +352,13 @@ export type AiOptions = {
   /** Read the finished reply against the lead with a stronger model and fix
    *  it (cs-compose-review). `examples` are saved team corrections; the
    *  built-in seed is always available. */
-  review?: { examples?: CorrectionExample[]; model?: string; holdOut?: string[] };
+  review?: {
+    examples?: CorrectionExample[];
+    model?: string;
+    holdOut?: string[];
+    /** For comparing cost and quality; production uses the default, medium. */
+    effort?: "low" | "medium";
+  };
   fetcher?: typeof fetch;
   signal?: AbortSignal;
 };
@@ -396,7 +403,14 @@ export async function requestJson(
       continue;
     }
     if (!response.ok) {
-      if (attempt === 0 && (response.status === 429 || response.status >= 500)) {
+      const errorBody = await response.json().catch(() => null);
+      const kind = openAiErrorKind(response.status, errorBody);
+      // An empty balance stays empty: asking again only delays the answer.
+      if (
+        kind !== "no_credits" &&
+        attempt === 0 &&
+        (response.status === 429 || response.status >= 500)
+      ) {
         const retrySeconds = Number(response.headers.get("retry-after"));
         await new Promise((resolve) =>
           setTimeout(
@@ -410,20 +424,18 @@ export async function requestJson(
       }
       // Never surface provider bodies (may echo customer data) or silently
       // switch to an older/cheaper model or drop generation constraints.
-      let code = "request_failed";
-      try {
-        const errorBody = await response.json();
-        const allowed = [
-          "model_not_found",
-          "unsupported_parameter",
-          "invalid_api_key",
-          "insufficient_quota",
-          "rate_limit_exceeded",
-        ];
-        if (allowed.includes(errorBody.error?.code)) code = errorBody.error.code;
-      } catch {
-        /* Never include a raw provider response in logs/errors. */
-      }
+      const allowed = [
+        "model_not_found",
+        "unsupported_parameter",
+        "invalid_api_key",
+        "rate_limit_exceeded",
+      ];
+      const code =
+        kind === "no_credits"
+          ? kind
+          : allowed.includes(errorBody?.error?.code)
+            ? errorBody.error.code
+            : "request_failed";
       throw new Error(`Composer provider failed (${response.status};${code})`);
     }
     const body = await response.json();
@@ -721,7 +733,7 @@ export async function composeAnswerAware(input: ComposerInput, options: AiOption
         reviewPayload(input, ctx, draftMessage),
         "cs_review_reply",
         REVIEW_SCHEMA,
-        "medium",
+        options.review.effort ?? "medium",
       );
       const reviewed = applyReview(value, ctx);
       stages.review = {

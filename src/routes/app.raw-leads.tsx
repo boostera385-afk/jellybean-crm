@@ -6,6 +6,7 @@ import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-quer
 
 import { toast } from "sonner";
 import { friendlyError } from "@/lib/error-messages";
+import { autoCheckPauseMs } from "@/lib/raw-lead-ai-batch";
 import { useAuth } from "@/hooks/use-auth";
 import { syncLeadToGoogleSheet } from "@/lib/google-sheets-sync";
 import { PageHeader, PageBody, RoleGate } from "@/components/page";
@@ -1386,7 +1387,16 @@ function Inner() {
     [cacheQuery, currentUserId, qc, updateCachedEntries],
   );
 
-  async function runAiLeadCheck() {
+  // Set after an automatic check fails, so one cause (such as empty OpenAI
+  // credits) shows one error instead of a new one every second.
+  const [autoPauseMs, setAutoPauseMs] = useState(0);
+  useEffect(() => {
+    if (!autoPauseMs) return;
+    const timer = setTimeout(() => setAutoPauseMs(0), autoPauseMs);
+    return () => clearTimeout(timer);
+  }, [autoPauseMs]);
+
+  async function runAiLeadCheck(auto = false) {
     if (!canRunAi) {
       toast.error("You don't have permission to run AI lead checks.");
       return;
@@ -1421,6 +1431,7 @@ function Inner() {
         data: {
           prompt,
           rowKeys: aiTargets.map((entry) => entry.row_key),
+          auto,
         },
       });
       const leadByKey = new Map(
@@ -1435,13 +1446,14 @@ function Inner() {
       if (result.analyzed > 0) {
         toast.success(`AI checked ${result.analyzed}: ${result.yes} Yes, ${result.no} No`);
       } else if (result.inProgress > 0) {
-        // Another open Raw Leads page is checking these posts right now. Give
-        // it time to finish instead of asking again every second; its
-        // decisions come back on the next check.
-        await new Promise((resolve) => setTimeout(resolve, 5000));
+        // Another open Raw Leads page, or the scheduled check, is handling these
+        // posts. Give it time to finish instead of asking again every second;
+        // its decisions come back on the next check.
+        await new Promise((resolve) => setTimeout(resolve, auto ? 30_000 : 5000));
       }
     } catch (e) {
       toast.error(friendlyError(e));
+      if (auto) setAutoPauseMs(autoCheckPauseMs(e));
     } finally {
       try {
         await writeAiLock(null, currentUserId);
@@ -1458,7 +1470,11 @@ function Inner() {
   // is no toggle and no manual stop — it stays "locked" while the backlog is
   // large. When new leads push the count back over the threshold it resumes.
   const autoActive =
-    canRunAi && !!aiPrompt.trim() && !aiLockedByOther && uncheckedCount >= AUTO_CHECK_THRESHOLD;
+    canRunAi &&
+    !autoPauseMs &&
+    !!aiPrompt.trim() &&
+    !aiLockedByOther &&
+    uncheckedCount >= AUTO_CHECK_THRESHOLD;
 
   const autoActiveRef = useRef(autoActive);
   autoActiveRef.current = autoActive;
@@ -1470,7 +1486,7 @@ function Inner() {
     if (aiRunning || !autoActive) return;
     const timer = setTimeout(() => {
       if (autoActiveRef.current) {
-        runAiLeadCheckRef.current();
+        runAiLeadCheckRef.current(true);
       }
     }, 1000);
     return () => clearTimeout(timer);

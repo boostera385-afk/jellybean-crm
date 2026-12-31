@@ -47,8 +47,9 @@ likely in service. About 33% of Yes leads end forwarded, 62% end not found and
 
 - JellyJar, the Chrome extension, reads Nextdoor search results and sends each
   post to the CRM. Stored in under a second.
-- The AI check runs every minute and marks each post Yes or No. About one
-  minute from capture to decision.
+- The AI check runs every minute, in groups of 10 (a smaller group once a post has
+  waited 5 minutes), and marks each post Yes or No. Usually one
+  to five minutes from capture to decision.
 - **Nothing to do here.** If Yes leads stop arriving, check the extension is
   running and the `raw-leads-ai-sweep` job in Supabase.
 

@@ -45,6 +45,9 @@ export function friendlyError(error: unknown): string {
   if (messageLower.includes("missing openai_api_key")) {
     return "AI classification is not configured. Contact your administrator.";
   }
+  if (messageLower.includes("openai_no_credits")) {
+    return "OpenAI credits have run out, so AI is paused. Ask an admin to add credits.";
+  }
   if (messageLower.includes("no rows found")) {
     return "The requested data could not be found.";
   }

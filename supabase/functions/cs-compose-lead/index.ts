@@ -15,6 +15,15 @@ import {
   SAVED_EXAMPLE_POOL,
   type CorrectionExample,
 } from "../_shared/cs-compose-examples.ts";
+import { meteredFetch, usageRecorder } from "../_shared/openai-usage.ts";
+
+const aiFetch = meteredFetch(
+  "cs_compose",
+  usageRecorder(
+    Deno.env.get("SUPABASE_URL"),
+    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || Deno.env.get("SERVICE_ROLE_KEY"),
+  ),
+);
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -99,6 +108,7 @@ export async function handleCompose(req: Request): Promise<Response> {
               apiKey,
               fitQuestions: true,
               review: {},
+              fetcher: aiFetch,
             });
             const message = renderComposePlan(test.input, result.plan, "Alex");
             const keys = result.plan.questions.map((q) => q.key);
@@ -254,6 +264,7 @@ export async function handleCompose(req: Request): Promise<Response> {
       stylePreferences,
       fitQuestions: true,
       review: { examples },
+      fetcher: aiFetch,
     });
     const { data: tick, error: tickError } = await admin.rpc("cs_next_compose_sender_tick");
     const sender = senderForTick(!tickError && tick !== null ? Number(tick) : fallbackTick());
@@ -323,6 +334,7 @@ export async function handleCompose(req: Request): Promise<Response> {
     return json(
       {
         error: "Could not safely compose a reply. Your existing draft has not been changed.",
+        code: safeComposerError(error).includes("no_credits") ? "no_credits" : "failed",
         runId,
       },
       502,

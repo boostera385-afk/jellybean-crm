@@ -8,6 +8,7 @@ import {
   createAiMatureBotHandler,
   type ForwardReply,
 } from "../_shared/ai-mature-bot.ts";
+import { meteredFetch, usageRecorder } from "../_shared/openai-usage.ts";
 
 const url = Deno.env.get("SUPABASE_URL");
 const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
@@ -24,7 +25,7 @@ function need() {
 Deno.serve(
   createAiMatureBotHandler({
     env: (name) => Deno.env.get(name),
-    fetch: (input, init) => fetch(input, init),
+    fetch: meteredFetch("ai_mature", usageRecorder(url, key)),
     log: (entry) => console.log(JSON.stringify(entry)),
     store: {
       async settings(): Promise<BotSettings> {
