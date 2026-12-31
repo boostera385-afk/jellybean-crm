@@ -15,6 +15,13 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **Drafts keep the team's own questions** (composer v3.14): the AI review step could
+  replace a team rule's question, and CS put it back almost every time. It can no longer
+  drop the house size or stories on gutter jobs, "which appliance" until one is named, or
+  "the items" on a move. Other fixes by the review stay. The draft box, green edit marks
+  and saved edits are unchanged. _Risk:_ low; CS sometimes keeps a named moving item.
+  _Verify:_ replayed on 80 CS-approved replies, matches went from 26 to 56.
+
 - **Clear message when OpenAI credits run out**: Raw Leads showed the provider's raw
   error again about every second, and drafts only said they failed. Both now say the
   credits have run out. An open Raw Leads page rests 15 minutes after that error (one

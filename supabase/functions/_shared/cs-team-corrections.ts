@@ -52,7 +52,26 @@ export type TeamRule = {
   /** Asked, in order, in place of a rule ask the customer already answered,
    *  so the reply still asks two things ("We have lights" -> stories). */
   spare?: RuleAsk[];
+  /** What the review step may not lose from this pair. From 15 to 30 Dec 2026
+   *  CS put these questions back almost every time the reviewer swapped them
+   *  (gutters 15 of 16, unnamed appliance 15 of 17). Other swaps stay allowed:
+   *  the reviewer catches facts the detector missed. */
+  reviewKeeps?: ReviewKeeps;
 };
+
+/** True when the reviewer's questions still ask what the team needs. */
+export type ReviewKeeps = (reviewed: SelectedAsk[], before: SelectedAsk[]) => boolean;
+
+/** The question may be reworded, not replaced: one of these stays if it was asked. */
+const keepsOneOf =
+  (...intents: AskIntent[]): ReviewKeeps =>
+  (reviewed, before) => {
+    const asked = (list: SelectedAsk[]) => list.some((ask) => intents.includes(ask.intent));
+    return !asked(before) || asked(reviewed);
+  };
+
+/** "the brand name of the dish machine", not "of the appliance". */
+const NAMES_APPLIANCE = /\b(?:with|of) (?:your|the) (?!(?:\w+ )?appliances?\b)\w+/i;
 
 const APPLIANCES = APPLIANCE_OBJECTS;
 
@@ -111,6 +130,10 @@ export const TEAM_RULES: TeamRule[] = [
               : { intent: "ADDRESS", phrase: "share the complete pickup and drop off addresses" },
           ]
         : null,
+    // "a picture of the refrigerator" mostly went back to "the moving item".
+    reviewKeeps: (reviewed) =>
+      !reviewed.some((ask) => /\bdrop ?off\b/i.test(ask.fragment)) ||
+      reviewed.some((ask) => ask.intent === "PHOTO" && /\bitems?\b/i.test(ask.fragment)),
   },
   {
     // "...an ac unit and popcorn ceiling repair service. Could you kindly share
@@ -226,6 +249,11 @@ export const TEAM_RULES: TeamRule[] = [
             { intent: "ADDRESS", phrase: "share your complete address" },
           ]
         : null,
+    // Until an appliance is named, its issue or brand is not the question yet.
+    reviewKeeps: (reviewed) =>
+      reviewed.some((ask) => NAMES_APPLIANCE.test(ask.fragment)) ||
+      (reviewed.some((ask) => /\b(?:which|what) appliance\b/i.test(ask.fragment)) &&
+        reviewed.some((ask) => ask.intent === "ADDRESS")),
   },
   {
     // "...a dryer vent cleaning service. Could you kindly let me know your
@@ -364,6 +392,7 @@ export const TEAM_RULES: TeamRule[] = [
             { intent: "ADDRESS", phrase: "share your complete address" },
           ]
         : null,
+    reviewKeeps: keepsOneOf("STORIES", "SIZE"),
   },
 ];
 
@@ -383,7 +412,12 @@ export function teamCorrection(
   sources: string,
   serviceContext: string,
   fallback: SelectedAsk[],
-): { id: string; asks: SelectedAsk[]; openingMustName?: RegExp } | null {
+): {
+  id: string;
+  asks: SelectedAsk[];
+  openingMustName?: RegExp;
+  reviewKeeps?: ReviewKeeps;
+} | null {
   const ctx: RuleContext = {
     object: targetObject,
     action: detection.action,
@@ -422,7 +456,12 @@ export function teamCorrection(
         (kept[0].intent === "ADDRESS" && kept[1].intent === "AVAILABILITY"))
     )
       kept.reverse();
-    return { id: rule.id, asks: kept, openingMustName: rule.openingMustName };
+    return {
+      id: rule.id,
+      asks: kept,
+      openingMustName: rule.openingMustName,
+      reviewKeeps: rule.reviewKeeps,
+    };
   }
   return null;
 }
