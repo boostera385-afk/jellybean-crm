@@ -7,7 +7,7 @@
  */
 import type { AskIntent } from "./cs-ask-catalogue-types.ts";
 import { intentOf } from "./cs-compose-review.ts";
-import { maskNames } from "./cs-compose-examples.ts";
+import { maskNames, SEED_CORRECTIONS } from "./cs-compose-examples.ts";
 import type { ComposerEvalCase, ComposerInput } from "./cs-composer.ts";
 
 /** The asks of a first reply: "share X and let me know Y" -> [X, Y]. */
@@ -97,4 +97,18 @@ export function toFineTuneLine(row: ApprovedExport, system: string): string {
       { role: "assistant", content: evalCase.expected },
     ],
   });
+}
+
+/**
+ * Review options for one evaluation case. A case never sees its own answer among
+ * the examples: "team correction N" hides seed correction N, other cases list
+ * theirs in `holdOut`. "low" tries the cheaper review; the live one is medium.
+ */
+export function evalReview(test: ComposerEvalCase, effort?: unknown) {
+  const seed = /^team correction (\d+):/.exec(test.name ?? "");
+  const own = seed ? SEED_CORRECTIONS[Number(seed[1]) - 1]?.corrected : undefined;
+  return {
+    holdOut: [...(test.holdOut ?? []), ...(own ? [own] : [])],
+    effort: effort === "low" ? ("low" as const) : ("medium" as const),
+  };
 }
