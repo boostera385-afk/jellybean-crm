@@ -157,6 +157,6 @@ Composer `2026-12-31.catalogue-v3.14-kept-team-questions` stops the review step 
 | **Total**           |         **26/80** | **56/80** |
 
 - Four moving replies got worse: CS had kept the named item ("the shed").
-- The guards were written after reading these same replies, so the live gain may be smaller. Check it against new approved replies after two weeks.
+- The guards were written after reading these same replies, so the live gain may be smaller. Check it against new approved replies around 14 January 2027: see `ai-follow-up-checks.md`.
 - A guard for window cleaning was tried and removed: it lowered 4/4 to 2/4.
 - Lower reasoning effort for the review was also tested on the 22 team corrections: 15/22 in both runs, against 16/22 with medium. Medium stays.
