@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  evalReview,
   isHeldOut,
   questionKeys,
   redact,
@@ -7,6 +8,7 @@ import {
   toEvalCase,
   toFineTuneLine,
 } from "../../supabase/functions/_shared/cs-compose-eval";
+import { SEED_CORRECTIONS } from "../../supabase/functions/_shared/cs-compose-examples";
 import { scoreComposeReply } from "../../supabase/functions/_shared/cs-composer";
 
 const corrected =
@@ -73,5 +75,22 @@ describe("approved fixes as evaluation cases", () => {
       "user",
       "assistant",
     ]);
+  });
+});
+
+describe("review settings for an evaluation case", () => {
+  it("hides the team's own answer from the case it belongs to", () => {
+    expect(evalReview({ name: "team correction 2: Garage Door Repair" }).holdOut).toEqual([
+      SEED_CORRECTIONS[1].corrected,
+    ]);
+    expect(evalReview({ name: "another case", holdOut: ["its answer"] }).holdOut).toEqual([
+      "its answer",
+    ]);
+  });
+
+  it("uses the live setting unless the low one is asked for", () => {
+    expect(evalReview({}).effort).toBe("medium");
+    expect(evalReview({}, "low").effort).toBe("low");
+    expect(evalReview({}, "anything else").effort).toBe("medium");
   });
 });

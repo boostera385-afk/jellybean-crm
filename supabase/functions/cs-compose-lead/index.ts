@@ -15,15 +15,14 @@ import {
   SAVED_EXAMPLE_POOL,
   type CorrectionExample,
 } from "../_shared/cs-compose-examples.ts";
+import { evalReview } from "../_shared/cs-compose-eval.ts";
 import { meteredFetch, usageRecorder } from "../_shared/openai-usage.ts";
 
-const aiFetch = meteredFetch(
-  "cs_compose",
-  usageRecorder(
-    Deno.env.get("SUPABASE_URL"),
-    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || Deno.env.get("SERVICE_ROLE_KEY"),
-  ),
+const recordUsage = usageRecorder(
+  Deno.env.get("SUPABASE_URL"),
+  Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || Deno.env.get("SERVICE_ROLE_KEY"),
 );
+const aiFetch = meteredFetch("cs_compose", recordUsage);
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -98,6 +97,10 @@ export async function handleCompose(req: Request): Promise<Response> {
       return json({ error: "Evaluation ticket invalid, expired or consumed" }, 403);
     try {
       const results: unknown[] = [];
+      // reviewEffort "low" tries the cheaper review; live drafts never read it.
+      // Each setting is logged apart, so its cost can be compared too.
+      const effort = body.reviewEffort === "low" ? "low" : "medium";
+      const evalFetch = meteredFetch(`cs_compose_eval_${effort}`, recordUsage);
       // Bounded fan-out and a hard DB limit of 12 fixtures per administrator job.
       for (let start = 0; start < cases.length; start += 3) {
         const batch = await Promise.all(
@@ -107,8 +110,8 @@ export async function handleCompose(req: Request): Promise<Response> {
             const result = await composeAnswerAware(test.input, {
               apiKey,
               fitQuestions: true,
-              review: {},
-              fetcher: aiFetch,
+              review: evalReview(test, effort),
+              fetcher: evalFetch,
             });
             const message = renderComposePlan(test.input, result.plan, "Alex");
             const keys = result.plan.questions.map((q) => q.key);

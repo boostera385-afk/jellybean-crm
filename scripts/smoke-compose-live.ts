@@ -25,14 +25,7 @@ import {
   CS_COMPOSER_VERSION,
   type ComposerEvalCase,
 } from "../supabase/functions/_shared/cs-composer.ts";
-import { SEED_CORRECTIONS } from "../supabase/functions/_shared/cs-compose-examples.ts";
-
-/** Corrected texts this case must not see as examples. */
-function holdOutFor(entry: ComposerEvalCase): string[] {
-  const seed = /^team correction (\d+):/.exec(entry.name ?? "");
-  const own = seed ? SEED_CORRECTIONS[Number(seed[1]) - 1]?.corrected : undefined;
-  return [...(entry.holdOut ?? []), ...(own ? [own] : [])];
-}
+import { evalReview } from "../supabase/functions/_shared/cs-compose-eval.ts";
 
 type Case = ComposerEvalCase & {
   leadId?: string;
@@ -66,11 +59,8 @@ for (const [index, entry] of cases.entries()) {
       const result = await composeAnswerAware(entry.input, {
         apiKey,
         fitQuestions: true,
-        review: {
-          holdOut: holdOutFor(entry),
-          // COMPOSE_REVIEW_EFFORT=low compares the cheaper review with today's.
-          effort: process.env.COMPOSE_REVIEW_EFFORT === "low" ? "low" : "medium",
-        },
+        // COMPOSE_REVIEW_EFFORT=low compares the cheaper review with today's.
+        review: evalReview(entry, process.env.COMPOSE_REVIEW_EFFORT),
       });
       output = {
         rephrased: renderComposePlan(entry.input, result.plan, "Alex"),
