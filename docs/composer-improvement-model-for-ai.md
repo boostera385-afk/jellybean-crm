@@ -144,3 +144,19 @@ Replayed on the held-out leads, without calling the AI:
 - The review step already added the issue question to many v3.12 drafts: after it, 35 of 44 appliance and 12 of 16 garage door drafts matched. The question gain in live drafts will be smaller than the table.
 - The two prompt changes need an OpenAI key to replay and were **not** measured here. Compare v3.13 with v3.12 on live replies for at least two similar weeks.
 - CS often cuts a real second job ("gutter cleaning and gutter guard installation"). The composer keeps both on purpose.
+
+## Tuning record — 31 December 2026
+
+Composer `2026-12-31.catalogue-v3.14-kept-team-questions` stops the review step from dropping three team questions. Evidence: replies CS approved from 15 to 30 December where the review had replaced a team rule's questions (`private.cs_reply_reviews`). Replayed without calling the AI, counting the same kinds of question (and, on moves, "items" and both addresses) as a match:
+
+| Rule                | Matched CS before |     After |
+| ------------------- | ----------------: | --------: |
+| Moving              |             23/47 |     35/47 |
+| Gutter cleaning     |              1/16 |      8/16 |
+| Appliance not named |              2/17 |     13/17 |
+| **Total**           |         **26/80** | **56/80** |
+
+- Four moving replies got worse: CS had kept the named item ("the shed").
+- The guards were written after reading these same replies, so the live gain may be smaller. Check it against new approved replies after two weeks.
+- A guard for window cleaning was tried and removed: it lowered 4/4 to 2/4.
+- Lower reasoning effort for the review was also tested on the 22 team corrections: 15/22 in both runs, against 16/22 with medium. Medium stays.

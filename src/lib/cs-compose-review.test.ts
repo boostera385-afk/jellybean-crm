@@ -322,3 +322,102 @@ describe("live draft fixes (Nov 18)", () => {
     expect(message).toMatch(/let me know your availability and share your complete address/);
   });
 });
+
+describe("team questions the review step keeps (Dec 31)", () => {
+  const review = (opening: string, ...questions: string[]) => ({
+    problems: ["x"],
+    opening,
+    questions,
+  });
+
+  it("still asks the size of the house on a double story gutter job", async () => {
+    const lead = {
+      customerName: "Casey",
+      postText: "Gutter cleaning for a double story house",
+      service: "Gutter Cleaning",
+    };
+    const opening = "a gutter cleaning service for a double story house";
+    const { message, result } = await compose(
+      lead,
+      opening,
+      "gutter",
+      review(opening, "share a picture of the gutters", "share your complete address"),
+    );
+    expect(message).toMatch(/share the size of the house and your complete address/);
+    expect(result.warnings).toContain("review_questions_refused");
+  });
+
+  it("asks which appliance until the customer has named it", async () => {
+    const lead = {
+      customerName: "Casey",
+      postText: "Need appliance repair",
+      service: "Appliance Repair",
+    };
+    const { message } = await compose(
+      lead,
+      "an appliance repair service",
+      "none",
+      review(
+        "an appliance repair service",
+        "let me know what issue you are facing with your appliance",
+        "share the brand name of the appliance",
+      ),
+    );
+    expect(message).toMatch(/which appliance you want to repair and share your complete address/);
+  });
+
+  it("lets the reviewer use an appliance the rules did not recognise", async () => {
+    const lead = {
+      customerName: "Casey",
+      postText: "Need appliance repair, my dish machine leaks",
+      service: "Appliance Repair",
+    };
+    const { message } = await compose(
+      lead,
+      "an appliance repair service",
+      "none",
+      review(
+        "an appliance repair service",
+        "share the brand name of the dish machine",
+        "share your complete address",
+      ),
+    );
+    expect(message).toMatch(/brand name of the dish machine/);
+  });
+
+  it("asks for the moving items, not one named item", async () => {
+    const lead = {
+      customerName: "Casey",
+      postText: "Need movers for a refrigerator",
+      service: "Moving",
+    };
+    const { message } = await compose(
+      lead,
+      "a moving service",
+      "furniture_move",
+      review(
+        "a moving service",
+        "share a picture of the refrigerator",
+        "share the complete pickup and drop off addresses",
+      ),
+    );
+    expect(message).toMatch(
+      /pictures of the items that need to be moved and the complete pickup and drop off addresses/,
+    );
+  });
+
+  it("lets the reviewer reword the moving question and drop the second address", async () => {
+    const lead = {
+      customerName: "Casey",
+      postText: "Need movers to take junk items away",
+      service: "Moving",
+    };
+    const { message } = await compose(
+      lead,
+      "a moving service",
+      "furniture_move",
+      review("a moving service", "share pictures of the junk items", "share your complete address"),
+    );
+    expect(message).toMatch(/pictures of the junk items and your complete address/);
+  });
+});

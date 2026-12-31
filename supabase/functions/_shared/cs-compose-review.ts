@@ -39,6 +39,7 @@ import {
   teamWordsFor,
 } from "./cs-question-fit.ts";
 import { ASK_INTENTS } from "./cs-ask-catalogue-types.ts";
+import type { ReviewKeeps } from "./cs-team-corrections.ts";
 
 /** Kept in step with COMPOSE_MODEL_DEFAULT, the model the older composer used. */
 export const CS_REVIEW_MODEL = "gpt-5.4-mini-2026-03-17";
@@ -120,6 +121,8 @@ export type ReviewContext = {
   examples: CorrectionExample[];
   /** The opening has to keep naming this (a team rule's requirement). */
   openingMustName?: RegExp;
+  /** What a team rule's questions may not lose (cs-team-corrections). */
+  reviewKeeps?: ReviewKeeps;
   /** The same checks the composer applies to the model's opening. */
   checkOpening: (phrase: string) => string;
 };
@@ -207,6 +210,7 @@ function checkQuestions(value: unknown, ctx: ReviewContext): SelectedAsk[] | nul
   // stays refused for rule and catalogue questions alike.
   // The swap the team kept correcting: a job question traded for a generic one.
   if (intents.some((intent) => GENERIC.has(intent) && !before.has(intent))) return null;
+  if (ctx.reviewKeeps && !ctx.reviewKeeps(asks, ctx.asks)) return null;
   if (
     refersToObject(
       asks.map((ask) => ask.fragment),

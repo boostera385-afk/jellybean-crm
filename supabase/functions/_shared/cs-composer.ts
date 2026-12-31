@@ -33,7 +33,7 @@ import {
   ungroundedWords,
 } from "./cs-context-grounding.ts";
 
-export const CS_COMPOSER_VERSION = "2026-12-25.catalogue-v3.13-short-openings";
+export const CS_COMPOSER_VERSION = "2026-12-31.catalogue-v3.14-kept-team-questions";
 export const CS_COMPOSER_MODEL = "gpt-5.4-nano-2026-03-17";
 
 export type ComposerInput = {
@@ -713,6 +713,7 @@ export async function composeAnswerAware(input: ComposerInput, options: AiOption
         options.review.holdOut ?? [],
       ),
       openingMustName: ruleApplied ? corrected?.openingMustName : undefined,
+      reviewKeeps: ruleApplied ? corrected?.reviewKeeps : undefined,
       checkOpening: (phrase) =>
         parseTargeting({ serviceContext: phrase, targetObject: "none" }, []).serviceContext,
     };
