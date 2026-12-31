@@ -1,5 +1,8 @@
 # JellyBean lead enricher (development)
 
+> **On hold since 2026-12-31. Do not merge into `main`.** See
+> [`docs/lead-enricher-proxy-on-hold.md`](../../../docs/lead-enricher-proxy-on-hold.md).
+
 Our own TruePeopleSearch lookup Actor, `accountbooster/jellybean-lead-enricher`.
 **It is not used by production.** Production uses the Apify Store Actor
 `scrapeunblocker/truepeoplesearch-scraper` (`SCRAPER_MODE=store`); see
