@@ -334,6 +334,12 @@ export function lookupReplyMessage(
   if (status === "not_configured") {
     return { tone: "error", text: "Automatic lookup isn't set up yet. Ask an admin." };
   }
+  if (status === "account_refused") {
+    return {
+      tone: "error",
+      text: "The lookup service refused our account (credit or login). Ask an admin to check Apify.",
+    };
+  }
   if (status === "start_failed") {
     return { tone: "error", text: "The lookup service didn't start. Try again in a minute." };
   }
@@ -525,6 +531,11 @@ export function shareText(value: number, total: number): string {
 export type LookupHealth = {
   finishedLastHour: number;
   failedLastHour: number;
+  /** Searches that found people, and those without a single phone. */
+  foundLastHour: number;
+  noPhoneLastHour: number;
+  /** Since when Apify refuses our account; null when all is well. */
+  refusedAt: string | null;
   activeRuns: number;
   waiting: number;
   oldestWaitingAt: string | null;
@@ -544,6 +555,9 @@ export function parseLookupHealth(raw: unknown): LookupHealth {
   return {
     finishedLastHour: num(r.finished_last_hour),
     failedLastHour: num(r.failed_last_hour),
+    foundLastHour: num(r.found_last_hour),
+    noPhoneLastHour: num(r.no_phone_last_hour),
+    refusedAt: isoOrNull(r.refused_at),
     activeRuns: num(r.active_runs),
     waiting: num(r.waiting),
     oldestWaitingAt: isoOrNull(r.oldest_waiting_at),
@@ -557,12 +571,24 @@ export function parseLookupHealth(raw: unknown): LookupHealth {
 
 /** A failure rate above this in the last hour is worth a warning (with 5+ lookups). */
 export const HEALTH_FAILURE_RATE = 0.2;
+/** Found people without any phone above this share (with 10+ found) is worth a warning. */
+export const HEALTH_NO_PHONE_RATE = 0.6;
 /** No result for this long while leads wait means the lookup is stuck. */
 export const HEALTH_STUCK_MINUTES = 30;
 
 /** Plain-language problems for the admin banner; empty when all is well. */
 export function lookupHealthWarnings(h: LookupHealth, now: Date): string[] {
   const out: string[] = [];
+  if (h.refusedAt) {
+    out.push(
+      "Apify refuses new lookups: the credit is probably used up, or the token is wrong. Check Billing in Apify. Leads wait and lookups resume by themselves.",
+    );
+  }
+  if (h.foundLastHour >= 10 && h.noPhoneLastHour / h.foundLastHour > HEALTH_NO_PHONE_RATE) {
+    out.push(
+      `${h.noPhoneLastHour} of ${h.foundLastHour} lookups in the last hour found people but no phone number. The search site may be hiding numbers.`,
+    );
+  }
   if (h.finishedLastHour >= 5 && h.failedLastHour / h.finishedLastHour > HEALTH_FAILURE_RATE) {
     const pct = Math.round((h.failedLastHour / h.finishedLastHour) * 100);
     out.push(
@@ -573,6 +599,7 @@ export function lookupHealthWarnings(h: LookupHealth, now: Date): string[] {
   const lastResult = h.lastResultAt ? Date.parse(h.lastResultAt) : null;
   const stuckMs = HEALTH_STUCK_MINUTES * 60_000;
   if (
+    !h.refusedAt &&
     h.autoEnabled &&
     h.waiting > 0 &&
     waitingSince !== null &&

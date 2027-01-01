@@ -713,3 +713,118 @@ describe("ai_mature_reserve_at_once", () => {
     expect(await candidates()).toEqual([]);
   });
 });
+
+describe("Apify credit stop (lead_lookup_credit_stop)", () => {
+  const refuse = (on: boolean) =>
+    exec(`INSERT INTO public.shared_state VALUES ('lead_lookup_account',
+        '${on ? '{"refusedAt":"2026-12-31T17:46:00Z"}' : "{}"}')
+      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`);
+  const claimMissed = async (size = 5, runs = 2) =>
+    (
+      await db.query<{ lead_id: string; attempt: number }>(
+        `SELECT * FROM public.claim_missed_leads_for_enrichment(${size}, ${runs})`,
+      )
+    ).rows;
+  const set = (n: number, cols: string) =>
+    exec(`UPDATE public.lead_enrichments SET ${cols} WHERE raw_lead_cache_id = '${raw(n)}'`);
+  const REFUSED = "status = 'skipped', last_error = 'Apify did not start the run (HTTP 403)'";
+
+  beforeEach(async () => {
+    await exec(migration("ai_mature_daily_limit"));
+    await exec(migration("ai_mature_reserve_at_once"));
+    await exec(`ALTER TABLE public.lead_enrichments
+        ADD COLUMN last_error text, ADD COLUMN claimed_at timestamptz,
+        ADD COLUMN next_attempt_at timestamptz, ADD COLUMN apify_run_id text,
+        ADD COLUMN source text DEFAULT 'apify', ADD COLUMN phones jsonb NOT NULL DEFAULT '[]',
+        ADD COLUMN updated_at timestamptz NOT NULL DEFAULT now();
+      CREATE TABLE public.phone_active_checks(digits text, checked_at timestamptz);`);
+    await exec(migration("lead_lookup_credit_stop"));
+  });
+
+  it("reserves nothing while Apify refuses, and again once it accepts", async () => {
+    const reserving = async () =>
+      (await one<{ r: boolean }>(`SELECT private.ai_mature_reserving() AS r`)).r;
+    expect(await reserving()).toBe(true);
+    await refuse(true);
+    expect(await reserving()).toBe(false);
+    await refuse(false);
+    expect(await reserving()).toBe(true);
+  });
+
+  it("lets the team take queued leads while Apify refuses", async () => {
+    // Without the bot, so only the "lookup is about to finish" rule is tested.
+    await exec(`SELECT public.set_ai_mature_bot(false, NULL)`);
+    await addLead(1, { status: "pending" });
+    const take = async () =>
+      (await one<{ n: number }>(`SELECT public.assign_raw_leads_to_me(5) AS n`)).n;
+    expect(await take()).toBe(0);
+    await refuse(true);
+    expect(await take()).toBe(1);
+  });
+
+  it("claims only leads closed as not found during a refusal, and never pays twice", async () => {
+    for (const n of [1, 2, 3, 4]) await addLead(n, { category: "not_found" });
+    await addLead(5, { category: "forwarded", phone: "5124420101" });
+    for (const n of [1, 5]) await set(n, REFUSED);
+    await set(2, "status = 'skipped', last_error = 'Not searched: no_location'");
+    await set(3, `${REFUSED}, created_at = now() - interval '8 days'`);
+    await set(4, "status = 'failed', last_error = 'Apify refused the account (waiting)'");
+    const rows = await claimMissed();
+    expect(rows.map((r) => r.lead_id).sort()).toEqual([raw(1), raw(4)]);
+    expect(rows.every((r) => r.attempt === 1)).toBe(true);
+    // Lead 1's run started but never reported back; lead 4's was refused again.
+    await set(1, "status = 'skipped'");
+    await set(4, "status = 'skipped', last_error = 'Apify refused the account (HTTP 403)'");
+    expect((await claimMissed()).map((r) => r.lead_id)).toEqual([raw(4)]);
+  });
+
+  it("keeps to the run cap", async () => {
+    await addLead(1, { category: "not_found" });
+    await set(1, REFUSED);
+    await addLead(2);
+    await set(2, "status = 'processing', claimed_at = now(), apify_run_id = 'RunA'");
+    expect(await claimMissed(5, 1)).toEqual([]);
+    expect(await claimMissed(5, 2)).toHaveLength(1);
+  });
+
+  const finish = (n: number, match: string) =>
+    set(
+      n,
+      `status = 'completed', best_match = '${match}', best_phone = '5124420101',
+       line_check = '{"status":"unchecked","kind":"Wireless"}', smart_checked_at = now()`,
+    );
+
+  it("sends a rescued Strong lead to CS through the bot, not a weaker one", async () => {
+    for (const n of [1, 2]) {
+      await addLead(n, { category: "not_found" });
+      await set(n, REFUSED);
+    }
+    await claimMissed();
+    await finish(1, "Strong");
+    await finish(2, "Possible");
+    expect((await candidates()).map((c) => [c.id, c.source])).toEqual([[raw(1), "backlog"]]);
+    expect(await forward(1, "5124420101")).toMatchObject({ ok: true });
+  });
+
+  it("leaves a lead that was not rescued alone", async () => {
+    await addLead(1, { category: "not_found" });
+    await finish(1, "Strong");
+    expect(await candidates()).toEqual([]);
+  });
+
+  it("reports the refusal and missing phones to admins", async () => {
+    await refuse(true);
+    for (const n of [1, 2, 3]) await addLead(n);
+    await set(1, `phones = '[{"digits":"5124420101"}]'`);
+    await set(3, "status = 'failed', last_error = 'People found, but no phone numbers came back'");
+    const { h } = await one<{ h: Record<string, unknown> }>(
+      `SELECT public.lead_lookup_health() AS h`,
+    );
+    expect(h).toMatchObject({
+      refused_at: "2026-12-31T17:46:00Z",
+      found_last_hour: 3,
+      no_phone_last_hour: 2,
+      failed_last_hour: 0,
+    });
+  });
+});

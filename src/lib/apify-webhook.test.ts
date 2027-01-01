@@ -627,3 +627,27 @@ describe("apify-webhook: smart pick", () => {
     expect(log).toHaveBeenCalledWith(expect.objectContaining({ smartPick: "failed" }));
   });
 });
+
+describe("people without a phone", () => {
+  const phoneless = {
+    status: 200,
+    body: [{ leadId: ID1, status: "found", candidates: [{ ...person, phones: [] }] }],
+  };
+
+  it("fails the first search so it is tried once more, and keeps it out of the book", async () => {
+    const { call, saved, book } = setup({ rows: [row(ID1)], items: phoneless });
+    await call(event);
+    expect(saved[0][0]).toMatchObject({
+      status: "failed",
+      error: "People found, but no phone numbers came back",
+    });
+    expect(book).toEqual([]);
+  });
+
+  it("accepts the second answer, still without saving it in the book", async () => {
+    const { call, saved, book } = setup({ rows: [row(ID1, { attempt: 1 })], items: phoneless });
+    await call(event);
+    expect(saved[0][0]).toMatchObject({ status: "completed", peopleFound: 1 });
+    expect(book).toEqual([]);
+  });
+});

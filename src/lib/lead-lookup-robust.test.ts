@@ -47,10 +47,10 @@ describe("retry timing", () => {
   });
 
   it("reads ENRICHMENT_MAX_RUNS within 1 to 10", () => {
-    expect(maxRuns(undefined)).toBe(4);
+    expect(maxRuns(undefined)).toBe(8);
     expect(maxRuns("3")).toBe(3);
-    expect(maxRuns("0")).toBe(4);
-    expect(maxRuns("11")).toBe(4);
+    expect(maxRuns("0")).toBe(8);
+    expect(maxRuns("11")).toBe(8);
   });
 });
 
@@ -71,12 +71,29 @@ describe("People Book rules", () => {
   });
 
   it("reuses people for 90 days and 'nobody found' for 14", () => {
-    expect(bookEntryUsable({ people_count: 2, searched_at: daysAgo(89) }, NOW)).toBe(true);
-    expect(bookEntryUsable({ people_count: 2, searched_at: daysAgo(91) }, NOW)).toBe(false);
-    expect(bookEntryUsable({ people_count: 0, searched_at: daysAgo(13) }, NOW)).toBe(true);
-    expect(bookEntryUsable({ people_count: 0, searched_at: daysAgo(15) }, NOW)).toBe(false);
-    expect(bookEntryUsable({ people_count: 1, searched_at: "nonsense" }, NOW)).toBe(false);
-    expect(bookEntryUsable({ people_count: 1, searched_at: daysAgo(-1) }, NOW)).toBe(false);
+    const withPhone = [{ name: "Jane Doe", phones: [{ digits: "5128675309" }] }];
+    const noPhone = [{ name: "Jane Doe", phones: [] }];
+    expect(
+      bookEntryUsable({ people: noPhone, people_count: 1, searched_at: daysAgo(1) }, NOW),
+    ).toBe(false);
+    expect(
+      bookEntryUsable({ people: withPhone, people_count: 2, searched_at: daysAgo(89) }, NOW),
+    ).toBe(true);
+    expect(
+      bookEntryUsable({ people: withPhone, people_count: 2, searched_at: daysAgo(91) }, NOW),
+    ).toBe(false);
+    expect(bookEntryUsable({ people: [], people_count: 0, searched_at: daysAgo(13) }, NOW)).toBe(
+      true,
+    );
+    expect(bookEntryUsable({ people: [], people_count: 0, searched_at: daysAgo(15) }, NOW)).toBe(
+      false,
+    );
+    expect(
+      bookEntryUsable({ people: withPhone, people_count: 1, searched_at: "nonsense" }, NOW),
+    ).toBe(false);
+    expect(
+      bookEntryUsable({ people: withPhone, people_count: 1, searched_at: daysAgo(-1) }, NOW),
+    ).toBe(false);
   });
 
   it("turns a book entry into the same result a search gives, cleaning it again", () => {
