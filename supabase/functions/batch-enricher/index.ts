@@ -10,7 +10,12 @@ import {
   smartStore,
   withLeadFields,
 } from "../_shared/enrichment-db.ts";
-import { busyRetryAt, type BookEntry, type SkippedLead } from "../_shared/lead-enrichment.ts";
+import {
+  busyRetryAt,
+  type BookEntry,
+  NO_PHONE_ERROR,
+  type SkippedLead,
+} from "../_shared/lead-enrichment.ts";
 
 const url = Deno.env.get("SUPABASE_URL");
 const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
@@ -23,6 +28,18 @@ function need() {
   if (!db) throw new Error("Backend configuration unavailable");
   return db;
 }
+
+const claimedRows = (data: unknown) =>
+  ((data ?? []) as Record<string, unknown>[]).map((r) => ({
+    lead_id: String(r.lead_id),
+    full_name: (r.full_name as string | null) ?? null,
+    poster_city: (r.poster_city as string | null) ?? null,
+    neighborhood: (r.neighborhood as string | null) ?? null,
+    account_area: (r.account_area as string | null) ?? null,
+    attempt: Number(r.attempt ?? 0),
+  }));
+
+const ACCOUNT_KEY = "lead_lookup_account";
 
 const smart = db ? smartStore(db) : null;
 
@@ -50,7 +67,7 @@ Deno.serve(
             .gte("claimed_at", staleBefore),
           need()
             .from("lead_enrichments")
-            .select("status")
+            .select("status, last_error")
             .in("status", ["completed", "not_found", "failed"])
             .eq("source", "apify")
             .gte("updated_at", windowStart),
@@ -61,7 +78,10 @@ Deno.serve(
         return {
           active: new Set((running.data ?? []).map((r) => r.apify_run_id ?? "")).size,
           finished: results.length,
-          failed: results.filter((r) => r.status === "failed").length,
+          failed: results.filter(
+            // People without a phone is an answer, not a failing site.
+            (r) => r.status === "failed" && r.last_error !== NO_PHONE_ERROR,
+          ).length,
         };
       },
       async claimBatch(size, maxRuns) {
@@ -70,14 +90,41 @@ Deno.serve(
           max_runs: maxRuns,
         });
         if (error) throw error;
-        return ((data ?? []) as Record<string, unknown>[]).map((r) => ({
-          lead_id: String(r.lead_id),
-          full_name: (r.full_name as string | null) ?? null,
-          poster_city: (r.poster_city as string | null) ?? null,
-          neighborhood: (r.neighborhood as string | null) ?? null,
-          account_area: (r.account_area as string | null) ?? null,
-          attempt: Number(r.attempt ?? 0),
-        }));
+        return claimedRows(data);
+      },
+
+      async claimMissed(size, maxRuns) {
+        const { data, error } = await need().rpc("claim_missed_leads_for_enrichment", {
+          batch_size: size,
+          max_runs: maxRuns,
+        });
+        if (error) throw error;
+        return claimedRows(data);
+      },
+
+      async accountRefused() {
+        const { data, error } = await need()
+          .from("shared_state")
+          .select("value")
+          .eq("key", ACCOUNT_KEY)
+          .maybeSingle();
+        if (error) throw error;
+        return !!(data?.value as { refusedAt?: unknown } | null)?.refusedAt;
+      },
+
+      async setAccountRefused(reason) {
+        const at = new Date().toISOString();
+        const { error } = await need()
+          .from("shared_state")
+          .upsert(
+            {
+              key: ACCOUNT_KEY,
+              value: reason ? { refusedAt: at, reason } : {},
+              updated_at: at,
+            },
+            { onConflict: "key" },
+          );
+        if (error) throw error;
       },
 
       async claimByIds(ids, staleBefore) {

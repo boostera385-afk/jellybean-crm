@@ -45,6 +45,9 @@ function setup(
     book?: BookEntry[] | "throw";
     state?: { active: number; finished: number; failed: number };
     runs?: (n: number) => Response;
+    usedToday?: number;
+    refused?: boolean;
+    missed?: ClaimedLead[];
   } = {},
 ) {
   const fromBook: LeadResult[][] = [];
@@ -62,7 +65,12 @@ function setup(
       if (options.auto === "throw") throw new Error("db");
       return options.auto ?? true;
     }),
-    claimedSince: vi.fn(async () => options.used ?? 0),
+    claimedSince: vi.fn(async (iso: string) =>
+      iso === "2026-12-18T00:00:00.000Z" ? (options.usedToday ?? 0) : (options.used ?? 0),
+    ),
+    claimMissed: vi.fn(async () => options.missed ?? []),
+    accountRefused: vi.fn(async () => options.refused ?? false),
+    setAccountRefused: vi.fn(async () => {}),
     skip: vi.fn(async () => {}),
     started: vi.fn(async () => {}),
     failed: vi.fn(async () => {}),
@@ -149,7 +157,7 @@ describe("batch-enricher: cron", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ status: "started", runId: "Run1", leads: 1 });
     expect(store.userRoles).not.toHaveBeenCalled();
-    expect(store.claimBatch).toHaveBeenCalledWith(4, 4);
+    expect(store.claimBatch).toHaveBeenCalledWith(8, 8);
     const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toContain("/acts/jellybean~lead-enricher/runs?");
     expect(url).not.toContain("apify-token");
@@ -189,7 +197,7 @@ describe("batch-enricher: cron", () => {
 
     const nearly = setup({ used: 9_998 });
     await nearly.call(CRON_KEY);
-    expect(nearly.store.claimBatch).toHaveBeenCalledWith(2, 4);
+    expect(nearly.store.claimBatch).toHaveBeenCalledWith(2, 8);
   });
 
   it("skips unsearchable leads and does not start a run for none", async () => {
@@ -235,7 +243,7 @@ describe("batch-enricher: cron", () => {
     expect(three.store.claimBatch).toHaveBeenCalledWith(3, 3);
     const bad = setup({ env: { ENRICHMENT_MAX_RUNS: "99" } });
     await bad.call(CRON_KEY);
-    expect(bad.store.claimBatch).toHaveBeenCalledWith(4, 4);
+    expect(bad.store.claimBatch).toHaveBeenCalledWith(8, 8);
   });
 });
 
@@ -261,10 +269,10 @@ describe("batch-enricher: runs at once", () => {
   });
 
   it("fills only the free places and claims nothing when all are taken", async () => {
-    const some = setup({ state: { active: 3, finished: 0, failed: 0 } });
+    const some = setup({ state: { active: 7, finished: 0, failed: 0 } });
     await some.call(CRON_KEY);
-    expect(some.store.claimBatch).toHaveBeenCalledWith(1, 4);
-    const full = setup({ state: { active: 4, finished: 0, failed: 0 } });
+    expect(some.store.claimBatch).toHaveBeenCalledWith(1, 8);
+    const full = setup({ state: { active: 8, finished: 0, failed: 0 } });
     expect(await (await full.call(CRON_KEY)).json()).toMatchObject({ status: "nothing_to_do" });
     expect(full.store.claimBatch).not.toHaveBeenCalled();
     expect(full.fetch).not.toHaveBeenCalled();
@@ -287,7 +295,7 @@ describe("batch-enricher: runs at once", () => {
     ]) {
       const { store, call } = setup({ state });
       await call(CRON_KEY);
-      expect(store.claimBatch).toHaveBeenCalledWith(4, 4);
+      expect(store.claimBatch).toHaveBeenCalledWith(8, 8);
     }
   });
 
@@ -310,6 +318,73 @@ describe("batch-enricher: runs at once", () => {
     await call(USER_JWT, { leadIds: [ID1, ID2] });
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(store.runState).not.toHaveBeenCalled();
+  });
+});
+
+describe("batch-enricher: Apify refuses the account", () => {
+  const two = [row(ID1), row(ID2, { full_name: "Bob Smith" })];
+
+  it("spends no try, remembers it and says so", async () => {
+    for (const apify of [
+      { status: 401, body: {} },
+      { status: 403, body: {} },
+      { status: 402, body: { error: { type: "not-enough-usage-to-run-paid-actor" } } },
+    ]) {
+      const { store, call } = setup({ apify });
+      expect(await (await call(CRON_KEY)).json()).toMatchObject({ status: "account_refused" });
+      expect(store.failed).not.toHaveBeenCalled();
+      expect(store.deferred).toHaveBeenCalledWith(
+        [row(ID1)],
+        `Apify refused the account (HTTP ${apify.status})`,
+      );
+      expect(store.setAccountRefused).toHaveBeenCalledWith(expect.stringContaining("refused"));
+    }
+  });
+
+  it("does not take a full memory (402) for a refusal", async () => {
+    const { store, call } = setup({
+      apify: { status: 402, body: { error: { type: "actor-memory-limit-exceeded" } } },
+    });
+    expect(await (await call(CRON_KEY)).json()).toMatchObject({ status: "deferred" });
+    expect(store.setAccountRefused).not.toHaveBeenCalled();
+  });
+
+  it("tests with one run while refused, and clears the state when it starts", async () => {
+    const { store, fetch, call } = setup({ refused: true, batch: two });
+    expect(await (await call(CRON_KEY)).json()).toMatchObject({ status: "started", leads: 1 });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(store.deferred).toHaveBeenCalledWith([two[1]], expect.stringContaining("waiting"));
+    expect(store.setAccountRefused).toHaveBeenCalledWith(null);
+  });
+});
+
+describe("batch-enricher: daily limit and missed leads", () => {
+  it("stops the cron at the daily limit, but not a manual Look up", async () => {
+    const { store, call } = setup({ usedToday: 800 });
+    expect(await (await call(CRON_KEY)).json()).toMatchObject({
+      status: "limit_reached",
+      period: "day",
+    });
+    expect(store.claimBatch).not.toHaveBeenCalled();
+    expect(await (await call(USER_JWT, { leadIds: [ID1] })).json()).toMatchObject({
+      status: "started",
+    });
+    const nearly = setup({ usedToday: 798 });
+    await nearly.call(CRON_KEY);
+    expect(nearly.store.claimBatch).toHaveBeenCalledWith(2, 8);
+  });
+
+  it("searches missed leads only when the queue is empty and all is well", async () => {
+    const idle = setup({ batch: [], missed: [row(ID2)] });
+    expect(await (await idle.call(CRON_KEY)).json()).toMatchObject({ status: "started" });
+    expect(idle.store.started).toHaveBeenCalledWith([ID2], "Run1");
+
+    const failing = { active: 0, finished: 10, failed: 5 };
+    for (const options of [{}, { batch: [], refused: true }, { batch: [], state: failing }]) {
+      const { store, call } = setup(options);
+      await call(CRON_KEY);
+      expect(store.claimMissed).not.toHaveBeenCalled();
+    }
   });
 });
 
@@ -446,9 +521,9 @@ describe("batch-enricher: admin switch and batch size", () => {
   it("uses ENRICHMENT_BATCH_SIZE within 1 to 50", async () => {
     const ten = setup({ env: { ENRICHMENT_BATCH_SIZE: "10" } });
     await ten.call(CRON_KEY);
-    expect(ten.store.claimBatch).toHaveBeenCalledWith(40, 4);
+    expect(ten.store.claimBatch).toHaveBeenCalledWith(50, 8);
     const bad = setup({ env: { ENRICHMENT_BATCH_SIZE: "500" } });
     await bad.call(CRON_KEY);
-    expect(bad.store.claimBatch).toHaveBeenCalledWith(4, 4);
+    expect(bad.store.claimBatch).toHaveBeenCalledWith(8, 8);
   });
 });

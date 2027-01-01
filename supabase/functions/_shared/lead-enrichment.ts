@@ -21,14 +21,12 @@ import { isBusinessName, isInitialOnlyName, lookupLocation, lookupName } from ".
 import { usPhoneProblem } from "./phone-validity.ts";
 
 export const APIFY_API = "https://api.apify.com/v2";
-/**
- * Leads per Apify run. On Apify's free plan the Actor loads about 3 pages a
- * minute for all runs together, so grouping leads saves no time, and runs of
- * several leads reach the 10-minute limit. A paid plan removes the slowdown.
- */
+/** Leads per Apify run: one, so a slow or failed run never holds another lead back. */
 export const DEFAULT_BATCH_SIZE = 1;
 export const MAX_MANUAL_LEADS = 50;
 export const DEFAULT_MONTHLY_LIMIT = 10_000;
+/** Automatic lookups per UTC day, so a bad day can't use up the month's credit. */
+export const DEFAULT_DAILY_LIMIT = 800;
 export const STALE_AFTER_MINUTES = 15;
 export const RUN_TIMEOUT_SECS = 600;
 export const DEFAULT_STORE_MAX_RESULTS = 5;
@@ -39,8 +37,11 @@ export const MAX_TRIES = 3;
 export const RETRY_DELAYS_MINUTES = [10, 30, 60] as const;
 /** Wait when Apify or the site was busy and the run did not start (no try spent). */
 export const BUSY_RETRY_MINUTES = 10;
-/** Runs under way at once, at most (ENRICHMENT_MAX_RUNS). */
-export const DEFAULT_MAX_RUNS = 4;
+/**
+ * Runs under way at once, at most (ENRICHMENT_MAX_RUNS). A paid Apify plan runs
+ * the Actor at full speed; the free plan loads about 3 pages a minute in all.
+ */
+export const DEFAULT_MAX_RUNS = 8;
 /** Runs at once while many lookups fail (the site is blocking or slow). */
 export const SLOW_MAX_RUNS = 2;
 /** Lookups finished in this window decide whether to slow down. */
@@ -52,6 +53,8 @@ export const SLOW_PAGES = 2;
 export const BOOK_FOUND_FRESH_DAYS = 90;
 /** A People Book "nobody found" is reused for this long. */
 export const BOOK_EMPTY_FRESH_DAYS = 14;
+/** People came back, none with a phone: often a page the Actor could not read in full. */
+export const NO_PHONE_ERROR = "People found, but no phone numbers came back";
 export const ALLOWED_ROLES = ["admin", "sub_admin", "maturing"] as const;
 export const WEBHOOK_EVENTS = [
   "ACTOR.RUN.SUCCEEDED",
@@ -130,6 +133,11 @@ export function monthlyLimit(raw: string | undefined | null): number {
   return wholeNumber(raw, DEFAULT_MONTHLY_LIMIT, 0, 10_000_000);
 }
 
+/** LEAD_ENRICHMENT_DAILY_LIMIT, default 800 automatic lookups per UTC day. */
+export function dailyLimit(raw: string | undefined | null): number {
+  return wholeNumber(raw, DEFAULT_DAILY_LIMIT, 0, 10_000_000);
+}
+
 /** ENRICHMENT_MAX_RESULTS: people per search in store mode (1-20, default 5). */
 export function storeMaxResults(raw: string | undefined | null): number {
   return wholeNumber(raw, DEFAULT_STORE_MAX_RESULTS, 1, 20);
@@ -141,7 +149,7 @@ export function storeMaxChargeUsd(raw: string | undefined | null): number {
   return Number.isFinite(n) && n > 0 && n <= 100 ? n : DEFAULT_STORE_MAX_CHARGE_USD;
 }
 
-/** ENRICHMENT_MAX_RUNS: Apify runs under way at once (1-10, default 4). */
+/** ENRICHMENT_MAX_RUNS: Apify runs under way at once (1-10, default 8). */
 export function maxRuns(raw: string | undefined | null): number {
   return wholeNumber(raw, DEFAULT_MAX_RUNS, 1, 10);
 }
@@ -182,6 +190,28 @@ export function busyRetryAt(now: Date): string {
  */
 export function isBusyStart(httpStatus: number | null): boolean {
   return httpStatus === null || httpStatus === 402 || httpStatus === 429 || httpStatus >= 500;
+}
+
+/** The error type in an Apify error reply, e.g. "actor-memory-limit-exceeded". */
+export function apifyErrorType(body: unknown): string | null {
+  const error = (body as { error?: { type?: unknown } } | null)?.error;
+  return typeof error?.type === "string" ? error.type.slice(0, 80) : null;
+}
+
+/**
+ * True when Apify refuses our account, not this lead: a bad token (401), no
+ * credit or a blocked account (403), or a 402 about usage rather than memory.
+ * Every lead would be refused, so no lead spends a try on it.
+ */
+export function isAccountRefusal(httpStatus: number | null, errorType: string | null): boolean {
+  if (httpStatus === 401 || httpStatus === 403) return true;
+  return httpStatus === 402 && /usage|credit|paid|billing/i.test(errorType ?? "");
+}
+
+export function dayStart(now: Date): string {
+  return new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
+  ).toISOString();
 }
 
 export function monthStart(now: Date): string {
@@ -638,6 +668,21 @@ export function mapStoreResults(
   return { results, stats };
 }
 
+const isPhoneless = (r: LeadResult) => r.status === "completed" && r.phones.length === 0;
+
+/**
+ * A first search that found people but no phone at all fails, so it is tried
+ * once more. The second answer is kept as it is: some people have no phone listed.
+ */
+export function retryPhoneless(results: LeadResult[], rows: ClaimedLead[]): LeadResult[] {
+  const attempt = new Map(rows.map((r) => [r.lead_id, r.attempt]));
+  return results.map((r) =>
+    isPhoneless(r) && (attempt.get(r.leadId) ?? 0) === 0
+      ? failedOrEmpty(r.leadId, "failed", NO_PHONE_ERROR)
+      : r,
+  );
+}
+
 // ------------------------------------------------------------- People Book
 
 /** A public.people_book row: the people one search returned. */
@@ -659,8 +704,16 @@ export type BookWrite = {
 /**
  * True when a book entry can answer a new lead: people found in the last 90
  * days, or nobody found in the last 14 days (people move and listings change).
+ * People without any phone are never reused: a new search may find the number.
  */
-export function bookEntryUsable(entry: Pick<BookEntry, "people_count" | "searched_at">, now: Date) {
+export function bookEntryUsable(
+  entry: Pick<BookEntry, "people" | "people_count" | "searched_at">,
+  now: Date,
+) {
+  if (entry.people_count > 0) {
+    const withPhone = list(entry.people).some((p) => !!customCandidate(p)?.phones.length);
+    if (!withPhone) return false;
+  }
   const age = now.getTime() - new Date(entry.searched_at).getTime();
   if (!Number.isFinite(age) || age < 0) return false;
   const days = entry.people_count > 0 ? BOOK_FOUND_FRESH_DAYS : BOOK_EMPTY_FRESH_DAYS;
@@ -677,7 +730,7 @@ export function bookResult(leadId: string, entry: Pick<BookEntry, "people" | "pe
     : failedOrEmpty(leadId, "not_found", null);
 }
 
-/** Book writes for the searched leads of a run: found and "nobody found", never failed. */
+/** Book writes for the searched leads of a run: found and "nobody found", never failed or phoneless. */
 export function bookWrites(
   results: LeadResult[],
   keyByLead: ReadonlyMap<string, string>,
@@ -687,6 +740,7 @@ export function bookWrites(
   for (const r of results) {
     const key = keyByLead.get(r.leadId);
     if (!key || (r.status !== "completed" && r.status !== "not_found")) continue;
+    if (isPhoneless(r)) continue;
     out.set(key, {
       search_key: key,
       people: r.candidates,

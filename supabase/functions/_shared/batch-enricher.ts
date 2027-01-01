@@ -17,10 +17,16 @@
 // or the month's limit is used. A run that cannot start because Apify is busy
 // (402, 429, 5xx, no answer) puts the leads back in the queue for 10 minutes
 // without spending a try.
+//
+// When Apify refuses the account (no credit, bad token), that is remembered:
+// admins see a warning, and each cron call tests with one lead only. The first
+// run that starts clears it, so lookups resume by themselves. Leads the team
+// closed during such a stop are searched once when the queue is empty.
 
 import {
   ALLOWED_ROLES,
   type ActorLead,
+  apifyErrorType,
   actorRunInput,
   apifyRunUrl,
   batchSize,
@@ -29,7 +35,10 @@ import {
   bookResult,
   buildActorInput,
   type ClaimedLead,
+  dailyLimit,
+  dayStart,
   FAST_PAGES,
+  isAccountRefusal,
   isActorId,
   isBusyStart,
   type LeadResult,
@@ -57,6 +66,12 @@ export type EnricherStore = {
   userRoles(token: string): Promise<string[] | null>;
   /** Claims up to `size` due leads; none while `maxRuns` runs are under way. */
   claimBatch(size: number, maxRuns: number): Promise<ClaimedLead[]>;
+  /** Claims leads closed as "not found" while Apify refused us; each only once. */
+  claimMissed(size: number, maxRuns: number): Promise<ClaimedLead[]>;
+  /** True while Apify refuses our account (no credit, bad token). */
+  accountRefused(): Promise<boolean>;
+  /** Remembers a refusal (the reason), or clears it (null). */
+  setAccountRefused(reason: string | null): Promise<void>;
   /** Runs under way (claimed after staleBefore) and recent results (since windowStart). */
   runState(staleBefore: string, windowStart: string): Promise<RunState>;
   /** Claims the given leads unless a run for them started after staleBefore. */
@@ -230,6 +245,16 @@ export function createBatchEnricherHandler(deps: EnricherDeps) {
       if (manualIds && manualIds.length > left) {
         return json({ status: "limit_reached", used, limit });
       }
+      let room = left;
+      if (fromCron) {
+        const perDay = dailyLimit(deps.env("LEAD_ENRICHMENT_DAILY_LIMIT"));
+        const today = await deps.store.claimedSince(dayStart(now));
+        room = Math.min(left, perDay - today);
+        if (room <= 0) {
+          return json({ status: "limit_reached", period: "day", used: today, limit: perDay });
+        }
+      }
+      const refused = await deps.store.accountRefused();
 
       let claimed: ClaimedLead[];
       let running: string[] = [];
@@ -245,8 +270,11 @@ export function createBatchEnricherHandler(deps: EnricherDeps) {
         const runLimit = slow ? Math.min(allowed, SLOW_MAX_RUNS) : allowed;
         const free = runLimit - state.active;
         // The claim checks the run limit again, under its lock.
-        claimed =
-          free > 0 ? await deps.store.claimBatch(Math.min(free * perRun, left, 50), runLimit) : [];
+        const size = Math.min(free * perRun, room, 50);
+        claimed = free > 0 ? await deps.store.claimBatch(size, runLimit) : [];
+        if (!claimed.length && free > 0 && !slow && !refused) {
+          claimed = await deps.store.claimMissed(size, runLimit);
+        }
       }
 
       const built = buildActorInput(claimed);
@@ -277,6 +305,7 @@ export function createBatchEnricherHandler(deps: EnricherDeps) {
         let runId: string | null = null;
         let error = "";
         let httpStatus: number | null = null;
+        let accountRefusal = false;
         try {
           const res = await deps.fetch(
             apifyRunUrl({
@@ -301,9 +330,16 @@ export function createBatchEnricherHandler(deps: EnricherDeps) {
             },
           );
           httpStatus = res.status;
-          const data = res.ok ? ((await res.json()) as { data?: { id?: unknown } }) : null;
-          if (typeof data?.data?.id === "string") runId = data.data.id;
-          else error = `Apify did not start the run (HTTP ${res.status})`;
+          const data = (await res.json().catch(() => null)) as { data?: { id?: unknown } } | null;
+          if (res.ok && typeof data?.data?.id === "string") runId = data.data.id;
+          else {
+            const type = apifyErrorType(data);
+            accountRefusal = isAccountRefusal(res.status, type);
+            error = accountRefusal
+              ? `Apify refused the account (HTTP ${res.status})`
+              : `Apify did not start the run (HTTP ${res.status})`;
+            deps.log?.({ component: "batch-enricher", startFailed: res.status, type });
+          }
         } catch {
           error = "Could not reach Apify";
         }
@@ -312,28 +348,44 @@ export function createBatchEnricherHandler(deps: EnricherDeps) {
             group.map((l) => l.leadId),
             runId,
           );
-          return { runId, busy: false, error };
+          return { runId, busy: false, accountRefusal, error };
         }
         const rows = group.flatMap((l) => rowById.get(l.leadId) ?? []);
-        const busy = isBusyStart(httpStatus);
+        const busy = accountRefusal || isBusyStart(httpStatus);
         if (busy) await deps.store.deferred(rows, error);
         else await deps.store.failed(rows, error);
-        return { runId, busy, error };
+        return { runId, busy, accountRefusal, error };
       };
 
       // A manual Look up stays one run; the cron starts one run per group. Every
       // run is settled before answering, so one failure never loses another.
-      const settled = await Promise.allSettled(
-        (manualIds ? [leads] : chunks(leads, perRun)).map(startRun),
-      );
+      // While Apify refuses the account, one run tests it and the rest wait.
+      const groups = manualIds ? [leads] : chunks(leads, perRun);
+      const toStart = refused ? groups.slice(0, 1) : groups;
+      const wait = groups.slice(toStart.length).flat();
+      if (wait.length) {
+        await deps.store.deferred(
+          wait.flatMap((l) => rowById.get(l.leadId) ?? []),
+          "Apify refused the account (waiting)",
+        );
+      }
+      const settled = await Promise.allSettled(toStart.map(startRun));
       const runs = settled.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
       if (runs.length < settled.length) throw new Error("A run could not be saved");
       const runIds = runs.flatMap((r) => r.runId ?? []);
+      const refusal = runs.find((r) => r.accountRefusal);
+      try {
+        if (runIds.length && refused) await deps.store.setAccountRefused(null);
+        else if (!runIds.length && refusal) await deps.store.setAccountRefused(refusal.error);
+      } catch {
+        // Only the warning and the test mode; the runs are saved.
+        deps.log?.({ component: "batch-enricher", accountState: "save_failed" });
+      }
       const problem = runs.find((r) => !r.runId);
       if (!runIds.length) {
         return json(
           {
-            status: problem?.busy ? "deferred" : "start_failed",
+            status: refusal ? "account_refused" : problem?.busy ? "deferred" : "start_failed",
             error: problem?.error ?? "",
             ...summary,
           },
@@ -345,7 +397,7 @@ export function createBatchEnricherHandler(deps: EnricherDeps) {
         runId: runIds[0],
         runs: runIds.length,
         mode,
-        leads: leads.length,
+        leads: leads.length - wait.length,
         ...(slow ? { slowedDown: true } : {}),
         ...(problem ? { error: problem.error } : {}),
         ...summary,

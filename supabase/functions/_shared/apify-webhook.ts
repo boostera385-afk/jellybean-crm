@@ -10,6 +10,7 @@
 //
 // A run that timed out, failed or was aborted keeps the people it already
 // found; only the leads it never answered fail (and are tried again later).
+// People without a single phone are searched once more (retryPhoneless).
 // Every searched lead (found or nobody found) is saved in the People Book, so
 // the same name and place is answered at once next time.
 //
@@ -31,6 +32,7 @@ import {
   type LeadResult,
   mapCustomResults,
   mapStoreResults,
+  retryPhoneless,
   scraperMode,
   searchKey,
   webhookRunId,
@@ -182,6 +184,8 @@ export function createApifyWebhookHandler(deps: WebhookDeps) {
         if (!unfinished) return json({ error: e.message }, 502);
         results = failAll(ids, unfinished);
       }
+
+      results = retryPhoneless(results, rows);
 
       const keys = new Map(buildActorInput(rows).leads.map((l) => [l.leadId, searchKey(l)]));
       await deps.store.save(runId, results, rows, keys);

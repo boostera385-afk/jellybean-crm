@@ -297,11 +297,13 @@ found.
 1. When a lead is marked **Yes** and has no phone, no category and is not a
    duplicate, the database queues it (`lead_enrichments`, status _queued_).
    No leads are never looked up.
-2. Every 2 minutes the queued leads fill the free places: up to 4 Apify runs at
+2. Every 2 minutes the queued leads fill the free places: up to 8 Apify runs at
    once (secret `ENRICHMENT_MAX_RUNS`), with 1 lead in each (secret
    `ENRICHMENT_BATCH_SIZE`). On Apify's free plan the Actor loads only about 3
-   pages a minute, all runs together (about 60 leads an hour), and runs of
-   several leads can time out. Only a paid Apify plan is faster. Each is searched as
+   pages a minute, all runs together; a paid plan runs at full speed. At most
+   800 automatic lookups start per UTC day (secret
+   `LEAD_ENRICHMENT_DAILY_LIMIT`), so one bad day can't use up the month's
+   credit. Each is searched as
    "First Last, City, ST" (the same name and place as the Search button).
    Leads that cannot be searched are marked **Not searched**: one-word names,
    last initial only, business names, or no city or state.
@@ -338,6 +340,15 @@ found.
    that times out keeps the people it already found; only the leads it never
    answered are tried again. **Look up again** in the box starts a new one at
    once and resets the tries (admin, sub_admin and maturing).
+   - **No credit.** When Apify refuses our account (HTTP 401 or 403, or 402 for
+     usage), no try is spent. Admins see a warning, the AI mature bot reserves
+     nothing and the team can claim every lead. One run at a time tests Apify,
+     and lookups resume by themselves as soon as one starts.
+   - **Missed leads.** Leads closed as "Number not found" during such a stop
+     (last 7 days) are searched once when the queue is empty. A Ready result
+     (Strong match, usable phone) goes to the AI mature bot, which sends it to CS.
+   - **People without a phone.** When a search finds people but no phone at all,
+     it is tried once more, and the answer is not kept in the People Book.
 6. **How many people.** The box says how many people TruePeopleSearch
    returned ("TruePeopleSearch: 3 people found"), and says plainly when there
    were none ("TruePeopleSearch: no one found for this name and place").

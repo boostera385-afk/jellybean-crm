@@ -399,6 +399,33 @@ describe("lookup health", () => {
   });
 });
 
+describe("credit stop and missing phones", () => {
+  const now = new Date("2026-12-21T12:00:00Z");
+
+  it("names a refusal instead of a stuck queue", () => {
+    const warnings = lookupHealthWarnings(
+      parseLookupHealth({
+        refused_at: "2026-12-21T10:00:00Z",
+        waiting: 9,
+        oldest_waiting_at: "2026-12-21T10:00:00Z",
+      }),
+      now,
+    );
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatch(/^Apify refuses new lookups/);
+  });
+
+  it("warns when most found people have no phone", () => {
+    const warn = (none: number) =>
+      lookupHealthWarnings(
+        parseLookupHealth({ found_last_hour: 20, no_phone_last_hour: none }),
+        now,
+      );
+    expect(warn(19)[0]).toMatch(/^19 of 20 lookups/);
+    expect(warn(8)).toEqual([]);
+  });
+});
+
 describe("report by match strength", () => {
   it("counts good results and bad numbers per strength, Strong first", () => {
     const report = parseLeadLookupReport({
