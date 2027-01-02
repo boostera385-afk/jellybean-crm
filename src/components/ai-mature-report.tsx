@@ -4,6 +4,7 @@
 // the bot left for the team.
 import { useQuery } from "@tanstack/react-query";
 import { Sparkles } from "lucide-react";
+import { AiMatureTestReport } from "@/components/ai-mature-test";
 import { supabase } from "@/integrations/supabase/client";
 import {
   type AiMatureDay,
@@ -96,6 +97,10 @@ export function AiMatureReportSection({
           CS results of leads the bot forwarded by itself, next to the team's forwards in the same
           period{r?.from && !range.from ? ` (since the trial started, ${formatPKT(r.from)})` : ""}
         </p>
+      </div>
+
+      <div className="mb-4">
+        <AiMatureTestReport />
       </div>
 
       {query.error ? (

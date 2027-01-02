@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Sparkles } from "lucide-react";
 import { toast } from "sonner";
+import { AiMatureTestControls } from "@/components/ai-mature-test";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -139,6 +140,7 @@ export function AiMatureSettingsCard() {
           )}
           {s?.startedAt && <span>Started {formatPKT(s.startedAt)}</span>}
         </div>
+        <AiMatureTestControls />
       </div>
     </div>
   );

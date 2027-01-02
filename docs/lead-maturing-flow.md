@@ -515,6 +515,23 @@ forwards leads by itself so its CS results can be compared with the team's.
   the lookup's Vault secrets (`lead_enrichment_url` with `/batch-enricher`
   replaced by `/ai-mature-bot`, and `lead_enrichment_key`).
 
+### Test: bot vs team
+
+Settings > AI mature > **Start test** (admin). While it runs, each fresh Yes lead the bot
+could take goes to the group with fewer leads:
+
+- **Bot group:** reserved for the bot as usual. What it can't use goes back to the team and
+  still counts in the bot group.
+- **Team group:** the bot never touches these, even after the test ends.
+
+Aim for 100 leads each. Nothing stops the test by itself, whatever the wrong-people rate:
+an admin presses **Stop test**. Reports > AI mature vs team shows both groups next to
+29-31 December 2026 (before Apify's paid plan). Times count from the AI's Yes. The Apify
+cost is an estimate from its price list. CS results need about 2 days.
+
+Tables: `ai_mature_tests`, `ai_mature_test_leads`. Functions: `ai_mature_test_set`,
+`report_ai_mature_test`.
+
 ## Next improvements
 
 Ranked by expected time saved; none built yet. Smaller claim batches and a
