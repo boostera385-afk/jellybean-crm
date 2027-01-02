@@ -14,9 +14,25 @@ export function canUseDirectory(role: AppRole | null | undefined): boolean {
   return !!role && (DIRECTORY_ROLES as AppRole[]).includes(role);
 }
 
+/** "Show all" lists everyone, so fewer people get it; the database checks this too. */
+export function canShowAllPeople(role: AppRole | null | undefined): boolean {
+  return role === "admin" || role === "sub_admin";
+}
+
 export const DIRECTORY_PAGE_SIZE = 25;
 /** The database stops here too: a search this wide needs more letters. */
 export const DIRECTORY_MAX_PAGES = 20;
+/** "Show all" has room for 100,000 people. */
+export const DIRECTORY_MAX_PAGES_ALL = 4000;
+
+export function directoryPages(total: number, all: boolean | undefined): number {
+  return Math.min(
+    Math.ceil(total / DIRECTORY_PAGE_SIZE),
+    all ? DIRECTORY_MAX_PAGES_ALL : DIRECTORY_MAX_PAGES,
+  );
+}
+
+export type DirectorySort = "newest" | "name";
 
 export const directoryFiltersSchema = z
   .object({
@@ -32,8 +48,10 @@ export const directoryFiltersSchema = z
       .regex(/^[A-Z]{2}$/)
       .optional(),
     mobile: z.boolean().optional(),
+    all: z.literal(true).optional(),
+    sort: z.enum(["newest", "name"]).optional(),
   })
-  .refine((f) => !!f.phone || (!!f.name && !!f.text), "Nothing to search");
+  .refine((f) => !!f.all || !!f.phone || (!!f.name && !!f.text), "Nothing to search");
 export type DirectoryFilters = z.infer<typeof directoryFiltersSchema>;
 
 export const directoryKeySchema = z.object({

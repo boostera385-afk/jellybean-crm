@@ -73,6 +73,7 @@ beforeAll(async () => {
   const start = table.indexOf("CREATE TABLE IF NOT EXISTS public.people_directory");
   await db.exec(table.slice(start, table.indexOf("DO $$ BEGIN")));
   await db.exec(migration("people_directory_page"));
+  await db.exec(migration("people_directory_show_all"));
 });
 beforeEach(async () => {
   await db.exec(`RESET ROLE; TRUNCATE public.people_directory, public.people_directory_removed,
@@ -162,6 +163,62 @@ describe("People Directory search", () => {
         actor_name: "Test User",
         metadata: { by: "text", results: 2, page: 1 },
       },
+    ]);
+  });
+});
+
+describe("Show all", () => {
+  it("lists everyone for admin and sub_admin, and is refused to maturing", async () => {
+    for (const role of ["admin", "sub_admin"]) {
+      await as(role);
+      expect((await search({ all: true })).total).toBe(3);
+    }
+    await as("maturing");
+    await expect(search({ all: true })).rejects.toThrow(/admin or sub-admin/);
+    await as("cs");
+    await expect(search({ all: true })).rejects.toThrow(/access required/);
+  });
+
+  it("works with state and mobile alone", async () => {
+    expect(await names(search({ all: true, state: "TX" }))).toEqual(["Ann B Smith", "Ann Smith"]);
+    expect(await names(search({ all: true, state: "TX", mobile: true }))).toEqual(["Ann B Smith"]);
+  });
+
+  it("sorts by name or by last found", async () => {
+    await admin(`UPDATE public.people_directory SET found_at = now() - CASE name_key || place_key
+      WHEN 'joe dallasreno,nv' THEN interval '1 day'
+      WHEN 'ann smithwaco,tx' THEN interval '2 days' ELSE interval '3 days' END`);
+    const newest = ["Joe Dallas", "Ann Smith", "Ann B Smith"];
+    expect(await names(search({ all: true, sort: "newest" }))).toEqual(newest);
+    expect(await names(search({ all: true, sort: "name" }))).toEqual([
+      "Ann B Smith",
+      "Ann Smith",
+      "Joe Dallas",
+    ]);
+    expect(await names(named("smith", { sort: "newest" }))).toEqual(["Ann Smith", "Ann B Smith"]);
+  });
+
+  it("goes past page 20 and shows each person once", async () => {
+    await admin(`INSERT INTO public.people_directory(name_key, place_key, person_key, person)
+      SELECT 'kim lee', 'austin,tx', (5125000000 + g)::text,
+             jsonb_build_object('name', 'Kim Lee', 'phones', '[]'::jsonb)
+        FROM generate_series(1, 527) g`);
+    const seen = new Set<string>();
+    for (let page = 1; page <= 22; page++) {
+      const r = await search({ all: true, sort: "newest" }, page);
+      expect(r).toMatchObject({ total: 530, page });
+      r.people.forEach((p) => seen.add(p.person_key));
+    }
+    expect(seen.size).toBe(530);
+    expect((await search({ all: true }, 23)).people).toEqual([]);
+    // A text search still stops at page 20.
+    expect((await search({ name: "kim lee", text: "kim lee" }, 22)).page).toBe(20);
+  });
+
+  it("is recorded as a full list", async () => {
+    await search({ all: true }, 1);
+    expect(await admin(`SELECT metadata FROM public.activity_logs`)).toEqual([
+      { metadata: { by: "all", results: 3, page: 1 } },
     ]);
   });
 });
