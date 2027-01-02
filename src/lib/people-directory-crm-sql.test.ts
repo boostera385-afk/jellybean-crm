@@ -70,7 +70,7 @@ beforeAll(async () => {
   const table = migration("people_directory");
   const start = table.indexOf("CREATE TABLE IF NOT EXISTS public.people_directory");
   await db.exec(table.slice(start, table.indexOf("DO $$ BEGIN")));
-  for (const m of ["page", "show_all", "crm_people"])
+  for (const m of ["page", "show_all", "crm_people", "list_once"])
     await db.exec(migration(`people_directory_${m}`));
 });
 beforeEach(async () => {
@@ -156,6 +156,66 @@ describe("JellyBean leads", () => {
     expect(
       await asOwner(() => val<number>(`(SELECT count(*)::int FROM public.qualified_leads)`)),
     ).toBe(5);
+  });
+});
+
+describe("one person in two cities", () => {
+  const KEY = `'ann smith','dallas,tx','5124420101'`;
+  beforeEach(async () => {
+    await asOwner(async () => {
+      // The looked-up person, as a lead elsewhere with one more number.
+      await lead("Ann Smith", "Plano, TX", "5124420101", "new", "5124420109");
+      // One lead twice, in two cities; and a stranger with the same name.
+      await lead("Sam Poe", "Reno, NV", "7755550101", "new");
+      await lead("Sam Poe", "Elko, NV", "7755550101", "new");
+      await lead("Sam Poe", "Reno, NV", "7755550102", "new");
+      // A parent and child from a lookup, sharing a landline.
+      await db.exec(`INSERT INTO public.people_directory(name_key, place_key, person_key, person)
+        SELECT 'bob ray', 'waco,tx', n, jsonb_build_object('name', 'Bob Ray', 'phones',
+          jsonb_build_array(jsonb_build_object('digits', n), jsonb_build_object('digits', '2545550100')))
+          FROM unnest(ARRAY['2545550101', '2545550102']) n`);
+      await db.exec(`UPDATE public.qualified_leads SET created_at = now() - interval '1 day'
+        WHERE sub_area = 'Elko, NV'`);
+    });
+    await sync();
+  });
+
+  it("lists them once, and keeps different people apart", async () => {
+    const all = await search({ all: true, sort: "name" });
+    const places = all.people.map((p) => `${p.name}/${p.person_key}`);
+    expect(places).toEqual([
+      "Ann B Smith/5124420101",
+      "Bob Ray/2545550101",
+      "Bob Ray/2545550102",
+      "Mr. Joe R. O’Neil Jr./3144420103",
+      "Sam Poe/7755550101",
+      "Sam Poe/7755550102",
+    ]);
+    expect(await val(`public.people_directory_summary()`)).toMatchObject({
+      people: 6,
+      sources: { lookup: 3, jellybean: 3, marshmallow: 0 },
+    });
+  });
+
+  it("still finds them by the other city or number", async () => {
+    expect((await search({ name: "sam poe", text: "sam poe", city: "elko" })).total).toBe(1);
+    expect((await search({ name: "plano", text: "plano" })).people[0]).toMatchObject({
+      name: "Ann Smith",
+      source: "jellybean",
+    });
+    expect((await search({ phone: "5124420109" })).total).toBe(1);
+  });
+
+  it("shows the other city and number when opened", async () => {
+    const p = await val<{ other_places: string[]; person: { phones: { digits: string }[] } }>(
+      `public.people_directory_person(${KEY})`,
+    );
+    expect(p.other_places).toEqual(["Plano, TX"]);
+    expect(p.person.phones.map((x) => x.digits)).toEqual([
+      "5124420101",
+      "5124420102",
+      "5124420109",
+    ]);
   });
 });
 

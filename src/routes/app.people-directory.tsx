@@ -24,6 +24,7 @@ import {
   type DirectorySort,
   type DirectorySource,
   parseDirectorySearch,
+  phoneKind,
   SOURCE_LABELS,
 } from "@/lib/people-directory-search";
 import { formatPKT } from "@/lib/timezone";
@@ -58,13 +59,14 @@ function PeopleDirectoryPage() {
   );
 }
 
-function Tile({ label, value }: { label: string; value: number | undefined }) {
+function Tile({ label, hint, value }: { label: string; hint: string; value: number | undefined }) {
   return (
     <div className="crm-surface-card p-4">
       <div className="crm-card-label">{label}</div>
       <div className="mt-1 text-xl font-semibold tabular-nums">
         {value === undefined ? "–" : value.toLocaleString()}
       </div>
+      <div className="mt-1 text-xs text-muted-foreground">{hint}</div>
     </div>
   );
 }
@@ -184,13 +186,27 @@ function DirectoryWorkspace({
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-        <Tile label="People saved" value={s?.people} />
-        <Tile label="With a mobile number" value={s?.with_mobile} />
-        <Tile label="CS reached" value={s?.reached} />
-        <Tile label="Cities" value={s?.cities} />
-        <Tile label="Found in the last 7 days" value={s?.found_7d} />
-        <Tile label="Leads answered at no cost" value={s?.answered_free} />
+        <Tile label="People saved" hint="Everyone here has a phone number" value={s?.people} />
+        <Tile label="CS reached" hint="CS reached someone on their number" value={s?.reached} />
+        <Tile
+          label="Confirmed mobile"
+          hint="Paid lookups only. Leads don't say the phone type"
+          value={s?.with_mobile}
+        />
+        <Tile label="Cities" hint="Different cities they live in" value={s?.cities} />
+        <Tile label="New in 7 days" hint="Found or added as a lead this week" value={s?.found_7d} />
+        <Tile
+          label="Free lookups"
+          hint="Leads answered without Apify credit"
+          value={s?.answered_free}
+        />
       </div>
+      {s && (
+        <p className="text-xs text-muted-foreground">
+          Where they come from:{" "}
+          {sources.map((x) => `${SOURCE_LABELS[x]} ${s.sources[x].toLocaleString()}`).join(" · ")}
+        </p>
+      )}
       {summary.error && (
         <p className="text-xs text-destructive">
           Could not load the totals: {friendlyError(summary.error)}
@@ -228,7 +244,7 @@ function DirectoryWorkspace({
               checked={!!options.mobile}
               onCheckedChange={(v) => change({ mobile: v === true })}
             />
-            Has mobile
+            Confirmed mobile
           </label>
           <label className="flex items-center gap-2 text-sm">
             <Checkbox
@@ -287,8 +303,7 @@ function DirectoryWorkspace({
         </div>
         <p id="directory-help" className="text-xs text-muted-foreground">
           Examples: Ann Smith · Ann Smith, Dallas, TX · Dallas, TX · (512) 555-0100. Searches are
-          recorded in Activity. Only paid lookups know the phone type, so Has mobile leaves out
-          leads.
+          recorded in Activity.
         </p>
         {problem && (
           <p role="alert" className="text-xs text-destructive">
@@ -345,9 +360,9 @@ function DirectoryWorkspace({
                     {p.phones.slice(0, 2).map((ph) => (
                       <div key={ph.digits} className="whitespace-nowrap tabular-nums">
                         {ph.formatted}
-                        {ph.kind && (
-                          <span className="ml-1.5 text-xs text-muted-foreground">{ph.kind}</span>
-                        )}
+                        <span className="ml-1.5 text-xs text-muted-foreground">
+                          {phoneKind(ph.kind)}
+                        </span>
                       </div>
                     ))}
                     {p.phones.length > 2 && (

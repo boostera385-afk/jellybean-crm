@@ -23,7 +23,7 @@ import {
 } from "@/components/ui/sheet";
 import { useDirectoryPerson, useRemoveDirectoryPerson } from "@/hooks/use-people-directory";
 import { friendlyError } from "@/lib/error-messages";
-import { type DirectoryRow, SOURCE_LABELS } from "@/lib/people-directory-search";
+import { type DirectoryRow, phoneKind, SOURCE_LABELS } from "@/lib/people-directory-search";
 import { buildPeopleLookupUrl } from "@/lib/people-lookup";
 import { formatPKT } from "@/lib/timezone";
 
@@ -95,7 +95,7 @@ export function PersonSheet({
                 {person.phones.map((p) => (
                   <li key={p.digits} className="flex items-center gap-2">
                     <span className="tabular-nums">{p.formatted}</span>
-                    {p.kind && <span className="text-xs text-muted-foreground">{p.kind}</span>}
+                    <span className="text-xs text-muted-foreground">{phoneKind(p.kind)}</span>
                     {verdicts[p.digits] === "verified" && (
                       <span
                         className="rounded bg-success/15 px-1.5 py-0.5 text-[10.5px] font-medium text-success"
@@ -126,6 +126,12 @@ export function PersonSheet({
                 ))}
               </ul>
             </Section>
+
+            {query.data!.other_places.length > 0 && (
+              <Section title="Also saved in">
+                <p>{query.data!.other_places.join(" · ")}</p>
+              </Section>
+            )}
 
             {person.addresses.length > 0 && (
               <Section title="Addresses">

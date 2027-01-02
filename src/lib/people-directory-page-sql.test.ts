@@ -75,6 +75,7 @@ beforeAll(async () => {
   await db.exec(migration("people_directory_page"));
   await db.exec(migration("people_directory_show_all"));
   await db.exec(migration("people_directory_crm_people"));
+  await db.exec(migration("people_directory_list_once"));
 });
 beforeEach(async () => {
   await db.exec(`RESET ROLE; TRUNCATE public.people_directory, public.people_directory_removed,

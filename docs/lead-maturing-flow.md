@@ -376,7 +376,8 @@ found.
      state and mobile filters. The page also lists JellyBean leads
      (`people_directory_leads`, rebuilt nightly) and, for admin and sub_admin,
      Marshmallow customers (`people_directory_customers`, imported by hand). The
-     automatic lookup never uses those two. There is no export. Searches and opened people
+     automatic lookup never uses those two. A person with the same name and number
+     is listed once per search, and a number's type is known only from a paid lookup. There is no export. Searches and opened people
      are recorded in Activity, without the search text. An admin can remove a
      person; the directory then never saves them again.
    - **Wrong people.** The lookup service sometimes answers with strangers:
@@ -580,7 +581,8 @@ Ranked by expected time saved; none built yet. Smaller claim batches and a
   nightly `people-directory-cleanup` job). Page access, search and removal:
   `supabase/migrations/20270102130000_people_directory_page.sql`
   (**Show all** and sorting: `20270102150000_people_directory_show_all.sql`; CRM leads and
-  customers: `20270102170000_people_directory_crm_people.sql`). Rules:
+  customers: `20270102170000_people_directory_crm_people.sql`; one row per
+  person: `20270102190000_people_directory_list_once.sql`). Rules:
   `supabase/functions/_shared/people-directory.ts`. The first fill is
   `scripts/backfill-people-directory.ts`.
 - Paste helper: `src/lib/people-match.ts`. Capture clean-up:
