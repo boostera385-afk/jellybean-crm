@@ -16,6 +16,7 @@ import {
   NO_PHONE_ERROR,
   type SkippedLead,
 } from "../_shared/lead-enrichment.ts";
+import type { DirectoryEntry } from "../_shared/people-directory.ts";
 
 const url = Deno.env.get("SUPABASE_URL");
 const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
@@ -256,18 +257,41 @@ Deno.serve(
         if (error) throw error;
       },
 
-      async saveFromBook(results, keys) {
+      async saveFromBook(results, keys, source) {
         const now = new Date().toISOString();
         for (const r of results) {
           const { error } = await need()
             .from("lead_enrichments")
             .update({
-              ...resultColumns(r, keys.get(r.leadId), "people_book", now),
+              ...resultColumns(r, keys.get(r.leadId), source, now),
               apify_run_id: null,
             })
             .eq("raw_lead_cache_id", r.leadId)
             .eq("status", "processing")
             .is("apify_run_id", null);
+          if (error) throw error;
+        }
+      },
+
+      async directoryFind(keys) {
+        // Every name with every place; the rules keep the exact pairs.
+        const { data, error } = await need()
+          .from("people_directory")
+          .select("name_key, place_key, person_key, person, found_at")
+          .in("name_key", [...new Set(keys.map((k) => k.name_key))])
+          .in("place_key", [...new Set(keys.map((k) => k.place_key))]);
+        if (error) throw error;
+        return (data ?? []) as DirectoryEntry[];
+      },
+
+      async directoryUsed(keys) {
+        const now = new Date().toISOString();
+        for (const k of keys) {
+          const { error } = await need()
+            .from("people_directory")
+            .update({ last_used_at: now })
+            .eq("name_key", k.name_key)
+            .eq("place_key", k.place_key);
           if (error) throw error;
         }
       },

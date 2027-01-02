@@ -1,11 +1,17 @@
 // Ranked people with Strong / Possible / Weak labels and clickable numbers.
 // Shared by the paste helper and the automatic lookup panel in Lead Details.
+import { ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { isUsablePhoneKind, type RankedPerson } from "@/lib/people-match";
 import { usPhoneProblem } from "@/lib/phone-validity";
 import { cn } from "@/lib/utils";
 
-export type RankedPersonWithContact = RankedPerson & { emails?: string[]; addresses?: string[] };
+export type RankedPersonWithContact = RankedPerson & {
+  emails?: string[];
+  addresses?: string[];
+  /** TruePeopleSearch profile page, when the lookup gave one. */
+  url?: string;
+};
 
 export function RankedPeopleList({
   people,
@@ -40,6 +46,17 @@ export function RankedPeopleList({
             <span className="font-medium">{person.name || "Numbers on the page"}</span>
             {person.age && <span className="text-muted-foreground">Age {person.age}</span>}
             {person.places[0] && <span className="text-muted-foreground">{person.places[0]}</span>}
+            {person.url && (
+              <a
+                href={person.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="ml-auto inline-flex items-center gap-1 text-[11px] text-primary hover:underline"
+                title="Open this person's TruePeopleSearch profile to check the match"
+              >
+                Open profile <ExternalLink className="h-3 w-3" aria-hidden />
+              </a>
+            )}
           </div>
           {person.reasons.length > 0 && (
             <div className="text-[11px] text-muted-foreground">{person.reasons.join(" · ")}</div>

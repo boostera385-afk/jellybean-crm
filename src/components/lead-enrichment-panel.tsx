@@ -14,6 +14,7 @@ import {
   checkErrorText,
   enrichmentBadge,
   enrichmentDetail,
+  foundOnlyStrangers,
   lookupAction,
   peopleFoundText,
   rankedCandidates,
@@ -110,7 +111,8 @@ export function LeadEnrichmentPanel({
   const detail = enrichmentDetail(row);
   const found = peopleFoundText(row);
   const checkError = row?.best_match === "Strong" ? checkErrorText(row.line_check) : null;
-  const onlyWeak = people.length > 0 && people.every((p) => p.label === "Weak");
+  const strangers = row?.status === "completed" && foundOnlyStrangers(row, lead.name);
+  const onlyWeak = !strangers && people.length > 0 && people.every((p) => p.label === "Weak");
   const action = lookupAction(row);
   const busy = enrich.isPending || row?.status === "processing";
 
@@ -166,6 +168,12 @@ export function LeadEnrichmentPanel({
       {checkError && (
         <div className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">
           Active-line check didn&apos;t run: {checkError}. Use Check line before forwarding.
+        </div>
+      )}
+      {strangers && (
+        <div className="mt-1 rounded border border-warning/40 bg-warning/10 px-2 py-1 text-[11px] text-amber-800 dark:text-amber-200">
+          Wrong people: nobody found has this lead&apos;s first or last name. The lookup service
+          gave a wrong answer. Don&apos;t use these numbers; search by hand.
         </div>
       )}
       {onlyWeak && (

@@ -37,6 +37,7 @@ import {
   searchKey,
   webhookRunId,
 } from "./lead-enrichment.ts";
+import { type DirectoryWrite, directoryWrites } from "./people-directory.ts";
 import { sameSecret } from "./secret.ts";
 import { type SmartDeps, type SmartStore, smartPickRun } from "./smart-pick-run.ts";
 
@@ -54,6 +55,8 @@ export type WebhookStore = SmartStore & {
   ): Promise<void>;
   /** Saves searches in the People Book. */
   saveBook(entries: BookWrite[]): Promise<void>;
+  /** Saves every person found, for other leads (people-directory.ts). */
+  saveDirectory(entries: DirectoryWrite[]): Promise<void>;
 };
 
 export type WebhookDeps = Omit<SmartDeps, "store"> & { store: WebhookStore };
@@ -195,6 +198,13 @@ export function createApifyWebhookHandler(deps: WebhookDeps) {
         if (entries.length) await deps.store.saveBook(entries);
       } catch {
         deps.log?.({ component: "apify-webhook", runId, peopleBook: "failed" });
+      }
+
+      try {
+        const people = directoryWrites(results, keys, runId);
+        if (people.length) await deps.store.saveDirectory(people);
+      } catch {
+        deps.log?.({ component: "apify-webhook", runId, peopleDirectory: "failed" });
       }
 
       let ready = 0;

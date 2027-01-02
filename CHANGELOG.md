@@ -13,7 +13,20 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **Saved people are checked before paying for a search**: every person a lookup
+  returns is saved by name and city (`people_directory`). A new lead with exactly one
+  Strong match there is answered at no cost. Lead Details also links each person to
+  their TruePeopleSearch profile. _Risk:_ low; the AI mature bot does not send these by
+  itself. Few leads match at first. _Verify:_ Reports, "Answered at no cost".
+
 ### Fixed
+
+- **Wrong people are no longer trusted**: since 23 December the lookup service often
+  returns strangers. Such answers are labelled "Lookup: wrong people", are not reused,
+  and admins are warned above 25% a day. The cause is at the service; this does not
+  stop the charges. _Risk:_ low. _Verify:_ the Raw Leads banner.
 
 - **Drafts keep the team's own questions** (composer v3.14): the AI review step could
   replace a team rule's question, and CS put it back almost every time. It can no longer

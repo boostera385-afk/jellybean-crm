@@ -41,8 +41,8 @@ export function LeadLookupHealthSummary({ enabled }: { enabled: boolean }) {
         {h.activeRuns} · Waiting: {h.waiting}
       </div>
       <div>
-        Last 24 hours: {h.fromBook24h} answered from the People Book · {h.activeChecks24h}{" "}
-        active-line checks
+        Last 24 hours: {h.fromBook24h} answered from the People Book, {h.fromDirectory24h} from
+        saved people · {h.activeChecks24h} active-line checks
       </div>
       {warnings.map((w) => (
         <div key={w} className="text-amber-700 dark:text-amber-300">

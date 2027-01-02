@@ -8,6 +8,7 @@ import {
   failedColumns,
   resultColumns,
   saveBook,
+  saveDirectory,
   smartStore,
   withLeadFields,
 } from "../_shared/enrichment-db.ts";
@@ -73,6 +74,10 @@ Deno.serve(
 
       async saveBook(entries) {
         await saveBook(need(), entries);
+      },
+
+      async saveDirectory(entries) {
+        await saveDirectory(need(), entries);
       },
 
       verdicts: (digits) => needSmart().verdicts(digits),

@@ -10,6 +10,7 @@ import type {
   ClaimedLead,
   LeadResult,
 } from "../../supabase/functions/_shared/lead-enrichment";
+import type { DirectoryWrite } from "../../supabase/functions/_shared/people-directory";
 import type { NumberVerdict } from "../../supabase/functions/_shared/smart-pick-run";
 import type { LineCheck } from "../../supabase/functions/_shared/veriphone";
 
@@ -70,6 +71,9 @@ function setup(
     saveBook: vi.fn(async (entries: BookWrite[]) => {
       if (options.bookFails) throw new Error("db down");
       book.push(entries);
+    }),
+    saveDirectory: vi.fn(async (_entries: DirectoryWrite[]) => {
+      if (options.bookFails) throw new Error("db down");
     }),
     verdicts: vi.fn(async (digits: string[]) => {
       if (options.smartFails) throw new Error("db down");
@@ -330,6 +334,25 @@ describe("apify-webhook", () => {
     expect(saved[0].map((r) => [r.leadId, r.peopleFound])).toEqual([
       [ID1, 1],
       [ID2, 0],
+    ]);
+  });
+});
+
+describe("apify-webhook: saved people", () => {
+  it("saves each found person by their own name and city", async () => {
+    const other = { ...person, name: "Jan Doe", places: ["Waco, TX"], phones: ["5124420101"] };
+    const { store, call } = setup({
+      rows: [row(ID1)],
+      items: {
+        status: 200,
+        body: [{ leadId: ID1, status: "found", candidates: [person, other] }],
+      },
+    });
+    await call(event);
+    const saved = store.saveDirectory.mock.calls[0][0];
+    expect(saved.map((e) => [e.name_key, e.place_key, e.person_key, e.source_run_id])).toEqual([
+      ["jane doe", "austin,tx", "5128675309", "Run1"],
+      ["jan doe", "waco,tx", "5124420101", "Run1"],
     ]);
   });
 });

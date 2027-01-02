@@ -360,6 +360,20 @@ found.
    **Look up again** always searches afresh. Searches unused for 12 months
    are deleted nightly. The book is service-role only: there is no screen to
    browse or export it.
+   - **Saved people.** Everyone a search returns is also saved on their own in
+     `public.people_directory` (name, current city, first number). When a new
+     lead's name and city match exactly one of them as a Strong match, with a
+     usable number found in the last 90 days, the lead is answered from there:
+     no Apify run, no cost. The box says "Saved people (found in another search,
+     nothing spent)". The AI mature bot does not send these by itself, unless CS
+     history confirms the number, because we may not have saved a second person
+     with that name in that city.
+   - **Wrong people.** The lookup service sometimes answers with strangers:
+     nobody has the lead's first or last name. The lead then shows **Lookup:
+     wrong people**, and the answer is not saved or reused. Admins see a warning
+     when over 25% of a day's searches (20 or more) end like this.
+   - **Open profile.** Each person found since January 2027 has a link to their
+     TruePeopleSearch page, to check a doubtful match by eye.
 8. **Verified and bad numbers.** CS results teach the lookup. A number CS
    reached a customer on in the last 12 months (interested, not interested,
    follow-up, already got someone...) shows a **Verified** chip and is picked
@@ -549,6 +563,12 @@ Ranked by expected time saved; none built yet. Smaller claim batches and a
     both functions), `line-type-check.ts` (Veriphone fallback),
     `enrichment-db.ts` (the queries). Backfill:
     `scripts/backfill-people-book.ts`.
+- Wrong people and saved people:
+  `supabase/migrations/20270102100000_lead_lookup_wrong_people.sql` and
+  `supabase/migrations/20270102110000_people_directory.sql` (service role only,
+  nightly `people-directory-cleanup` job). Rules:
+  `supabase/functions/_shared/people-directory.ts`. The first fill is
+  `scripts/backfill-people-directory.ts`.
 - Paste helper: `src/lib/people-match.ts`. Capture clean-up:
   `src/lib/capture-cleanup.ts`, used by `src/lib/nextdoor-leads-webhook.ts`.
 - Optional Chrome extension: `integrations/chrome-extension/Maturing/`. Its

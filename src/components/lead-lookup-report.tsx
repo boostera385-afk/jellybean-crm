@@ -93,9 +93,9 @@ export function LeadLookupReportSection({
               caption={`of ${forwardedTotal.toLocaleString()} forwarded`}
             />
             <Tile
-              label="From the People Book"
-              value={shareText(report.fromBook, report.lookups.total)}
-              caption="Repeat posters answered from an earlier search, at no cost"
+              label="Answered at no cost"
+              value={shareText(report.fromBook + report.fromDirectory, report.lookups.total)}
+              caption={`${report.fromBook} repeat searches, ${report.fromDirectory} from saved people`}
             />
           </div>
 
