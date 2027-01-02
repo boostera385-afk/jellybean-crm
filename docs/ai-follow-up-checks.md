@@ -85,6 +85,8 @@ Source: https://developers.openai.com/api/docs/deprecations (read 2 January 2027
 
 ### Request settings that must change too
 
+Quo status does this by itself when the secret is set. For the other features:
+
 - Set `reasoning_effort` yourself. Luna reasons at `medium` by default, and reasoning counts towards the answer limit, so a small limit can cut the answer off. Start with `none`; try `low` if quality drops.
 - Use `max_completion_tokens` instead of `max_tokens`, and check that `temperature` is accepted.
 - Compare old and new answers on the same real past cases before the switch. This is only possible while the old models still answer. Luna's quality on our data is not tested yet. If it is worse, try `gpt-5.6-luna`.
@@ -95,9 +97,13 @@ From 2 January 2027 the OpenAI organization shares inputs and outputs with OpenA
 
 ### What to change here
 
-- **By 12 January:** Quo status, `AI_STATUS_MODEL` (`gpt-4.1-mini`) and `AI_FOLLOW_UP_MODEL` (`gpt-4.1`) in `supabase/functions/_shared/quo-ai-status.ts`. Without this, Quo status stops on 14 January.
+- **By 12 January:** Quo status (`gpt-4.1-mini` and `gpt-4.1`). The code is ready; set one Edge Function secret, no deploy needed. Without this, Quo status stops on 14 January.
+  - Switch: `supabase secrets set AI_STATUS_MODEL=gpt-6-luna --project-ref fjscqsatzsmfivpczaud`
+  - Go back (only works until 14 January): `supabase secrets unset AI_STATUS_MODEL --project-ref fjscqsatzsmfivpczaud`
+  - After the switch each lead is read once more when it is next checked, because the model changed.
+  - The next day, check `public.ai_usage_daily` for `quo_status`: the model is `gpt-6-luna` and calls do not fail. Read a few new statuses against their chats.
 - **Before 1 April:** Raw Leads (`src/lib/raw-leads-ai.functions.ts`), draft writing (`_shared/cs-composer.ts`) and the mature bot (`_shared/ai-mature-bot.ts`). Until then `gpt-5.4-nano` is on the free list.
-- **Keep:** the draft review on `gpt-5.4-mini`, also on the free list. Raise its answer limit: 10 of 336 reviews (31 December to 2 January) reached 2,000 tokens, so they were paid for and not used.
+- **Keep:** the draft review on `gpt-5.4-mini`, also on the free list. Its answer limit is now 4,000 tokens: at 2,000, 10 of 336 reviews (31 December to 2 January) were cut off, paid for and not used.
 
 ## Keep as it is
 

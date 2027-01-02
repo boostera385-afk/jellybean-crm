@@ -15,6 +15,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **OpenAI models: ready for the 14 January shutdown.** Quo status can move to a new model with one
+  setting (`AI_STATUS_MODEL`), without a deploy. Until it is set, nothing changes. Draft reviews get
+  a larger answer limit, so long ones are no longer cut off and lost. See
+  `docs/ai-follow-up-checks.md`.
 - **AI mature test: bot vs team.** An admin starts it in Settings. New Yes leads then go in
   turn to the bot and the team, and Reports shows time, matches, wrong people, cost and CS
   results side by side. It runs until an admin stops it. Apply `ai_mature_test` first.

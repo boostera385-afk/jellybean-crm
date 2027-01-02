@@ -41,6 +41,59 @@ const outgoing = (change: Partial<QuoMessage> = {}) =>
 const page = (data: QuoMessage[], nextPageToken: string | null = null) =>
   new Response(JSON.stringify({ data, nextPageToken, totalItems: 0 }));
 
+describe("AI_STATUS_MODEL setting", () => {
+  it("replaces both models and their request settings without a deploy", async () => {
+    const answers = [
+      { status: "need_follow_up", confidence: 0.9, evidenceIds: ["AC1"] },
+      { position: "deferred" },
+    ];
+    const run = async () => {
+      let call = 0;
+      const fetcher = vi.fn(async (_url: unknown, _init?: RequestInit) =>
+        Response.json({
+          choices: [
+            { finish_reason: "stop", message: { content: JSON.stringify(answers[call++]) } },
+          ],
+        }),
+      );
+      const result = await classifyQuoHistory({
+        messages: [outgoing(), message({ text: "let me think about it" })],
+        assignedAt: assigned,
+        service: "Handyman",
+        apiKey: "test",
+        fetcher: fetcher as unknown as typeof fetch,
+        now: Date.parse("2026-10-20T12:00:00Z"),
+      });
+      return {
+        result,
+        bodies: fetcher.mock.calls.map(([, init]) => JSON.parse(String(init?.body))),
+      };
+    };
+    const before = await run();
+    expect(before.bodies).toMatchObject([
+      { model: "gpt-4.1-mini-2025-04-14", temperature: 0, max_tokens: 500 },
+      { model: "gpt-4.1-2025-04-14", temperature: 0, max_tokens: 50 },
+    ]);
+    vi.stubGlobal("Deno", {
+      env: { get: (key: string) => (key === "AI_STATUS_MODEL" ? "gpt-6-luna" : undefined) },
+    });
+    try {
+      const after = await run();
+      expect(after.bodies).toMatchObject([
+        { model: "gpt-6-luna", reasoning_effort: "none", max_completion_tokens: 500 },
+        { model: "gpt-6-luna", reasoning_effort: "none", max_completion_tokens: 200 },
+      ]);
+      for (const body of after.bodies) {
+        expect(body).not.toHaveProperty("max_tokens");
+        expect(body).not.toHaveProperty("temperature");
+      }
+      expect(after.result).toMatchObject({ model: "gpt-6-luna", status: "need_follow_up" });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
 describe("automatic Quo inbox discovery", () => {
   it("limits backend credentials to read-only configuration probes", () => {
     expect(isQuoConfigurationProbe("backend-secret", "backend-secret", "configuration")).toBe(true);

@@ -5,6 +5,24 @@ export const NO_REPLY_MS = 6 * 60 * 60 * 1000;
 export const AI_STATUS_MODEL = "gpt-4.1-mini-2025-04-14";
 /** The larger model, used only for the narrow Need Follow Up double-check. */
 export const AI_FOLLOW_UP_MODEL = "gpt-4.1-2025-04-14";
+
+type DenoEnv = { Deno?: { env: { get(key: string): string | undefined } } };
+/**
+ * The Edge Function secret AI_STATUS_MODEL replaces both models above without a
+ * deploy; unset, they stay. Both stop on 14 January 2027: see
+ * docs/ai-follow-up-checks.md. Read on every call, so no restart is needed.
+ */
+const modelOverride = () => (globalThis as DenoEnv).Deno?.env.get("AI_STATUS_MODEL")?.trim();
+export const aiStatusModel = () => modelOverride() || AI_STATUS_MODEL;
+/**
+ * Newer models reason by default and count that against the answer limit, so a
+ * short answer could be cut off: reasoning is off and the limit is at least 200.
+ */
+function modelSettings(model: string, maxTokens: number) {
+  return model.startsWith("gpt-4")
+    ? { model, temperature: 0, max_tokens: maxTokens }
+    : { model, reasoning_effort: "none", max_completion_tokens: Math.max(200, maxTokens) };
+}
 export const INTENT_STATUSES = [
   "wrong_number",
   "wrong_lead",
@@ -53,7 +71,7 @@ export const emptyResult = (state: AiResult["state"], reasonCode: string): AiRes
   evidenceIds: [],
   messageCount: 0,
   historyHash: null,
-  model: AI_STATUS_MODEL,
+  model: aiStatusModel(),
   policyVersion: AI_STATUS_VERSION,
 });
 
@@ -604,7 +622,7 @@ export async function classifyQuoHistory(options: {
   // no clock, so the same chat gets the same answer, and asking again only
   // repeated the OpenAI call each time the lead was rechecked.
   const samePolicy =
-    previous?.policyVersion === AI_STATUS_VERSION && previous.model === AI_STATUS_MODEL;
+    previous?.policyVersion === AI_STATUS_VERSION && previous.model === aiStatusModel();
   const sameRead = samePolicy && previous?.historyHash === historyHash;
   // Nothing new from the customer since the model last read this lead: only our
   // own messages (or their delivery status) changed. Reuse its answer instead
@@ -628,10 +646,8 @@ export async function classifyQuoHistory(options: {
     signal: options.signal,
     headers: { Authorization: `Bearer ${options.apiKey}`, "Content-Type": "application/json" },
     body: JSON.stringify({
-      model: AI_STATUS_MODEL,
+      ...modelSettings(aiStatusModel(), 500),
       store: false,
-      temperature: 0,
-      max_tokens: 500,
       response_format: {
         type: "json_schema",
         json_schema: {
@@ -756,10 +772,8 @@ async function confirmFollowUp(
         signal: options.signal,
         headers: { Authorization: `Bearer ${options.apiKey}`, "Content-Type": "application/json" },
         body: JSON.stringify({
-          model: AI_FOLLOW_UP_MODEL,
+          ...modelSettings(modelOverride() || AI_FOLLOW_UP_MODEL, 50),
           store: false,
-          temperature: 0,
-          max_tokens: 50,
           response_format: {
             type: "json_schema",
             json_schema: {

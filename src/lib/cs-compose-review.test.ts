@@ -61,6 +61,18 @@ const garage: ComposerInput = {
 };
 
 describe("review step", () => {
+  it("has a larger answer limit than the drafting calls, so it is not cut off", async () => {
+    const { fn } = fetcher("a garage door repair service", "none", "fail");
+    const limits: Record<string, number> = {};
+    const spy = (async (url: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body));
+      limits[body.response_format.json_schema.name] = body.max_completion_tokens;
+      return fn(url, init);
+    }) as unknown as typeof fetch;
+    await composeAnswerAware(garage, { apiKey: "test", review: {}, fetcher: spy });
+    expect(limits).toMatchObject({ cs_compose_target: 2000, cs_review_reply: 4000 });
+  });
+
   it("applies a fix that stays inside the lead's and the team's words", async () => {
     const { message, result, calls } = await compose(
       garage,
