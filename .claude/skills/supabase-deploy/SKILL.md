@@ -21,15 +21,15 @@ applied or deployed.
 
 ## 1. Migrations
 
-1. `supabase migration list`: show which local migrations are not yet applied.
+1. `supabase migration list --remote`: show which local migrations are not yet applied.
    If the remote has migrations that are missing locally, **stop and report**.
    Don't run `migration repair` without approval.
-2. `supabase db push --dry-run`: show the user the exact list.
-3. If the list matches what was approved, run `supabase db push`. If it
+2. `supabase db push --dry-run --remote`: show the user the exact list.
+3. If the list matches what was approved, run `supabase db push --remote --yes`. If it
    contains anything unexpected, stop and ask.
-4. Run `supabase migration list` again to confirm.
+4. Run `supabase migration list --remote` again to confirm.
 5. If the schema changed:
-   `supabase gen types typescript --project-id fjscqsatzsmfivpczaud > src/integrations/supabase/types.ts`,
+   `supabase gen types typescript --remote=fjscqsatzsmfivpczaud --schema public > src/integrations/supabase/types.ts`,
    then `bunx tsc --noEmit`, and commit the types on the task's branch.
 
 Never: edit an applied migration, `db reset --linked`, `--include-all`, or
