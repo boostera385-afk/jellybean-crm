@@ -15,6 +15,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **AI mature test: bot vs team.** An admin starts it in Settings. New Yes leads then go in
+  turn to the bot and the team, and Reports shows time, matches, wrong people, cost and CS
+  results side by side. It runs until an admin stops it. Apply `ai_mature_test` first.
 - **People Directory: clearer numbers.** Each total says what it counts, "With a mobile" is
   now **Confirmed mobile**, numbers without a type say "Type unknown", and a person with
   the same name and number in two cities is listed once. Apply

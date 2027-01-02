@@ -211,3 +211,103 @@ export function sortedCounts(record: Record<string, number>): [string, number][]
     .filter(([, n]) => n > 0)
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
 }
+
+/** Leads wanted in each group before reading much into the test. */
+export const AI_MATURE_TEST_GOAL = 100;
+
+export type AiMatureTestGroup = {
+  leads: number;
+  answered: number;
+  /** Minutes from the AI's Yes to the lookup result: the middle lead, and 9 in 10 leads. */
+  lookupMinutes: number | null;
+  lookupMinutes90: number | null;
+  strong: number;
+  notFound: number;
+  peopleFound: number;
+  wrongPeople: number;
+  sentByBot: number;
+  /** Minutes from the AI's Yes to CS, the middle lead. */
+  sentMinutes: number | null;
+  /** Not forwarded and not closed yet. */
+  open: number;
+  costUsd: number;
+  outcomes: AiMatureOutcomes;
+};
+export type AiMatureTest = {
+  startedAt: string;
+  stoppedAt: string | null;
+  bot: AiMatureTestGroup;
+  team: AiMatureTestGroup;
+  before: AiMatureTestGroup;
+};
+
+const amount = (v: unknown): number | null => {
+  if (v === null || v === undefined || v === "") return null;
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+};
+
+function testGroup(v: unknown): AiMatureTestGroup {
+  const o = obj(v);
+  return {
+    leads: num(o.leads),
+    answered: num(o.answered),
+    lookupMinutes: amount(o.lookupMinutes),
+    lookupMinutes90: amount(o.lookupMinutes90),
+    strong: num(o.strong),
+    notFound: num(o.notFound),
+    peopleFound: num(o.peopleFound),
+    wrongPeople: num(o.wrongPeople),
+    sentByBot: num(o.sentByBot),
+    sentMinutes: amount(o.sentMinutes),
+    open: num(o.open),
+    costUsd: amount(o.costUsd) ?? 0,
+    outcomes: outcomes(o.outcomes),
+  };
+}
+
+/** The report_ai_mature_test JSON; null when no test was ever started. */
+export function parseAiMatureTest(data: unknown): AiMatureTest | null {
+  const o = obj(data);
+  const startedAt = str(o.startedAt);
+  return startedAt
+    ? {
+        startedAt,
+        stoppedAt: str(o.stoppedAt),
+        bot: testGroup(o.bot),
+        team: testGroup(o.team),
+        before: testGroup(o.before),
+      }
+    : null;
+}
+
+export function minutesText(minutes: number | null): string {
+  if (minutes === null) return "—";
+  return minutes < 90 ? `${minutes} min` : `${(minutes / 60).toFixed(1)} h`;
+}
+
+/** The comparison table: one row per question, the same for every group. */
+export const TEST_ROWS: { label: string; value: (g: AiMatureTestGroup) => string }[] = [
+  { label: "Leads", value: (g) => g.leads.toLocaleString() },
+  { label: "Lookup finished", value: (g) => rateText(g.answered, g.leads) },
+  { label: "Yes to lookup result (typical)", value: (g) => minutesText(g.lookupMinutes) },
+  { label: "9 in 10 lookups done within", value: (g) => minutesText(g.lookupMinutes90) },
+  { label: "Strong match", value: (g) => rateText(g.strong, g.answered) },
+  { label: "Wrong people", value: (g) => rateText(g.wrongPeople, g.peopleFound) },
+  { label: "Nobody found", value: (g) => rateText(g.notFound, g.answered) },
+  { label: "Forwarded to CS", value: (g) => rateText(g.outcomes.forwarded, g.leads) },
+  { label: "of these, sent by the bot", value: (g) => rateText(g.sentByBot, g.outcomes.forwarded) },
+  { label: "Yes to CS (typical)", value: (g) => minutesText(g.sentMinutes) },
+  { label: "Not worked yet", value: (g) => rateText(g.open, g.leads) },
+  { label: "CS reached", value: (g) => rateText(g.outcomes.reached, g.outcomes.forwarded) },
+  {
+    label: "Interested / converted",
+    value: (g) => rateText(g.outcomes.interested, g.outcomes.forwarded),
+  },
+  { label: "Bad number", value: (g) => rateText(g.outcomes.badNumber, g.outcomes.forwarded) },
+  {
+    label: "Apify cost per forwarded lead (estimate)",
+    value: (g) =>
+      g.outcomes.forwarded > 0 ? `$${(g.costUsd / g.outcomes.forwarded).toFixed(3)}` : "—",
+  },
+];
