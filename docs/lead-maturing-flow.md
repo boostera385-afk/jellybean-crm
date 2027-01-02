@@ -371,7 +371,9 @@ found.
    - **People Directory page** (`/app/people-directory`; admin, sub_admin and
      maturing). Search the saved people by name, city or full phone number, free of
      charge. Opening a person shows all numbers with what CS said, addresses,
-     emails and the profile link. There is no export. Searches and opened people
+     emails and the profile link. Admin and sub_admin also have
+     **Show all**, which lists everyone 25 at a time, by newest or by name, with the
+     state and mobile filters. There is no export. Searches and opened people
      are recorded in Activity, without the search text. An admin can remove a
      person; the directory then never saves them again.
    - **Wrong people.** The lookup service sometimes answers with strangers:
@@ -573,7 +575,8 @@ Ranked by expected time saved; none built yet. Smaller claim batches and a
   `supabase/migrations/20270102100000_lead_lookup_wrong_people.sql` and
   `supabase/migrations/20270102110000_people_directory.sql` (service role only,
   nightly `people-directory-cleanup` job). Page access, search and removal:
-  `supabase/migrations/20270102130000_people_directory_page.sql`. Rules:
+  `supabase/migrations/20270102130000_people_directory_page.sql`
+  (**Show all** and sorting: `20270102150000_people_directory_show_all.sql`). Rules:
   `supabase/functions/_shared/people-directory.ts`. The first fill is
   `scripts/backfill-people-directory.ts`.
 - Paste helper: `src/lib/people-match.ts`. Capture clean-up:

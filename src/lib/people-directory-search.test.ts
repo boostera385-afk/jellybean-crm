@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  canShowAllPeople,
   canUseDirectory,
   directoryFiltersSchema,
+  directoryPages,
   parseDirectorySearch,
 } from "./people-directory-search";
 
@@ -20,6 +22,23 @@ describe("canUseDirectory", () => {
     ] as const)
       expect(canUseDirectory(r)).toBe(false);
     expect(canUseDirectory(null)).toBe(false);
+  });
+});
+
+describe("Show all", () => {
+  it("is for admin and sub_admin only", () => {
+    expect(canShowAllPeople("admin")).toBe(true);
+    expect(canShowAllPeople("sub_admin")).toBe(true);
+    for (const r of ["maturing", "cs", "cs_admin", null] as const)
+      expect(canShowAllPeople(r)).toBe(false);
+  });
+
+  it("needs no text, and reaches every page", () => {
+    expect(directoryFiltersSchema.safeParse({ all: true, sort: "newest" }).success).toBe(true);
+    expect(directoryFiltersSchema.safeParse({ sort: "newest" }).success).toBe(false);
+    expect(directoryPages(3123, true)).toBe(125);
+    expect(directoryPages(3123, undefined)).toBe(20);
+    expect(directoryPages(0, true)).toBe(0);
   });
 });
 

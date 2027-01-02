@@ -15,6 +15,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **People Directory: Show all** (admin, sub*admin): lists every saved person, 25 a page,
+  sorted by newest or name, with first, last and page number buttons. \_Risk:* the whole
+  list can be browsed, so other roles are refused by the database and every page opened
+  is recorded. Apply `people_directory_show_all` first.
 - **People Directory page** (Operations menu; admin, sub*admin, maturing): totals, and a
   free search of the saved people by name, city or full number. Admins can remove a
   person for good. \_Risk:* it shows personal data, so there is no export, the tables stay

@@ -11,12 +11,15 @@ import { useAuth } from "@/hooks/use-auth";
 import { useDirectorySearch, useDirectorySummary } from "@/hooks/use-people-directory";
 import { friendlyError } from "@/lib/error-messages";
 import {
+  canShowAllPeople,
   canUseDirectory,
+  directoryPages,
   DIRECTORY_MAX_PAGES,
   DIRECTORY_PAGE_SIZE,
   DIRECTORY_ROLES,
   type DirectoryFilters,
   type DirectoryRow,
+  type DirectorySort,
   parseDirectorySearch,
 } from "@/lib/people-directory-search";
 import { formatPKT } from "@/lib/timezone";
@@ -39,7 +42,10 @@ function PeopleDirectoryPage() {
       <PageBody>
         <RoleGate allow={DIRECTORY_ROLES} current={auth.primaryRole}>
           {canUseDirectory(auth.primaryRole) && (
-            <DirectoryWorkspace canRemove={auth.primaryRole === "admin"} />
+            <DirectoryWorkspace
+              canRemove={auth.primaryRole === "admin"}
+              canShowAll={canShowAllPeople(auth.primaryRole)}
+            />
           )}
         </RoleGate>
       </PageBody>
@@ -58,11 +64,73 @@ function Tile({ label, value }: { label: string; value: number | undefined }) {
   );
 }
 
-function DirectoryWorkspace({ canRemove }: { canRemove: boolean }) {
+function Pager({
+  page,
+  pages,
+  busy,
+  onPage,
+}: {
+  page: number;
+  pages: number;
+  busy: boolean;
+  onPage: (page: number) => void;
+}) {
+  const step = (label: string, to: number, disabled: boolean) => (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      disabled={disabled || busy}
+      onClick={() => onPage(to)}
+    >
+      {label}
+    </Button>
+  );
+  function go(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const typed = Number(new FormData(event.currentTarget).get("page"));
+    if (Number.isInteger(typed) && typed >= 1 && typed <= pages) onPage(typed);
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {step("First", 1, page <= 1)}
+      {step("Previous", page - 1, page <= 1)}
+      <form onSubmit={go} className="flex items-center gap-1.5">
+        Page
+        <Input
+          key={page}
+          name="page"
+          type="number"
+          min={1}
+          max={pages}
+          required
+          defaultValue={page}
+          aria-label={`Page number, 1 to ${pages}`}
+          className="h-8 w-20 text-xs"
+        />
+        of {pages.toLocaleString()}
+        <Button type="submit" variant="outline" size="sm" disabled={busy}>
+          Go
+        </Button>
+      </form>
+      {step("Next", page + 1, page >= pages)}
+      {step("Last", pages, page >= pages)}
+    </div>
+  );
+}
+
+function DirectoryWorkspace({
+  canRemove,
+  canShowAll,
+}: {
+  canRemove: boolean;
+  canShowAll: boolean;
+}) {
   const summary = useDirectorySummary();
   const [text, setText] = useState("");
   const [state, setState] = useState("");
   const [mobile, setMobile] = useState(false);
+  const [sort, setSort] = useState<DirectorySort>("newest");
   const [problem, setProblem] = useState<string | null>(null);
   const [filters, setFilters] = useState<DirectoryFilters | null>(null);
   const [page, setPage] = useState(1);
@@ -71,18 +139,32 @@ function DirectoryWorkspace({ canRemove }: { canRemove: boolean }) {
 
   const s = summary.data;
   const total = results.data?.total ?? 0;
-  const pages = Math.min(Math.ceil(total / DIRECTORY_PAGE_SIZE), DIRECTORY_MAX_PAGES);
+  const pages = directoryPages(total, filters?.all);
+
+  function run(next: DirectoryFilters) {
+    setProblem(null);
+    setPage(1);
+    setFilters(next);
+  }
+
+  function showAll(next: { state?: string; mobile?: boolean } = {}) {
+    const inState = next.state ?? state;
+    run({
+      all: true,
+      sort,
+      ...(inState ? { state: inState } : {}),
+      ...((next.mobile ?? mobile) ? { mobile: true } : {}),
+    });
+  }
 
   function submit(event: React.FormEvent) {
     event.preventDefault();
     const parsed = parseDirectorySearch(text, { state, mobile });
     if (typeof parsed === "string") {
-      setProblem(parsed);
+      setProblem(canShowAll ? `${parsed} Or press Show all to see everyone.` : parsed);
       return;
     }
-    setProblem(null);
-    setPage(1);
-    setFilters(parsed);
+    run({ ...parsed, sort });
   }
 
   return (
@@ -115,7 +197,10 @@ function DirectoryWorkspace({ canRemove }: { canRemove: boolean }) {
           />
           <select
             value={state}
-            onChange={(e) => setState(e.target.value)}
+            onChange={(e) => {
+              setState(e.target.value);
+              if (filters?.all) showAll({ state: e.target.value });
+            }}
             aria-label="State"
             className="h-9 rounded-md border border-input bg-background px-2 text-sm"
           >
@@ -127,9 +212,28 @@ function DirectoryWorkspace({ canRemove }: { canRemove: boolean }) {
             ))}
           </select>
           <label className="flex items-center gap-2 text-sm">
-            <Checkbox checked={mobile} onCheckedChange={(v) => setMobile(v === true)} />
+            <Checkbox
+              checked={mobile}
+              onCheckedChange={(v) => {
+                setMobile(v === true);
+                if (filters?.all) showAll({ mobile: v === true });
+              }}
+            />
             Has mobile
           </label>
+          <select
+            value={sort}
+            onChange={(e) => {
+              const next: DirectorySort = e.target.value === "name" ? "name" : "newest";
+              setSort(next);
+              if (filters) run({ ...filters, sort: next });
+            }}
+            aria-label="Sort by"
+            className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+          >
+            <option value="newest">Newest first</option>
+            <option value="name">Name A–Z</option>
+          </select>
           <Button type="submit" disabled={results.isFetching}>
             {results.isFetching ? (
               <Loader2 className="mr-1.5 h-4 w-4 animate-spin" aria-hidden />
@@ -138,6 +242,19 @@ function DirectoryWorkspace({ canRemove }: { canRemove: boolean }) {
             )}
             Search
           </Button>
+          {canShowAll && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={results.isFetching}
+              onClick={() => {
+                setText("");
+                showAll();
+              }}
+            >
+              Show all
+            </Button>
+          )}
         </div>
         <p id="directory-help" className="text-xs text-muted-foreground">
           Examples: Ann Smith · Ann Smith, Dallas, TX · Dallas, TX · (512) 555-0100. Searches are
@@ -160,7 +277,9 @@ function DirectoryWorkspace({ canRemove }: { canRemove: boolean }) {
         </div>
       ) : total === 0 ? (
         <div className="crm-surface-card p-10 text-center text-sm text-muted-foreground">
-          No saved person matches. Check the spelling, or use Look up on the lead.
+          {filters.all
+            ? "No saved person matches these filters."
+            : "No saved person matches. Check the spelling, or use Look up on the lead."}
         </div>
       ) : (
         <div className="crm-surface-card overflow-x-auto">
@@ -216,29 +335,12 @@ function DirectoryWorkspace({ canRemove }: { canRemove: boolean }) {
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-3 py-2 text-xs text-muted-foreground">
             <span>
               {total.toLocaleString()} {total === 1 ? "person" : "people"}
-              {total > DIRECTORY_MAX_PAGES * DIRECTORY_PAGE_SIZE &&
+              {!filters.all &&
+                total > DIRECTORY_MAX_PAGES * DIRECTORY_PAGE_SIZE &&
                 ` · showing the first ${DIRECTORY_MAX_PAGES * DIRECTORY_PAGE_SIZE}, add a city or state`}
             </span>
             {pages > 1 && (
-              <span className="flex items-center gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={page <= 1 || results.isFetching}
-                  onClick={() => setPage(page - 1)}
-                >
-                  Previous
-                </Button>
-                Page {page} of {pages}
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={page >= pages || results.isFetching}
-                  onClick={() => setPage(page + 1)}
-                >
-                  Next
-                </Button>
-              </span>
+              <Pager page={page} pages={pages} busy={results.isFetching} onPage={setPage} />
             )}
           </div>
         </div>

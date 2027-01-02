@@ -5,7 +5,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import {
-  DIRECTORY_MAX_PAGES,
+  DIRECTORY_MAX_PAGES_ALL,
   directoryFiltersSchema,
   directoryKeySchema,
   directoryPageSchema,
@@ -26,7 +26,7 @@ export const searchDirectory = createServerFn({ method: "POST" })
   .inputValidator(
     z.object({
       filters: directoryFiltersSchema,
-      page: z.number().int().min(1).max(DIRECTORY_MAX_PAGES),
+      page: z.number().int().min(1).max(DIRECTORY_MAX_PAGES_ALL),
     }),
   )
   .handler(async ({ data, context }) => {
