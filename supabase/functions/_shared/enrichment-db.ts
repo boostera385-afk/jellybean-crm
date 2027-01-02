@@ -10,6 +10,7 @@ import {
   type LeadResult,
   nextAttemptAt,
 } from "./lead-enrichment.ts";
+import type { DirectoryWrite } from "./people-directory.ts";
 import type { NumberVerdict, SmartColumns, SmartStore } from "./smart-pick-run.ts";
 import type { LineCheck } from "./veriphone.ts";
 
@@ -49,7 +50,7 @@ export async function withLeadFields(
 export function resultColumns(
   r: LeadResult,
   key: string | undefined,
-  source: "apify" | "people_book",
+  source: "apify" | "people_book" | "people_directory",
   now: string,
 ) {
   return {
@@ -156,11 +157,21 @@ export function smartStore(db: SupabaseClient): SmartStore {
         .update({ ...smart, smart_checked_at: new Date().toISOString() })
         .eq("raw_lead_cache_id", leadId)
         .eq("status", "completed");
-      q = runId ? q.eq("apify_run_id", runId) : q.eq("source", "people_book");
+      q = runId ? q.eq("apify_run_id", runId) : q.neq("source", "apify");
       const { error } = await q;
       if (error) throw error;
     },
   };
+}
+
+/** Saves the people found; a person found again is refreshed. */
+export async function saveDirectory(db: SupabaseClient, entries: DirectoryWrite[]) {
+  const now = new Date().toISOString();
+  const { error } = await db.from("people_directory").upsert(
+    entries.map((e) => ({ ...e, found_at: now, last_used_at: now })),
+    { onConflict: "name_key,place_key,person_key" },
+  );
+  if (error) throw error;
 }
 
 /** Saves searches in the People Book (the RPC keeps hits and created_at). */

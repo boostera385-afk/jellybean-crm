@@ -18,6 +18,7 @@
 // (src/lib/people-match.ts), so the app ranks them with rankPeople.
 
 import { isBusinessName, isInitialOnlyName, lookupLocation, lookupName } from "./people-lookup.ts";
+import { onlyStrangers } from "./people-match.ts";
 import { usPhoneProblem } from "./phone-validity.ts";
 
 export const APIFY_API = "https://api.apify.com/v2";
@@ -98,6 +99,8 @@ export type Candidate = {
   phones: EnrichedPhone[];
   emails: string[];
   addresses: string[];
+  /** The person's TruePeopleSearch profile page, to check a match by eye. */
+  url?: string;
 };
 export type LeadResult = {
   leadId: string;
@@ -424,6 +427,22 @@ function place(city: unknown, state: unknown): string | null {
   return c && s && /^[A-Za-z]{2}$/.test(s) ? `${c}, ${s.toUpperCase()}` : null;
 }
 
+const PROFILE_PATH = /^\/find\/person\/[A-Za-z0-9]{1,80}$/;
+
+/** A TruePeopleSearch profile link as { url }, or {} for anything else. */
+export function profileLink(value: unknown): { url?: string } {
+  if (typeof value !== "string") return {};
+  try {
+    const u = new URL(value);
+    const known = /^(www\.)?truepeoplesearch\.com$/.test(u.hostname);
+    return u.protocol === "https:" && known && PROFILE_PATH.test(u.pathname)
+      ? { url: `https://www.truepeoplesearch.com${u.pathname}` }
+      : {};
+  } catch {
+    return {};
+  }
+}
+
 /** A person from our own Actor's output, or null when it has no name. */
 export function customCandidate(raw: unknown): Candidate | null {
   if (!raw || typeof raw !== "object") return null;
@@ -437,6 +456,7 @@ export function customCandidate(raw: unknown): Candidate | null {
     phones: phones(list(p.phones)),
     emails: emails(list(p.emails)),
     addresses: uniqueText(list(p.addresses)),
+    ...profileLink(p.url),
   };
 }
 
@@ -474,6 +494,7 @@ export function storeCandidate(raw: unknown): Candidate | null {
       p.address ?? addressText(p.currentAddress),
       ...previous.map(addressText),
     ]),
+    ...profileLink(p.url),
   };
 }
 
@@ -720,6 +741,14 @@ export function bookEntryUsable(
   return age < days * 24 * 60 * 60 * 1000;
 }
 
+/** True when a saved search holds only strangers (saved before such answers were left out). */
+export function bookEntryStrangers(entry: Pick<BookEntry, "search_key" | "people">): boolean {
+  const people = list(entry.people)
+    .map(customCandidate)
+    .filter((c): c is Candidate => !!c);
+  return onlyStrangers(people, entry.search_key.split(",")[0]);
+}
+
 /** A lead's result from a book entry; the people are cleaned again as on the way in. */
 export function bookResult(leadId: string, entry: Pick<BookEntry, "people" | "people_count">) {
   const people = list(entry.people)
@@ -730,7 +759,10 @@ export function bookResult(leadId: string, entry: Pick<BookEntry, "people" | "pe
     : failedOrEmpty(leadId, "not_found", null);
 }
 
-/** Book writes for the searched leads of a run: found and "nobody found", never failed or phoneless. */
+/**
+ * Book writes for the searched leads of a run: found and "nobody found", never
+ * failed, phoneless or only strangers.
+ */
 export function bookWrites(
   results: LeadResult[],
   keyByLead: ReadonlyMap<string, string>,
@@ -740,7 +772,7 @@ export function bookWrites(
   for (const r of results) {
     const key = keyByLead.get(r.leadId);
     if (!key || (r.status !== "completed" && r.status !== "not_found")) continue;
-    if (isPhoneless(r)) continue;
+    if (isPhoneless(r) || onlyStrangers(r.candidates, key.split(",")[0])) continue;
     out.set(key, {
       search_key: key,
       people: r.candidates,

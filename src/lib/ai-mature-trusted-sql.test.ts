@@ -828,3 +828,44 @@ describe("Apify credit stop (lead_lookup_credit_stop)", () => {
     });
   });
 });
+
+describe("saved people (people_directory)", () => {
+  beforeEach(async () => {
+    await exec(migration("ai_mature_daily_limit"));
+    await exec(migration("ai_mature_reserve_at_once"));
+    await exec(
+      `ALTER TABLE public.lead_enrichments ADD COLUMN source text NOT NULL DEFAULT 'apify'`,
+    );
+    const sql = migration("people_directory");
+    await exec(sqlFunction(sql, "public.ai_mature_candidates"));
+    await exec(sqlFunction(sql, "private.tg_ai_mature_return_now"));
+  });
+  const P = "5124420101";
+
+  it("keeps a saved person's lead from the bot, unless CS confirmed the number", async () => {
+    await addLead(1, { match: "Strong", best: P });
+    await addLead(2, { match: "Strong", best: P });
+    await exec(`UPDATE public.lead_enrichments SET source = 'people_directory'
+      WHERE raw_lead_cache_id = '${raw(2)}'`);
+    expect((await candidates()).map((c) => c.id)).toEqual([raw(1)]);
+    await history(P, "already_got_someone");
+    expect((await candidates()).map((c) => c.id)).toEqual([raw(1), raw(2)]);
+  });
+
+  it("gives a reserved lead to the team at once", async () => {
+    for (const n of [1, 2]) {
+      await addLead(n, { status: "pending" });
+      await exec(`UPDATE public.raw_lead_cache SET assigned_to = '${BOT}' WHERE id = '${raw(n)}'`);
+    }
+    const finish = (n: number, source: string) =>
+      exec(`UPDATE public.lead_enrichments SET status = 'completed', source = '${source}',
+        best_match = 'Strong', best_phone = '${P}', smart_checked_at = now()
+        WHERE raw_lead_cache_id = '${raw(n)}'`);
+    await finish(1, "apify");
+    await finish(2, "people_directory");
+    const { rows } = await db.query(
+      `SELECT raw_lead_cache_id AS id, reason FROM public.ai_mature_decisions`,
+    );
+    expect(rows).toEqual([{ id: raw(2), reason: "saved_person" }]);
+  });
+});

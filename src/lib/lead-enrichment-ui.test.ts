@@ -5,6 +5,7 @@ import {
   checkErrorText,
   enrichmentBadge,
   notFoundWarning,
+  foundOnlyStrangers,
   lookupHealthWarnings,
   parseLookupHealth,
   peopleFoundText,
@@ -442,5 +443,29 @@ describe("report by match strength", () => {
       { label: "Possible", total: 24, good: 3, bad: 3 },
       { label: "Weak", total: 6, good: 0, bad: 1 },
     ]);
+  });
+});
+
+describe("wrong people", () => {
+  const strangers = { candidates: [{ name: "Carl Jones", age: null, places: [], phones: [] }] };
+
+  it("labels an answer where nobody has the lead's name", () => {
+    expect(foundOnlyStrangers(strangers, "Jane Doe")).toBe(true);
+    const row = { ...strangers, status: "completed" as const, retry_count: 0 };
+    expect(enrichmentBadge(row, { name: "Jane Doe" })?.label).toBe("Lookup: wrong people");
+    expect(enrichmentBadge(row, { name: "Carl Doe" })?.label).toBe("Lookup: weak match only");
+  });
+
+  it("warns admins above 25% of at least 20 searches", () => {
+    const warn = (found_24h: number, strangers_24h: number) =>
+      lookupHealthWarnings(parseLookupHealth({ found_24h, strangers_24h }), new Date());
+    expect(warn(100, 60)[0]).toMatch(/^60% of searches/);
+    expect(warn(100, 25)).toEqual([]);
+    expect(warn(19, 19)).toEqual([]);
+  });
+
+  it("says when the answer came from saved people", () => {
+    const row = { ...strangers, status: "completed" as const, source: "people_directory" as const };
+    expect(peopleFoundText(row)).toMatch(/^Saved people .*1 person found$/);
   });
 });

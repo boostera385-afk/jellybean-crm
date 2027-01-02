@@ -115,6 +115,36 @@ export function parsePastedPeople(text: string | null | undefined): PastedPerson
 const words = (value: string) =>
   lookupName(value).toLowerCase().replace(/[’]/g, "'").split(/\s+/).filter(Boolean);
 
+const nameParts = (word: string | undefined) =>
+  (word ?? "")
+    .split("-")
+    .map((w) => w.replace(/[^\p{L}]/gu, ""))
+    .filter(Boolean);
+
+/**
+ * True when people came back and none of them shares a first or last name with
+ * the search (similar first names and halves of a double last name count). The
+ * search site sometimes answers with complete strangers; such an answer says
+ * nothing about the lead.
+ */
+export function onlyStrangers(
+  people: readonly { name: string }[],
+  searchedName: string | null | undefined,
+): boolean {
+  const wanted = words(searchedName ?? "");
+  if (!people.length || wanted.length < 2) return false;
+  const first = nameParts(wanted[0])[0] ?? "";
+  const lasts = nameParts(wanted[wanted.length - 1]);
+  return !people.some((p) => {
+    const w = words(p.name);
+    const other = nameParts(w[0])[0] ?? "";
+    const similar =
+      first.length >= 3 && other.length >= 3 && other.slice(0, 3) === first.slice(0, 3);
+    if (first && (other === first || similar)) return true;
+    return w.length > 1 && nameParts(w[w.length - 1]).some((l) => lasts.includes(l));
+  });
+}
+
 const cityOf = (place: string) => place.split(",")[0].trim().toLowerCase();
 const stateOf = (place: string) => (place.split(",")[1] ?? place).trim().toUpperCase();
 

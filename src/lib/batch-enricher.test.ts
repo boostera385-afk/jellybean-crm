@@ -9,6 +9,7 @@ import type {
   ClaimedLead,
   LeadResult,
 } from "../../supabase/functions/_shared/lead-enrichment";
+import type { DirectoryEntry } from "../../supabase/functions/_shared/people-directory";
 import type { SmartColumns } from "../../supabase/functions/_shared/smart-pick-run";
 
 const CRON_KEY = "cron-key-123";
@@ -43,6 +44,7 @@ function setup(
     apify?: { status: number; body?: unknown } | "throw";
     auto?: boolean | "throw";
     book?: BookEntry[] | "throw";
+    directory?: DirectoryEntry[] | "throw";
     state?: { active: number; finished: number; failed: number };
     runs?: (n: number) => Response;
     usedToday?: number;
@@ -83,6 +85,11 @@ function setup(
     saveFromBook: vi.fn(async (results: LeadResult[]) => {
       fromBook.push(results);
     }),
+    directoryFind: vi.fn(async () => {
+      if (options.directory === "throw") throw new Error("db");
+      return options.directory ?? [];
+    }),
+    directoryUsed: vi.fn(async () => {}),
     smart: {
       verdicts: vi.fn(async () => new Map()),
       checks: {
@@ -388,7 +395,65 @@ describe("batch-enricher: daily limit and missed leads", () => {
   });
 });
 
+describe("batch-enricher: saved people", () => {
+  const jane: DirectoryEntry = {
+    name_key: "jane doe",
+    place_key: "austin,tx",
+    person_key: "5128675309",
+    person: (janeInBook().people as unknown[])[0],
+    found_at: daysAgo(3),
+  };
+
+  it("answers a lead with a person from another search: no Apify run, smart pick done", async () => {
+    const { store, fetch, call, smart } = setup({ directory: [jane] });
+    expect(await (await call(CRON_KEY)).json()).toMatchObject({
+      status: "answered_from_book",
+      fromBook: 0,
+      fromDirectory: 1,
+      leads: 0,
+    });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(store.saveFromBook).toHaveBeenCalledWith(
+      [expect.objectContaining({ leadId: ID1, status: "completed" })],
+      expect.any(Map),
+      "people_directory",
+    );
+    expect(store.directoryUsed).toHaveBeenCalledWith([
+      { name_key: "jane doe", place_key: "austin,tx" },
+    ]);
+    expect(smart.get(ID1)).toMatchObject({ best_match: "Strong", best_phone: "5128675309" });
+  });
+
+  it("searches when nobody fits or the saved people cannot be read", async () => {
+    for (const directory of [[], "throw"] as const) {
+      const { fetch, call } = setup({ directory: directory === "throw" ? "throw" : [] });
+      expect(await (await call(CRON_KEY)).json()).toMatchObject({
+        status: "started",
+        fromDirectory: 0,
+      });
+      expect(fetch).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("is not used for a manual Look up, nor for closed leads searched late", async () => {
+    const manual = setup({ directory: [jane] });
+    await manual.call(USER_JWT, { leadIds: [ID1] });
+    expect(manual.store.directoryFind).not.toHaveBeenCalled();
+    const late = setup({ directory: [jane], batch: [], missed: [row(ID1, { attempt: 1 })] });
+    await late.call(CRON_KEY);
+    expect(late.store.directoryFind).not.toHaveBeenCalled();
+    expect(late.fetch).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("batch-enricher: People Book", () => {
+  it("searches again when the book holds only strangers", async () => {
+    const people = [{ ...(janeInBook().people as object[])[0], name: "Carl Jones" }];
+    const { fetch, call } = setup({ book: [janeInBook({ people })] });
+    expect(await (await call(CRON_KEY)).json()).toMatchObject({ status: "started", fromBook: 0 });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it("answers a repeat search from the book: no Apify run, smart pick done", async () => {
     const { store, fetch, call, fromBook, smart } = setup({ book: [janeInBook()] });
     expect(await (await call(CRON_KEY)).json()).toMatchObject({

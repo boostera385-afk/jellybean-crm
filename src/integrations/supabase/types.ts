@@ -1792,6 +1792,36 @@ export type Database = {
         }
         Relationships: []
       }
+      people_directory: {
+        Row: {
+          found_at: string
+          last_used_at: string
+          name_key: string
+          person: NonNullable<Json>
+          person_key: string
+          place_key: string
+          source_run_id: string | null
+        }
+        Insert: {
+          found_at?: string
+          last_used_at?: string
+          name_key: string
+          person: NonNullable<Json>
+          person_key: string
+          place_key: string
+          source_run_id?: string | null
+        }
+        Update: {
+          found_at?: string
+          last_used_at?: string
+          name_key?: string
+          person?: NonNullable<Json>
+          person_key?: string
+          place_key?: string
+          source_run_id?: string | null
+        }
+        Relationships: []
+      }
       profiles: {
         Row: {
           created_at: string

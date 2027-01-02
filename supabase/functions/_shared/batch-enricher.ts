@@ -12,8 +12,10 @@
 //
 // Cron leads whose search is in the People Book (same name and place, recent)
 // are answered from it at once: no Apify run, no cost. A manual Look up always
-// searches again. The rest are searched in Apify runs started together, each with a
-// webhook back to apify-webhook. Nothing is claimed when Apify is not set up
+// searches again. Next, a person we saved from somebody else's search answers the
+// lead when they are the one Strong match (people-directory.ts). The rest are
+// searched in Apify runs started together, each with a webhook back to
+// apify-webhook. Nothing is claimed when Apify is not set up
 // or the month's limit is used. A run that cannot start because Apify is busy
 // (402, 429, 5xx, no answer) puts the leads back in the queue for 10 minutes
 // without spending a try.
@@ -30,6 +32,7 @@ import {
   actorRunInput,
   apifyRunUrl,
   batchSize,
+  bookEntryStrangers,
   type BookEntry,
   bookEntryUsable,
   bookResult,
@@ -58,6 +61,13 @@ import {
   storeMaxChargeUsd,
   storeMaxResults,
 } from "./lead-enrichment.ts";
+import {
+  type DirectoryEntry,
+  type DirectoryKey,
+  directoryKey,
+  directoryPeople,
+  directoryResult,
+} from "./people-directory.ts";
 import { sameSecret } from "./secret.ts";
 import { type SmartStore, smartPickRun } from "./smart-pick-run.ts";
 
@@ -93,8 +103,16 @@ export type EnricherStore = {
   bookFind(keys: string[]): Promise<BookEntry[]>;
   /** Counts a book answer for these keys. */
   bookUsed(keys: string[]): Promise<void>;
-  /** Writes book answers to rows still "processing" without a run. */
-  saveFromBook(results: LeadResult[], keys: ReadonlyMap<string, string>): Promise<void>;
+  /** Saved people with these names and places. */
+  directoryFind(keys: DirectoryKey[]): Promise<DirectoryEntry[]>;
+  /** Marks saved people as used, so the yearly clean-up keeps them. */
+  directoryUsed(keys: DirectoryKey[]): Promise<void>;
+  /** Writes unpaid answers to rows still "processing" without a run. */
+  saveFromBook(
+    results: LeadResult[],
+    keys: ReadonlyMap<string, string>,
+    source: "people_book" | "people_directory",
+  ): Promise<void>;
   /** For the smart pick of book answers. */
   smart: SmartStore;
 };
@@ -155,7 +173,9 @@ export function createBatchEnricherHandler(deps: EnricherDeps) {
       return new Set();
     }
     const usable = new Map(
-      entries.filter((e) => bookEntryUsable(e, now)).map((e) => [e.search_key, e]),
+      entries
+        .filter((e) => bookEntryUsable(e, now) && !bookEntryStrangers(e))
+        .map((e) => [e.search_key, e]),
     );
     const results: LeadResult[] = [];
     for (const [leadId, key] of keyByLead) {
@@ -164,7 +184,7 @@ export function createBatchEnricherHandler(deps: EnricherDeps) {
     }
     if (!results.length) return new Set();
     try {
-      await deps.store.saveFromBook(results, keyByLead);
+      await deps.store.saveFromBook(results, keyByLead, "people_book");
     } catch {
       deps.log?.({ component: "batch-enricher", peopleBook: "save_failed" });
       return new Set();
@@ -180,6 +200,57 @@ export function createBatchEnricherHandler(deps: EnricherDeps) {
       deps.log?.({ component: "batch-enricher", smartPick: "failed" });
     }
     return new Set(results.map((r) => r.leadId));
+  }
+
+  /**
+   * Answers leads with a person saved from another search, and runs their smart
+   * pick. Any failure here only means the leads are searched instead.
+   */
+  async function answerFromDirectory(
+    claimed: ClaimedLead[],
+    leads: ActorLead[],
+    keyByLead: Map<string, string>,
+  ): Promise<Set<string>> {
+    const wanted = leads.flatMap((l) => {
+      const key = directoryKey(l);
+      const row = claimed.find((c) => c.lead_id === l.leadId);
+      return key && row ? [{ key, row }] : [];
+    });
+    if (!wanted.length) return new Set();
+    try {
+      const entries = await deps.store.directoryFind(wanted.map((w) => w.key));
+      const now = deps.now();
+      const possible = wanted
+        .map((w) => ({ ...w, people: directoryPeople(w.key, entries, now) }))
+        .filter((w) => w.people.length);
+      if (!possible.length) return new Set();
+      const digits = possible.flatMap((w) =>
+        w.people.flatMap((p) => p.phones.map((ph) => ph.digits)),
+      );
+      const verdicts = await deps.store.smart.verdicts([...new Set(digits)]);
+      const blocked = new Set([...verdicts].filter(([, v]) => v === "blocked").map(([d]) => d));
+      const answered = possible.flatMap((w) => {
+        const result = directoryResult(w.row, w.people, blocked);
+        return result ? [{ key: w.key, result }] : [];
+      });
+      if (!answered.length) return new Set();
+      const results = answered.map((a) => a.result);
+      await deps.store.saveFromBook(results, keyByLead, "people_directory");
+      try {
+        await deps.store.directoryUsed(answered.map((a) => a.key));
+      } catch {
+        // Only the clean-up date.
+      }
+      try {
+        await smartPickRun({ ...deps, store: deps.store.smart }, null, results, claimed);
+      } catch {
+        deps.log?.({ component: "batch-enricher", smartPick: "failed" });
+      }
+      return new Set(results.map((r) => r.leadId));
+    } catch {
+      deps.log?.({ component: "batch-enricher", peopleDirectory: "failed" });
+      return new Set();
+    }
   }
 
   return async (req: Request): Promise<Response> => {
@@ -260,6 +331,7 @@ export function createBatchEnricherHandler(deps: EnricherDeps) {
       let running: string[] = [];
       let unknown: string[] = [];
       let slow = false;
+      let missed = false;
       const perRun = batchSize(deps.env("ENRICHMENT_BATCH_SIZE"));
       if (manualIds) {
         ({ claimed, running, unknown } = await deps.store.claimByIds(manualIds, staleBefore(now)));
@@ -274,6 +346,7 @@ export function createBatchEnricherHandler(deps: EnricherDeps) {
         claimed = free > 0 ? await deps.store.claimBatch(size, runLimit) : [];
         if (!claimed.length && free > 0 && !slow && !refused) {
           claimed = await deps.store.claimMissed(size, runLimit);
+          missed = true;
         }
       }
 
@@ -284,16 +357,21 @@ export function createBatchEnricherHandler(deps: EnricherDeps) {
       // The cron answers repeat searches from the People Book; Look up searches again.
       const fromBook =
         !manualIds && built.leads.length ? await answerFromBook(claimed, keyByLead) : new Set();
-      const leads = built.leads.filter((l) => !fromBook.has(l.leadId));
+      const open = built.leads.filter((l) => !fromBook.has(l.leadId));
+      // Not for closed leads searched late: those go to the bot, which would send them.
+      const fromDirectory =
+        !manualIds && !missed ? await answerFromDirectory(claimed, open, keyByLead) : new Set();
+      const leads = open.filter((l) => !fromDirectory.has(l.leadId));
       const summary = {
         skipped: built.skipped.length,
         fromBook: fromBook.size,
+        fromDirectory: fromDirectory.size,
         running,
         unknown,
       };
       if (!leads.length) {
         return json({
-          status: fromBook.size ? "answered_from_book" : "nothing_to_do",
+          status: fromBook.size || fromDirectory.size ? "answered_from_book" : "nothing_to_do",
           leads: 0,
           ...summary,
         });

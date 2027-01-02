@@ -181,6 +181,7 @@ export const LEFT_REASON_LABEL: Record<string, string> = {
   weak_match: "Weak match",
   possible_match: "Possible match",
   no_mobile: "Strong, no mobile number",
+  saved_person: "Strong, from saved people: check first",
   no_active_number: "Strong, no active number",
   not_active: "Number not active",
   not_wireless: "Strong, but not a wireless number",

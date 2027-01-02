@@ -3,7 +3,13 @@
 // its candidates use the paste helper's person shape, so they are ranked with
 // the same rankPeople.
 
-import { rankPeople, type MatchLabel, type PastedPerson, type RankedPerson } from "./people-match";
+import {
+  onlyStrangers,
+  rankPeople,
+  type MatchLabel,
+  type PastedPerson,
+  type RankedPerson,
+} from "./people-match";
 import { smartPick, type PickPhone, type PickStatus } from "./lookup-pick";
 import {
   ACTIVE_CHECK_FAILURE_TEXT,
@@ -18,7 +24,12 @@ export type EnrichmentStatus =
   | "failed"
   | "skipped";
 
-export type EnrichmentCandidate = PastedPerson & { emails?: string[]; addresses?: string[] };
+export type EnrichmentCandidate = PastedPerson & {
+  emails?: string[];
+  addresses?: string[];
+  /** TruePeopleSearch profile page (lookups since January 2027). */
+  url?: string;
+};
 
 export type EnrichmentRow = {
   raw_lead_cache_id: string;
@@ -33,7 +44,7 @@ export type EnrichmentRow = {
 
 /** Where the results came from (lead_lookup_robust_people_book migration). */
 export type LookupSourceColumns = {
-  source: "apify" | "people_book";
+  source: "apify" | "people_book" | "people_directory";
   /** People TruePeopleSearch returned; 0 = nobody, null = not searched. */
   people_found: number | null;
   next_attempt_at: string | null;
@@ -88,8 +99,12 @@ export function peopleFoundText(
     | undefined,
 ): string | null {
   if (!row) return null;
-  const book = row.source === "people_book";
-  const where = book ? "People Book (an earlier search, nothing spent)" : "TruePeopleSearch";
+  const where =
+    row.source === "people_directory"
+      ? "Saved people (found in another search, nothing spent)"
+      : row.source === "people_book"
+        ? "People Book (an earlier search, nothing spent)"
+        : "TruePeopleSearch";
   if (row.status === "completed") {
     const n = Math.max(row.people_found ?? 0, candidateCount(row));
     return `${where}: ${plural(n, "person", "people")} found`;
@@ -129,6 +144,14 @@ function candidateList(value: unknown): EnrichmentCandidate[] {
 
 export function candidateCount(row: Pick<EnrichmentRow, "candidates"> | null | undefined) {
   return candidateList(row?.candidates).length;
+}
+
+/** The search returned only people with another first and last name. */
+export function foundOnlyStrangers(
+  row: Pick<EnrichmentRow, "candidates"> | null | undefined,
+  name: string | null | undefined,
+): boolean {
+  return onlyStrangers(candidateList(row?.candidates), name);
 }
 
 type LeadFields = {
@@ -185,6 +208,9 @@ export function enrichmentBadge(
       const best = row.smart_checked_at ? (row.best_match ?? null) : bestMatchLabel(row, lead);
       if (best === "Strong") return { label: "Lookup: strong match", tone: "success" };
       if (best === "Possible") return { label: "Lookup: possible match", tone: "warning" };
+      if (foundOnlyStrangers(row, lead.name)) {
+        return { label: "Lookup: wrong people", tone: "warning" };
+      }
       return { label: "Lookup: weak match only", tone: "muted" };
     }
     case "not_found":
@@ -237,11 +263,9 @@ export function rankedCandidates(
   row: Pick<EnrichmentRow, "candidates"> | null | undefined,
   lead: LeadFields,
   limit = 5,
-): (RankedPerson & { emails?: string[]; addresses?: string[] })[] {
-  return rankPeople(candidateList(row?.candidates), lead).slice(0, limit) as (RankedPerson & {
-    emails?: string[];
-    addresses?: string[];
-  })[];
+): (RankedPerson & Pick<EnrichmentCandidate, "emails" | "addresses" | "url">)[] {
+  return rankPeople(candidateList(row?.candidates), lead).slice(0, limit) as (RankedPerson &
+    Pick<EnrichmentCandidate, "emails" | "addresses" | "url">)[];
 }
 
 /**
@@ -429,6 +453,8 @@ export type LeadLookupReport = {
   lookups: { total: number; found: number; noMatch: number; failed: number; waiting: number };
   /** Lookups answered from the People Book (no new search). */
   fromBook: number;
+  /** Lookups answered with a person saved from another search. */
+  fromDirectory: number;
   forwarded: { autoLookup: number; other: number };
   outcomes: { autoLookup: Record<string, number>; other: Record<string, number> };
   /** CS outcomes of looked-up numbers by match strength (Strong, Possible, Weak, Unknown). */
@@ -465,6 +491,7 @@ export function parseLeadLookupReport(raw: unknown): LeadLookupReport {
       waiting: (lookups.pending ?? 0) + (lookups.processing ?? 0),
     },
     fromBook: num(r.from_book),
+    fromDirectory: num(r.from_directory),
     forwarded: { autoLookup: forwarded.auto_lookup ?? 0, other: forwarded.other ?? 0 },
     outcomes: { autoLookup: counts(outcomes.auto_lookup), other: counts(outcomes.other) },
     byStrength: Object.fromEntries(
@@ -534,6 +561,9 @@ export type LookupHealth = {
   /** Searches that found people, and those without a single phone. */
   foundLastHour: number;
   noPhoneLastHour: number;
+  /** Searches that found people in 24 hours, and those with only strangers. */
+  found24h: number;
+  strangers24h: number;
   /** Since when Apify refuses our account; null when all is well. */
   refusedAt: string | null;
   activeRuns: number;
@@ -541,6 +571,7 @@ export type LookupHealth = {
   oldestWaitingAt: string | null;
   lastResultAt: string | null;
   fromBook24h: number;
+  fromDirectory24h: number;
   activeChecks24h: number;
   checkErrors24h: Record<string, number>;
   autoEnabled: boolean;
@@ -557,12 +588,15 @@ export function parseLookupHealth(raw: unknown): LookupHealth {
     failedLastHour: num(r.failed_last_hour),
     foundLastHour: num(r.found_last_hour),
     noPhoneLastHour: num(r.no_phone_last_hour),
+    found24h: num(r.found_24h),
+    strangers24h: num(r.strangers_24h),
     refusedAt: isoOrNull(r.refused_at),
     activeRuns: num(r.active_runs),
     waiting: num(r.waiting),
     oldestWaitingAt: isoOrNull(r.oldest_waiting_at),
     lastResultAt: isoOrNull(r.last_result_at),
     fromBook24h: num(r.from_book_24h),
+    fromDirectory24h: num(r.from_directory_24h),
     activeChecks24h: num(r.active_checks_24h),
     checkErrors24h: counts(r.check_errors_24h),
     autoEnabled: r.auto_enabled !== false,
@@ -573,6 +607,8 @@ export function parseLookupHealth(raw: unknown): LookupHealth {
 export const HEALTH_FAILURE_RATE = 0.2;
 /** Found people without any phone above this share (with 10+ found) is worth a warning. */
 export const HEALTH_NO_PHONE_RATE = 0.6;
+/** Answers with only strangers above this share (20+ found in 24 hours) are worth a warning. */
+export const HEALTH_STRANGERS_RATE = 0.25;
 /** No result for this long while leads wait means the lookup is stuck. */
 export const HEALTH_STUCK_MINUTES = 30;
 
@@ -587,6 +623,12 @@ export function lookupHealthWarnings(h: LookupHealth, now: Date): string[] {
   if (h.foundLastHour >= 10 && h.noPhoneLastHour / h.foundLastHour > HEALTH_NO_PHONE_RATE) {
     out.push(
       `${h.noPhoneLastHour} of ${h.foundLastHour} lookups in the last hour found people but no phone number. The search site may be hiding numbers.`,
+    );
+  }
+  if (h.found24h >= 20 && h.strangers24h / h.found24h > HEALTH_STRANGERS_RATE) {
+    const pct = Math.round((h.strangers24h / h.found24h) * 100);
+    out.push(
+      `${pct}% of searches in the last 24 hours returned only people with another name (${h.strangers24h} of ${h.found24h}). The lookup service is giving wrong results, and they still cost money. Consider pausing automatic lookup in Settings.`,
     );
   }
   if (h.finishedLastHour >= 5 && h.failedLastHour / h.finishedLastHour > HEALTH_FAILURE_RATE) {
