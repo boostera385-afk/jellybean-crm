@@ -116,7 +116,7 @@ export const DOC_SECTIONS: DocSection[] = [
           [
             "maturing",
             "Lead maturing operator",
-            "Raw Leads, Forwarded Leads, Manual Lead, Browser Profiles",
+            "Raw Leads, People Directory, Forwarded Leads, Manual Lead, Browser Profiles",
             "Admin modules",
             "Categorize, forward, manage drafts",
           ],

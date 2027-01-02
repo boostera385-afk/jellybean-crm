@@ -15,6 +15,12 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **People Directory page** (Operations menu; admin, sub*admin, maturing): totals, and a
+  free search of the saved people by name, city or full number. Admins can remove a
+  person for good. \_Risk:* it shows personal data, so there is no export, the tables stay
+  closed to the browser and every search is recorded. _Verify:_ sign in as CS: no menu
+  entry, and the address shows "Restricted". Apply `people_directory_page` first.
+
 - **Saved people are checked before paying for a search**: every person a lookup
   returns is saved by name and city (`people_directory`). A new lead with exactly one
   Strong match there is answered at no cost. Lead Details also links each person to

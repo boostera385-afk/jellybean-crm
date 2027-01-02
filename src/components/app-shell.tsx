@@ -1,5 +1,6 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import {
+  BookUser,
   LayoutDashboard,
   Table2,
   Map,
@@ -66,6 +67,12 @@ const LEAD_EXPLORER_ITEM: Item = {
   icon: ListTree,
 };
 
+const PEOPLE_DIRECTORY_ITEM: Item = {
+  to: "/app/people-directory",
+  label: "People Directory",
+  icon: BookUser,
+};
+
 const SERVICE_AREA_BASE_ITEM: Item = {
   to: "/app/service-area-base",
   label: "Service/Area Base",
@@ -84,6 +91,7 @@ const ADMIN: Item[] = [
   { to: "/app/raw-leads", label: "Raw Leads", icon: Table2, shortcut: "L" },
   { to: "/app/cs-leads", label: "CS Pipeline", icon: Headphones, shortcut: "P" },
   LEAD_EXPLORER_ITEM,
+  PEOPLE_DIRECTORY_ITEM,
   { to: "/app/pending-leads", label: "Pending leads", icon: BellRing },
   { to: "/app/crisp-chat", label: "Crisp Chat", icon: MessageSquare, shortcut: "C" },
   { to: "/app/browser-profiles", label: "Browser Profiles", icon: Globe, shortcut: "B" },
@@ -104,6 +112,7 @@ const SCRAPING: Item[] = [
 
 const MATURING: Item[] = [
   { to: "/app/raw-leads", label: "Raw Leads", icon: Table2 },
+  PEOPLE_DIRECTORY_ITEM,
   { to: "/app/forwarded-leads", label: "Forwarded Leads", icon: Headphones },
   { to: "/app/submit-lead", label: "Manual Lead", icon: Send },
   { to: "/app/browser-profiles", label: "Browser Profiles", icon: Globe, shortcut: "B" },
@@ -204,6 +213,7 @@ function navigationGroupsForRole(
       paths: [
         "/app",
         "/app/raw-leads",
+        "/app/people-directory",
         "/app/forwarded-leads",
         "/app/submit-lead",
         "/app/browser-profiles",

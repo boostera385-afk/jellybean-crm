@@ -118,7 +118,7 @@ Access is enforced in **four independent layers**: route guards → render gates
 | `admin`       | Full access — every page, user management, settings, activity log                           |
 | `sub_admin`   | All of `admin` **except** CS Pipeline, Pending Leads, Crisp Chat, and the Activity log      |
 | `scraping`    | Raw Leads, Browser Profiles                                                                 |
-| `maturing`    | Raw Leads, Forwarded Leads, Manual Lead submission                                          |
+| `maturing`    | Raw Leads, People Directory, Forwarded Leads, Manual Lead submission                        |
 | `cs`          | CS Pipeline, Pending Leads, Crisp Chat                                                      |
 | `cs_admin`    | CS Pipeline, Pending Leads, Crisp Chat, Lead Assignment, User management (`cs` only)        |
 | `fb_admin`    | Facebook lead form, Forwarded Leads, FB forwarded-per-user report, Facebook user management |

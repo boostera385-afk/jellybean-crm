@@ -368,6 +368,12 @@ found.
      nothing spent)". The AI mature bot does not send these by itself, unless CS
      history confirms the number, because we may not have saved a second person
      with that name in that city.
+   - **People Directory page** (`/app/people-directory`; admin, sub_admin and
+     maturing). Search the saved people by name, city or full phone number, free of
+     charge. Opening a person shows all numbers with what CS said, addresses,
+     emails and the profile link. There is no export. Searches and opened people
+     are recorded in Activity, without the search text. An admin can remove a
+     person; the directory then never saves them again.
    - **Wrong people.** The lookup service sometimes answers with strangers:
      nobody has the lead's first or last name. The lead then shows **Lookup:
      wrong people**, and the answer is not saved or reused. Admins see a warning
@@ -566,7 +572,8 @@ Ranked by expected time saved; none built yet. Smaller claim batches and a
 - Wrong people and saved people:
   `supabase/migrations/20270102100000_lead_lookup_wrong_people.sql` and
   `supabase/migrations/20270102110000_people_directory.sql` (service role only,
-  nightly `people-directory-cleanup` job). Rules:
+  nightly `people-directory-cleanup` job). Page access, search and removal:
+  `supabase/migrations/20270102130000_people_directory_page.sql`. Rules:
   `supabase/functions/_shared/people-directory.ts`. The first fill is
   `scripts/backfill-people-directory.ts`.
 - Paste helper: `src/lib/people-match.ts`. Capture clean-up:

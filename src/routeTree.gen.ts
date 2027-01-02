@@ -28,6 +28,7 @@ import { Route as AppLeadExplorerRouteImport } from './routes/app.lead-explorer'
 import { Route as AppLogsRouteImport } from './routes/app.logs'
 import { Route as AppMapRouteImport } from './routes/app.map'
 import { Route as AppPendingLeadsRouteImport } from './routes/app.pending-leads'
+import { Route as AppPeopleDirectoryRouteImport } from './routes/app.people-directory'
 import { Route as AppRawLeadsRouteImport } from './routes/app.raw-leads'
 import { Route as AppReportsRouteImport } from './routes/app.reports'
 import { Route as AppServiceAreaBaseRouteImport } from './routes/app.service-area-base'
@@ -132,6 +133,11 @@ const AppPendingLeadsRoute = AppPendingLeadsRouteImport.update({
   path: '/pending-leads',
   getParentRoute: () => AppRoute,
 } as any)
+const AppPeopleDirectoryRoute = AppPeopleDirectoryRouteImport.update({
+  id: '/people-directory',
+  path: '/people-directory',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppRawLeadsRoute = AppRawLeadsRouteImport.update({
   id: '/raw-leads',
   path: '/raw-leads',
@@ -193,6 +199,7 @@ export interface FileRoutesByFullPath {
   '/app/logs': typeof AppLogsRoute
   '/app/map': typeof AppMapRoute
   '/app/pending-leads': typeof AppPendingLeadsRoute
+  '/app/people-directory': typeof AppPeopleDirectoryRoute
   '/app/raw-leads': typeof AppRawLeadsRoute
   '/app/reports': typeof AppReportsRoute
   '/app/service-area-base': typeof AppServiceAreaBaseRoute
@@ -221,6 +228,7 @@ export interface FileRoutesByTo {
   '/app/logs': typeof AppLogsRoute
   '/app/map': typeof AppMapRoute
   '/app/pending-leads': typeof AppPendingLeadsRoute
+  '/app/people-directory': typeof AppPeopleDirectoryRoute
   '/app/raw-leads': typeof AppRawLeadsRoute
   '/app/reports': typeof AppReportsRoute
   '/app/service-area-base': typeof AppServiceAreaBaseRoute
@@ -251,6 +259,7 @@ export interface FileRoutesById {
   '/app/logs': typeof AppLogsRoute
   '/app/map': typeof AppMapRoute
   '/app/pending-leads': typeof AppPendingLeadsRoute
+  '/app/people-directory': typeof AppPeopleDirectoryRoute
   '/app/raw-leads': typeof AppRawLeadsRoute
   '/app/reports': typeof AppReportsRoute
   '/app/service-area-base': typeof AppServiceAreaBaseRoute
@@ -282,6 +291,7 @@ export interface FileRouteTypes {
     | '/app/logs'
     | '/app/map'
     | '/app/pending-leads'
+    | '/app/people-directory'
     | '/app/raw-leads'
     | '/app/reports'
     | '/app/service-area-base'
@@ -310,6 +320,7 @@ export interface FileRouteTypes {
     | '/app/logs'
     | '/app/map'
     | '/app/pending-leads'
+    | '/app/people-directory'
     | '/app/raw-leads'
     | '/app/reports'
     | '/app/service-area-base'
@@ -339,6 +350,7 @@ export interface FileRouteTypes {
     | '/app/logs'
     | '/app/map'
     | '/app/pending-leads'
+    | '/app/people-directory'
     | '/app/raw-leads'
     | '/app/reports'
     | '/app/service-area-base'
@@ -496,6 +508,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppPendingLeadsRouteImport
       parentRoute: typeof AppRoute
     }
+    '/app/people-directory': {
+      id: '/app/people-directory'
+      path: '/people-directory'
+      fullPath: '/app/people-directory'
+      preLoaderRoute: typeof AppPeopleDirectoryRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/app/raw-leads': {
       id: '/app/raw-leads'
       path: '/raw-leads'
@@ -569,6 +588,7 @@ interface AppRouteChildren {
   AppLogsRoute: typeof AppLogsRoute
   AppMapRoute: typeof AppMapRoute
   AppPendingLeadsRoute: typeof AppPendingLeadsRoute
+  AppPeopleDirectoryRoute: typeof AppPeopleDirectoryRoute
   AppRawLeadsRoute: typeof AppRawLeadsRoute
   AppReportsRoute: typeof AppReportsRoute
   AppServiceAreaBaseRoute: typeof AppServiceAreaBaseRoute
@@ -591,6 +611,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppLogsRoute: AppLogsRoute,
   AppMapRoute: AppMapRoute,
   AppPendingLeadsRoute: AppPendingLeadsRoute,
+  AppPeopleDirectoryRoute: AppPeopleDirectoryRoute,
   AppRawLeadsRoute: AppRawLeadsRoute,
   AppReportsRoute: AppReportsRoute,
   AppServiceAreaBaseRoute: AppServiceAreaBaseRoute,

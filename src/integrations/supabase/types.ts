@@ -1822,6 +1822,24 @@ export type Database = {
         }
         Relationships: []
       }
+      people_directory_removed: {
+        Row: {
+          person_hash: string
+          removed_at: string
+          removed_by: string | null
+        }
+        Insert: {
+          person_hash: string
+          removed_at?: string
+          removed_by?: string | null
+        }
+        Update: {
+          person_hash?: string
+          removed_at?: string
+          removed_by?: string | null
+        }
+        Relationships: []
+      }
       profiles: {
         Row: {
           created_at: string
@@ -3053,6 +3071,19 @@ export type Database = {
       }
       people_book_save: { Args: { p_entries: Json }; Returns: number }
       people_book_touch: { Args: { p_keys: string[] }; Returns: number }
+      people_directory_person: {
+        Args: { p_name_key: string; p_person_key: string; p_place_key: string }
+        Returns: Json
+      }
+      people_directory_remove: {
+        Args: { p_name_key: string; p_person_key: string; p_place_key: string }
+        Returns: boolean
+      }
+      people_directory_search: {
+        Args: { p_filters: Json; p_page?: number }
+        Returns: Json
+      }
+      people_directory_summary: { Args: never; Returns: Json }
       bridge_key_valid: {
         Args: { p_key: string }
         Returns: boolean
