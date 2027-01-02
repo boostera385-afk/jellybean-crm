@@ -35,6 +35,9 @@ import {
 
 export const CS_COMPOSER_VERSION = "2026-12-31.catalogue-v3.14-kept-team-questions";
 export const CS_COMPOSER_MODEL = "gpt-5.4-nano-2026-03-17";
+/** The review's reasoning counts towards its limit: at 2000, 3% of reviews were
+ *  cut off, paid for and thrown away. */
+const REVIEW_MAX_TOKENS = 4000;
 
 export type ComposerInput = {
   customerName: string;
@@ -371,6 +374,7 @@ export async function requestJson(
   name: string,
   schema: unknown,
   effort: "low" | "medium" = "low",
+  maxTokens = 2000,
 ): Promise<unknown> {
   const fetcher = options.fetcher ?? fetch;
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -385,7 +389,7 @@ export async function requestJson(
         body: JSON.stringify({
           model: options.model ?? CS_COMPOSER_MODEL,
           reasoning_effort: effort,
-          max_completion_tokens: 2000,
+          max_completion_tokens: maxTokens,
           store: false,
           messages: [
             { role: "system", content: system },
@@ -735,6 +739,7 @@ export async function composeAnswerAware(input: ComposerInput, options: AiOption
         "cs_review_reply",
         REVIEW_SCHEMA,
         options.review.effort ?? "medium",
+        REVIEW_MAX_TOKENS,
       );
       const reviewed = applyReview(value, ctx);
       stages.review = {
