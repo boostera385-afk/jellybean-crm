@@ -4,6 +4,7 @@ import {
   canUseDirectory,
   directoryFiltersSchema,
   directoryPages,
+  directorySources,
   parseDirectorySearch,
 } from "./people-directory-search";
 
@@ -31,6 +32,17 @@ describe("Show all", () => {
     expect(canShowAllPeople("sub_admin")).toBe(true);
     for (const r of ["maturing", "cs", "cs_admin", null] as const)
       expect(canShowAllPeople(r)).toBe(false);
+  });
+
+  it("offers Marshmallow customers to the same roles only", () => {
+    expect(directorySources("sub_admin")).toContain("marshmallow");
+    expect(directorySources("maturing")).toEqual(["lookup", "jellybean"]);
+    expect(parseDirectorySearch("Ann Smith", { source: "jellybean", reached: true })).toEqual({
+      name: "Ann Smith",
+      text: "Ann Smith",
+      source: "jellybean",
+      reached: true,
+    });
   });
 
   it("needs no text, and reaches every page", () => {

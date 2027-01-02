@@ -14,13 +14,17 @@ import {
   canShowAllPeople,
   canUseDirectory,
   directoryPages,
+  directorySources,
   DIRECTORY_MAX_PAGES,
   DIRECTORY_PAGE_SIZE,
   DIRECTORY_ROLES,
   type DirectoryFilters,
+  type DirectoryOptions,
   type DirectoryRow,
   type DirectorySort,
+  type DirectorySource,
   parseDirectorySearch,
+  SOURCE_LABELS,
 } from "@/lib/people-directory-search";
 import { formatPKT } from "@/lib/timezone";
 
@@ -37,7 +41,7 @@ function PeopleDirectoryPage() {
     <div>
       <PageHeader
         title="People Directory"
-        description="People found by earlier lookups. Search here before paying for a new one."
+        description="People from earlier lookups and our own leads. Search here before paying for a new one."
       />
       <PageBody>
         <RoleGate allow={DIRECTORY_ROLES} current={auth.primaryRole}>
@@ -45,6 +49,7 @@ function PeopleDirectoryPage() {
             <DirectoryWorkspace
               canRemove={auth.primaryRole === "admin"}
               canShowAll={canShowAllPeople(auth.primaryRole)}
+              sources={directorySources(auth.primaryRole)}
             />
           )}
         </RoleGate>
@@ -122,14 +127,15 @@ function Pager({
 function DirectoryWorkspace({
   canRemove,
   canShowAll,
+  sources,
 }: {
   canRemove: boolean;
   canShowAll: boolean;
+  sources: DirectorySource[];
 }) {
   const summary = useDirectorySummary();
   const [text, setText] = useState("");
-  const [state, setState] = useState("");
-  const [mobile, setMobile] = useState(false);
+  const [options, setOptions] = useState<DirectoryOptions>({});
   const [sort, setSort] = useState<DirectorySort>("newest");
   const [problem, setProblem] = useState<string | null>(null);
   const [filters, setFilters] = useState<DirectoryFilters | null>(null);
@@ -147,19 +153,27 @@ function DirectoryWorkspace({
     setFilters(next);
   }
 
-  function showAll(next: { state?: string; mobile?: boolean } = {}) {
-    const inState = next.state ?? state;
+  /** "Show all" follows the filters at once; a search waits for the button. */
+  function change(next: DirectoryOptions) {
+    const merged = { ...options, ...next };
+    setOptions(merged);
+    if (filters?.all) showAll(merged);
+  }
+
+  function showAll(o: DirectoryOptions) {
     run({
       all: true,
       sort,
-      ...(inState ? { state: inState } : {}),
-      ...((next.mobile ?? mobile) ? { mobile: true } : {}),
+      ...(o.state ? { state: o.state } : {}),
+      ...(o.mobile ? { mobile: true } : {}),
+      ...(o.source ? { source: o.source } : {}),
+      ...(o.reached ? { reached: true } : {}),
     });
   }
 
   function submit(event: React.FormEvent) {
     event.preventDefault();
-    const parsed = parseDirectorySearch(text, { state, mobile });
+    const parsed = parseDirectorySearch(text, options);
     if (typeof parsed === "string") {
       setProblem(canShowAll ? `${parsed} Or press Show all to see everyone.` : parsed);
       return;
@@ -169,9 +183,10 @@ function DirectoryWorkspace({
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         <Tile label="People saved" value={s?.people} />
         <Tile label="With a mobile number" value={s?.with_mobile} />
+        <Tile label="CS reached" value={s?.reached} />
         <Tile label="Cities" value={s?.cities} />
         <Tile label="Found in the last 7 days" value={s?.found_7d} />
         <Tile label="Leads answered at no cost" value={s?.answered_free} />
@@ -196,11 +211,8 @@ function DirectoryWorkspace({
             className="min-w-[220px] flex-1"
           />
           <select
-            value={state}
-            onChange={(e) => {
-              setState(e.target.value);
-              if (filters?.all) showAll({ state: e.target.value });
-            }}
+            value={options.state ?? ""}
+            onChange={(e) => change({ state: e.target.value })}
             aria-label="State"
             className="h-9 rounded-md border border-input bg-background px-2 text-sm"
           >
@@ -213,14 +225,31 @@ function DirectoryWorkspace({
           </select>
           <label className="flex items-center gap-2 text-sm">
             <Checkbox
-              checked={mobile}
-              onCheckedChange={(v) => {
-                setMobile(v === true);
-                if (filters?.all) showAll({ mobile: v === true });
-              }}
+              checked={!!options.mobile}
+              onCheckedChange={(v) => change({ mobile: v === true })}
             />
             Has mobile
           </label>
+          <label className="flex items-center gap-2 text-sm">
+            <Checkbox
+              checked={!!options.reached}
+              onCheckedChange={(v) => change({ reached: v === true })}
+            />
+            CS reached
+          </label>
+          <select
+            value={options.source ?? ""}
+            onChange={(e) => change({ source: sources.find((x) => x === e.target.value) })}
+            aria-label="Source"
+            className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+          >
+            <option value="">All sources</option>
+            {sources.map((x) => (
+              <option key={x} value={x}>
+                {SOURCE_LABELS[x]}
+              </option>
+            ))}
+          </select>
           <select
             value={sort}
             onChange={(e) => {
@@ -249,7 +278,7 @@ function DirectoryWorkspace({
               disabled={results.isFetching}
               onClick={() => {
                 setText("");
-                showAll();
+                showAll(options);
               }}
             >
               Show all
@@ -258,7 +287,8 @@ function DirectoryWorkspace({
         </div>
         <p id="directory-help" className="text-xs text-muted-foreground">
           Examples: Ann Smith · Ann Smith, Dallas, TX · Dallas, TX · (512) 555-0100. Searches are
-          recorded in Activity.
+          recorded in Activity. Only paid lookups know the phone type, so Has mobile leaves out
+          leads.
         </p>
         {problem && (
           <p role="alert" className="text-xs text-destructive">
@@ -290,6 +320,7 @@ function DirectoryWorkspace({
                 <th className="px-3 py-2 text-left font-medium">Age</th>
                 <th className="px-3 py-2 text-left font-medium">Lives in</th>
                 <th className="px-3 py-2 text-left font-medium">Numbers</th>
+                <th className="px-3 py-2 text-left font-medium">Source</th>
                 <th className="px-3 py-2 text-left font-medium">Found</th>
               </tr>
             </thead>
@@ -323,6 +354,17 @@ function DirectoryWorkspace({
                       <div className="text-xs text-muted-foreground">
                         +{p.phones.length - 2} more
                       </div>
+                    )}
+                  </td>
+                  <td className="whitespace-nowrap px-3 py-2 text-xs">
+                    {SOURCE_LABELS[p.source]}
+                    {p.reached && (
+                      <span
+                        className="ml-1.5 rounded bg-success/15 px-1.5 py-0.5 text-[10.5px] font-medium text-success"
+                        title="CS reached a customer on this person's number before"
+                      >
+                        CS reached
+                      </span>
                     )}
                   </td>
                   <td className="whitespace-nowrap px-3 py-2 text-xs text-muted-foreground">

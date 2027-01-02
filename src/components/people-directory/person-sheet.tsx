@@ -23,7 +23,7 @@ import {
 } from "@/components/ui/sheet";
 import { useDirectoryPerson, useRemoveDirectoryPerson } from "@/hooks/use-people-directory";
 import { friendlyError } from "@/lib/error-messages";
-import type { DirectoryRow } from "@/lib/people-directory-search";
+import { type DirectoryRow, SOURCE_LABELS } from "@/lib/people-directory-search";
 import { buildPeopleLookupUrl } from "@/lib/people-lookup";
 import { formatPKT } from "@/lib/timezone";
 
@@ -137,6 +137,16 @@ export function PersonSheet({
               </Section>
             )}
 
+            {query.data!.customer_addresses.length > 0 && (
+              <Section title="Address in Marshmallow">
+                <ul className="space-y-1">
+                  {query.data!.customer_addresses.map((a) => (
+                    <li key={a}>{a}</li>
+                  ))}
+                </ul>
+              </Section>
+            )}
+
             {person.emails.length > 0 && (
               <Section title="Emails">
                 <ul className="space-y-1 break-all">
@@ -160,8 +170,8 @@ export function PersonSheet({
             )}
 
             <p className="text-xs text-muted-foreground">
-              Found {formatPKT(query.data!.found_at)}. It can be a different person with the same
-              name, so check before using a number.
+              {SOURCE_LABELS[query.data!.source]}, {formatPKT(query.data!.found_at)}. It can be a
+              different person with the same name, so check before using a number.
             </p>
 
             {canRemove && (
@@ -184,8 +194,8 @@ export function PersonSheet({
               <AlertDialogTitle>Remove {row?.name}?</AlertDialogTitle>
               <AlertDialogDescription>
                 They are deleted from the People Directory and from saved searches, and the
-                directory will not save them again. Leads already looked up keep their results. This
-                can&apos;t be undone.
+                directory will not save them again. Their leads stay in the CRM. This can&apos;t be
+                undone.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>

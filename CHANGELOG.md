@@ -15,6 +15,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **People Directory: our own leads.** JellyBean leads with a full name, city and a number
+  CS has not marked bad are listed too, updated nightly, and Marshmallow customers for
+  admin and sub*admin. New source and CS reached filters. \_Risk:* more personal data on
+  one page; the new tables are closed to the browser and the automatic lookup never uses
+  them. Apply `people_directory_crm_people` first.
 - **People Directory: Show all** (admin, sub*admin): lists every saved person, 25 a page,
   sorted by newest or name, with first, last and page number buttons. \_Risk:* the whole
   list can be browsed, so other roles are refused by the database and every page opened
