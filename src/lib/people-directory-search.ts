@@ -43,6 +43,11 @@ export const SOURCE_LABELS: Record<DirectorySource, string> = {
   marshmallow: "Marshmallow customer",
 };
 
+/** A number's type is only known from a paid lookup. */
+export function phoneKind(kind: string | null | undefined): string {
+  return kind?.trim() || "Type unknown";
+}
+
 export function directorySources(role: AppRole | null | undefined): DirectorySource[] {
   return DIRECTORY_SOURCES.filter((s) => s !== "marshmallow" || canShowAllPeople(role));
 }
@@ -90,6 +95,7 @@ export const directorySummarySchema = z.object({
   cities: count,
   found_7d: count,
   answered_free: count,
+  sources: z.object({ lookup: count, jellybean: count, marshmallow: count }),
   states: z.array(z.string()),
 });
 
@@ -125,6 +131,8 @@ export const directoryPersonSchema = z
     source: z.enum(DIRECTORY_SOURCES),
     /** Street addresses from Marshmallow; empty for other roles. */
     customer_addresses: z.array(z.string()),
+    /** Other cities the same name and number is saved under. */
+    other_places: z.array(z.string()),
     verdicts: z.record(z.string(), z.enum(["verified", "blocked"])),
   })
   .nullable();

@@ -15,6 +15,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **People Directory: clearer numbers.** Each total says what it counts, "With a mobile" is
+  now **Confirmed mobile**, numbers without a type say "Type unknown", and a person with
+  the same name and number in two cities is listed once. Apply
+  `people_directory_list_once` first.
 - **People Directory: our own leads.** JellyBean leads with a full name, city and a number
   CS has not marked bad are listed too, updated nightly, and Marshmallow customers for
   admin and sub*admin. New source and CS reached filters. \_Risk:* more personal data on

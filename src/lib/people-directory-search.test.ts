@@ -6,6 +6,7 @@ import {
   directoryPages,
   directorySources,
   parseDirectorySearch,
+  phoneKind,
 } from "./people-directory-search";
 
 describe("canUseDirectory", () => {
@@ -51,6 +52,13 @@ describe("Show all", () => {
     expect(directoryPages(3123, true)).toBe(125);
     expect(directoryPages(3123, undefined)).toBe(20);
     expect(directoryPages(0, true)).toBe(0);
+  });
+});
+
+describe("phoneKind", () => {
+  it("says so when the type is not known", () => {
+    expect(phoneKind("Wireless")).toBe("Wireless");
+    for (const k of [null, undefined, " "]) expect(phoneKind(k)).toBe("Type unknown");
   });
 });
 
