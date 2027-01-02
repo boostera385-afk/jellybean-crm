@@ -1,0 +1,8 @@
+[
+  { "leadId": "test-0001", "name": "Testy Examplerson", "location": "Springfield, IL" },
+  { "leadId": "test-0002", "name": "Sample Placeholder", "location": "Austin, TX" },
+  { "leadId": "test-0003", "name": "Dummy Fakename", "location": "OH" },
+  { "leadId": "test-0004", "name": "Nolocation Testcase" },
+  { "leadId": "test-0002", "name": "Repeated Leadid", "location": "Austin, TX" },
+  { "leadId": "test-0005", "name": "  ", "location": "Denver, CO" }
+]

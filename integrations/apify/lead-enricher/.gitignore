@@ -1,0 +1,13 @@
+# The root .gitignore ignores every package-lock.json; this Actor is built
+# with npm on Apify (see Dockerfile), so its lockfile is kept.
+!package-lock.json
+
+node_modules/
+# Crawlee / Apify SDK local storage (datasets, key-value stores, queues).
+storage/
+# Dev runner output: may hold lookup results, never commit.
+dev/out/
+# Real credentials. Only .env.example (names, no values) is committed.
+.env
+.env.*
+!.env.example
