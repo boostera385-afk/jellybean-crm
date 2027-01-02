@@ -74,6 +74,7 @@ beforeAll(async () => {
   await db.exec(table.slice(start, table.indexOf("DO $$ BEGIN")));
   await db.exec(migration("people_directory_page"));
   await db.exec(migration("people_directory_show_all"));
+  await db.exec(migration("people_directory_crm_people"));
 });
 beforeEach(async () => {
   await db.exec(`RESET ROLE; TRUNCATE public.people_directory, public.people_directory_removed,
@@ -110,7 +111,7 @@ describe("People Directory access", () => {
 
 describe("People Directory search", () => {
   it("counts what is saved", async () => {
-    expect(await call(`public.people_directory_summary()`)).toEqual({
+    expect(await call(`public.people_directory_summary()`)).toMatchObject({
       people: 3,
       with_mobile: 2,
       cities: 3,

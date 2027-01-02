@@ -1822,6 +1822,69 @@ export type Database = {
         }
         Relationships: []
       }
+      people_directory_customers: {
+        Row: {
+          address: string | null
+          found_at: string
+          name: string | null
+          name_key: string | null
+          person_key: string
+          place: string | null
+          place_key: string | null
+        }
+        Insert: {
+          address?: string | null
+          found_at: string
+          name?: string | null
+          name_key?: string | null
+          person_key: string
+          place?: string | null
+          place_key?: string | null
+        }
+        Update: {
+          address?: string | null
+          found_at?: string
+          name?: string | null
+          name_key?: string | null
+          person_key?: string
+          place?: string | null
+          place_key?: string | null
+        }
+        Relationships: []
+      }
+      people_directory_leads: {
+        Row: {
+          found_at: string
+          name: string
+          name_key: string
+          person_key: string
+          phones: string[]
+          place: string
+          place_key: string
+          reached: boolean
+        }
+        Insert: {
+          found_at: string
+          name: string
+          name_key: string
+          person_key: string
+          phones: string[]
+          place: string
+          place_key: string
+          reached: boolean
+        }
+        Update: {
+          found_at?: string
+          name?: string
+          name_key?: string
+          person_key?: string
+          phones?: string[]
+          place?: string
+          place_key?: string
+          reached?: boolean
+        }
+        Relationships: []
+      }
       people_directory_removed: {
         Row: {
           person_hash: string

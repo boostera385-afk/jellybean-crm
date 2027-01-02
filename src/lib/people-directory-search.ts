@@ -22,8 +22,8 @@ export function canShowAllPeople(role: AppRole | null | undefined): boolean {
 export const DIRECTORY_PAGE_SIZE = 25;
 /** The database stops here too: a search this wide needs more letters. */
 export const DIRECTORY_MAX_PAGES = 20;
-/** "Show all" has room for 100,000 people. */
-export const DIRECTORY_MAX_PAGES_ALL = 4000;
+/** "Show all" has room for a million people. */
+export const DIRECTORY_MAX_PAGES_ALL = 40_000;
 
 export function directoryPages(total: number, all: boolean | undefined): number {
   return Math.min(
@@ -33,6 +33,19 @@ export function directoryPages(total: number, all: boolean | undefined): number 
 }
 
 export type DirectorySort = "newest" | "name";
+
+/** Where a person comes from. Marshmallow customers are for admin and sub_admin only. */
+export const DIRECTORY_SOURCES = ["lookup", "jellybean", "marshmallow"] as const;
+export type DirectorySource = (typeof DIRECTORY_SOURCES)[number];
+export const SOURCE_LABELS: Record<DirectorySource, string> = {
+  lookup: "Paid lookup",
+  jellybean: "JellyBean lead",
+  marshmallow: "Marshmallow customer",
+};
+
+export function directorySources(role: AppRole | null | undefined): DirectorySource[] {
+  return DIRECTORY_SOURCES.filter((s) => s !== "marshmallow" || canShowAllPeople(role));
+}
 
 export const directoryFiltersSchema = z
   .object({
@@ -50,6 +63,8 @@ export const directoryFiltersSchema = z
     mobile: z.boolean().optional(),
     all: z.literal(true).optional(),
     sort: z.enum(["newest", "name"]).optional(),
+    source: z.enum(DIRECTORY_SOURCES).optional(),
+    reached: z.literal(true).optional(),
   })
   .refine((f) => !!f.all || !!f.phone || (!!f.name && !!f.text), "Nothing to search");
 export type DirectoryFilters = z.infer<typeof directoryFiltersSchema>;
@@ -71,6 +86,7 @@ const count = z.number().int().nonnegative();
 export const directorySummarySchema = z.object({
   people: count,
   with_mobile: count,
+  reached: count,
   cities: count,
   found_7d: count,
   answered_free: count,
@@ -87,6 +103,8 @@ export const directoryPageSchema = z.object({
       place: z.string().nullish(),
       phones: z.array(phoneSchema),
       found_at: z.string(),
+      source: z.enum(DIRECTORY_SOURCES),
+      reached: z.boolean(),
     }),
   ),
 });
@@ -104,9 +122,20 @@ export const directoryPersonSchema = z
       url: z.string().optional(),
     }),
     found_at: z.string(),
+    source: z.enum(DIRECTORY_SOURCES),
+    /** Street addresses from Marshmallow; empty for other roles. */
+    customer_addresses: z.array(z.string()),
     verdicts: z.record(z.string(), z.enum(["verified", "blocked"])),
   })
   .nullable();
+
+/** The filters beside the search box. */
+export type DirectoryOptions = {
+  state?: string;
+  mobile?: boolean;
+  source?: DirectorySource;
+  reached?: boolean;
+};
 
 /**
  * Reads the search box: a full phone number, "Ann Smith", "Dallas",
@@ -115,12 +144,14 @@ export const directoryPersonSchema = z
  */
 export function parseDirectorySearch(
   input: string,
-  options: { state?: string; mobile?: boolean } = {},
+  options: DirectoryOptions = {},
 ): DirectoryFilters | string {
   const value = normalizeSearchQuery(input);
   const extra = {
     ...(options.state ? { state: options.state } : {}),
     ...(options.mobile ? { mobile: true } : {}),
+    ...(options.source ? { source: options.source } : {}),
+    ...(options.reached ? { reached: true as const } : {}),
   };
   if (/\d/.test(value) && !/\p{L}/u.test(value)) {
     let digits = value.replace(/\D/g, "");
