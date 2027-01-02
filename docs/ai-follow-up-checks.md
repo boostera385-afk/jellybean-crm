@@ -1,6 +1,6 @@
 # AI follow-up checks
 
-Two checks to do after the AI changes of 31 December 2026. All queries only read data. Run them in the Supabase SQL Editor.
+Two checks to do after the AI changes of 31 December 2026, and one model change with a deadline (section 3). All queries only read data. Run them in the Supabase SQL Editor.
 
 ## 1. AI usage and cost: 2 to 3 January 2027
 
@@ -69,6 +69,35 @@ Starting numbers: composer v3.13, replies CS approved by 31 December 2026.
 2. **Jobs with no team rule.** The largest group and the second highest share (52%). Find the services CS corrects most and write rules for them.
 
 Replay any new rule on approved replies before release, as in `composer-improvement-model-for-ai.md`. A window cleaning guard looked right but made drafts worse, and only the replay showed it.
+
+## 3. Move off the old OpenAI models: by 12 January 2027
+
+| Model in use              | Shuts down      | Move to      |
+| ------------------------- | --------------- | ------------ |
+| `gpt-4o-mini`             | 14 January 2027 | `gpt-6-luna` |
+| `gpt-4.1`, `gpt-4.1-mini` | 14 January 2027 | `gpt-6-luna` |
+| `gpt-5.4-nano`            | 1 April 2027    | `gpt-6-luna` |
+| `gpt-5.4-mini`            | No date yet     | Keep for now |
+
+Source: https://developers.openai.com/api/docs/deprecations (read 2 January 2027; check it again before the switch).
+
+**Deadline:** be live on `gpt-6-luna` by 12 January 2027. After 14 January the old models refuse every request.
+
+### Request settings that must change too
+
+- Set `reasoning_effort` yourself. Luna reasons at `medium` by default, and reasoning counts towards the answer limit, so a small limit can cut the answer off. Start with `none`; try `low` if quality drops.
+- Use `max_completion_tokens` instead of `max_tokens`, and check that `temperature` is accepted.
+- Compare old and new answers on the same real past cases before the switch. This is only possible while the old models still answer. Luna's quality on our data is not tested yet. If it is worse, try `gpt-5.6-luna`.
+
+### Free daily tokens
+
+From 2 January 2027 the OpenAI organization shares inputs and outputs with OpenAI in return for free tokens: 2.5 million a day for the small models, 250,000 for the large ones, shared by both CRMs. The data can be used for training and includes customer chats, names, addresses and call transcripts. `gpt-6-luna` is not on the free list. To stop: OpenAI > Data controls > Sharing > "Share inputs and outputs with OpenAI" > Disabled. This only stops new sharing.
+
+### What to change here
+
+- **By 12 January:** Quo status, `AI_STATUS_MODEL` (`gpt-4.1-mini`) and `AI_FOLLOW_UP_MODEL` (`gpt-4.1`) in `supabase/functions/_shared/quo-ai-status.ts`. Without this, Quo status stops on 14 January.
+- **Before 1 April:** Raw Leads (`src/lib/raw-leads-ai.functions.ts`), draft writing (`_shared/cs-composer.ts`) and the mature bot (`_shared/ai-mature-bot.ts`). Until then `gpt-5.4-nano` is on the free list.
+- **Keep:** the draft review on `gpt-5.4-mini`, also on the free list. Raise its answer limit: 10 of 336 reviews (31 December to 2 January) reached 2,000 tokens, so they were paid for and not used.
 
 ## Keep as it is
 
